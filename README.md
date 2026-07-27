@@ -28,10 +28,14 @@ Docker Compose
 
 ```text
 .
-├── compose.yaml       # à venir (Phase 2)
-├── .env.example        # à venir (Phase 2)
+├── compose.yaml
+├── .env.example
 ├── config/
-│   └── odoo.conf       # à venir (Phase 2)
+│   └── odoo.conf
+├── caddy/
+│   ├── Caddyfile
+│   ├── data/            # hors Git (certificats, état ACME)
+│   └── config/          # hors Git (cache runtime Caddy)
 ├── addons/              # modules Odoo personnalisés
 ├── backups/             # hors Git
 ├── filestore/           # hors Git
@@ -39,9 +43,37 @@ Docker Compose
 └── scripts/
 ```
 
+## Démarrage (local / test)
+
+```bash
+cp .env.example .env
+# éditer .env : POSTGRES_PASSWORD au minimum
+
+docker compose up -d
+docker compose logs -f odoo
+```
+
+Odoo est accessible :
+- via Caddy (flux normal) : `http://localhost` (port 80)
+- en direct, pour debug (bypass Caddy) : `http://127.0.0.1:8069`
+
+Pas de HTTPS pour l'instant : aucun nom de domaine n'est encore configuré.
+Le `Caddyfile` sert simplement de reverse proxy HTTP (`:80 → odoo:8069`).
+Le port 443 est publié par `compose.yaml` mais rien n'écoute encore derrière
+(pas de bloc HTTPS dans le Caddyfile) : `https://localhost` échouera, c'est
+attendu. En Phase 3, remplacer `:80` par le vrai domaine dans
+`caddy/Caddyfile` suffira à activer un certificat Let's Encrypt automatique.
+
+Le mot de passe maître Odoo (`admin_passwd`, protège `/web/database/manager`)
+n'est pas défini dans `config/odoo.conf` (fichier versionné) : il devra être
+renseigné localement avant toute exposition publique.
+
 ## Statut
 
-Projet en cours de mise en place. Voir la roadmap dans
+Docker Compose (Odoo + PostgreSQL + Caddy) défini. Testé en local avec succès
+(Postgres + Odoo démarrent et sont accessibles). Pas encore déployé sur le VPS
+cible. Nom de domaine, HTTPS et durcissement restent à faire (Phase 3). Voir
+la roadmap dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md#roadmap).
 
 ## Principes

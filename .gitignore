@@ -2,3 +2,5 @@
 backups/
 filestore/
 postgres/
+caddy/data/
+caddy/config/
