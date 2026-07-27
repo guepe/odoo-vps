@@ -75,18 +75,18 @@ Docker Compose
 
 ### Phase 2
 
--   [ ] Docker Compose
--   [ ] PostgreSQL
--   [ ] Odoo
--   [ ] Caddy
--   [ ] Premier démarrage
+-   [x] Docker Compose
+-   [x] PostgreSQL
+-   [x] Odoo
+-   [x] Caddy
+-   [x] Premier démarrage
 
 ### Phase 3
 
 -   [ ] Nom de domaine
 -   [ ] HTTPS
--   [ ] Sauvegardes
--   [ ] GitHub
+-   [ ] Sauvegardes (script écrit et testé, pas encore planifié via cron sur le VPS)
+-   [x] GitHub
 -   [ ] Déploiement automatique
 
 ### Phase 4
