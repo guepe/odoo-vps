@@ -66,12 +66,12 @@ Docker Compose
 
 ### Phase 1
 
--   [ ] Création du VPS
--   [ ] Installation Docker
--   [ ] Installation Docker Compose
--   [ ] Création de l'utilisateur d'administration
--   [ ] Firewall (UFW)
--   [ ] Fail2ban
+-   [x] Création du VPS
+-   [x] Installation Docker
+-   [x] Installation Docker Compose
+-   [x] Création de l'utilisateur d'administration
+-   [x] Firewall (UFW)
+-   [x] Fail2ban
 
 ### Phase 2
 
