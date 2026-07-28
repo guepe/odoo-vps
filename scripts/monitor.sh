@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Surveillance légère du VPS : disque, RAM, charge CPU, état des conteneurs
+# Docker. Alerte via Telegram uniquement au changement d'état (apparition ou
+# résolution d'un problème) — pas à chaque exécution, pour éviter le spam.
+#
+# Linux/VPS uniquement (utilise df --output, /proc/loadavg). Prévu pour
+# tourner via cron toutes les 5 minutes.
+#
+# Usage : scripts/monitor.sh
+# Variables (.env) : TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (obligatoires).
+# Optionnelles : MONITOR_DISK_THRESHOLD (défaut 85), MONITOR_RAM_THRESHOLD
+# (défaut 90), MONITOR_STATE_FILE (défaut ~/.odoo-vps-monitor.state).
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+set -a
+# shellcheck disable=SC1091
+source .env
+set +a
+
+STATE_FILE="${MONITOR_STATE_FILE:-$HOME/.odoo-vps-monitor.state}"
+DISK_THRESHOLD="${MONITOR_DISK_THRESHOLD:-85}"
+RAM_THRESHOLD="${MONITOR_RAM_THRESHOLD:-90}"
+
+touch "${STATE_FILE}"
+PREVIOUS_PROBLEMS="$(cat "${STATE_FILE}")"
+CURRENT_PROBLEMS=""
+
+send_telegram() {
+	local message="$1"
+	curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+		--data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+		--data-urlencode "text=${message}" \
+		> /dev/null
+}
+
+add_problem() {
+	local key="$1"
+	local message="$2"
+	CURRENT_PROBLEMS="${CURRENT_PROBLEMS}${key}"$'\n'
+	if ! grep -qxF "${key}" <<< "${PREVIOUS_PROBLEMS}"; then
+		send_telegram "🔴 odoo-vps : ${message}"
+	fi
+}
+
+# --- Disque (partition racine) ---
+DISK_USAGE="$(df --output=pcent / | tail -1 | tr -dc '0-9')"
+if [[ "${DISK_USAGE}" -ge "${DISK_THRESHOLD}" ]]; then
+	add_problem "disk" "disque à ${DISK_USAGE}% (seuil ${DISK_THRESHOLD}%)"
+fi
+
+# --- RAM ---
+RAM_USAGE="$(free | awk '/^Mem:/ {printf "%d", $3/$2*100}')"
+if [[ "${RAM_USAGE}" -ge "${RAM_THRESHOLD}" ]]; then
+	add_problem "ram" "RAM utilisée à ${RAM_USAGE}% (seuil ${RAM_THRESHOLD}%)"
+fi
+
+# --- Charge CPU (load average 1 min vs nombre de coeurs) ---
+CPU_COUNT="$(nproc)"
+LOAD1="$(cut -d' ' -f1 /proc/loadavg)"
+if awk -v l="${LOAD1}" -v c="${CPU_COUNT}" 'BEGIN { exit !(l > c) }'; then
+	add_problem "cpu" "charge CPU à ${LOAD1} pour ${CPU_COUNT} coeur(s)"
+fi
+
+# --- Conteneurs Docker Compose ---
+while read -r service state; do
+	if [[ "${state}" != "running" ]]; then
+		add_problem "container:${service}" "conteneur '${service}' en état '${state}'"
+	fi
+done < <(docker compose ps --format '{{.Service}} {{.State}}')
+
+# --- Résolutions (problèmes précédents disparus) ---
+while read -r key; do
+	[[ -z "${key}" ]] && continue
+	if ! grep -qxF "${key}" <<< "${CURRENT_PROBLEMS}"; then
+		send_telegram "✅ odoo-vps : problème résolu (${key})"
+	fi
+done <<< "${PREVIOUS_PROBLEMS}"
+
+printf '%s' "${CURRENT_PROBLEMS}" > "${STATE_FILE}"

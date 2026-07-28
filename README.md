@@ -171,6 +171,41 @@ Limite actuelle : `pg_dumpall` sauvegarde tout le cluster PostgreSQL en un
 bloc. Quand plusieurs bases Odoo coexisteront (Phase 4), ce script devra
 probablement évoluer vers un dump par base.
 
+## Monitoring
+
+```bash
+scripts/monitor.sh
+```
+
+Vérifie disque (partition racine), RAM, charge CPU et état des conteneurs
+Docker Compose. Envoie une alerte Telegram **uniquement au changement d'état**
+(apparition d'un problème, puis résolution) — pas à chaque exécution, pour
+éviter le spam. Linux/VPS uniquement (utilise `df --output`, `/proc/loadavg`).
+
+Tourne via cron toutes les 5 minutes sur le VPS :
+
+```
+*/5 * * * * /home/odoo/apps/odoo-vps/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
+```
+
+Variables (`.env`) : `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (bot Telegram
+dédié à ce projet — créé via `@BotFather`, chat_id récupéré via
+`https://api.telegram.org/bot<TOKEN>/getUpdates` après avoir envoyé un
+message au bot). Optionnelles : `MONITOR_DISK_THRESHOLD` (défaut 85%),
+`MONITOR_RAM_THRESHOLD` (défaut 90%).
+
+Piège rencontré et corrigé : `awk` (gawk, sur Ubuntu) refuse `load` comme nom
+de variable (`-v load=...`), c'est un mot réservé — utiliser un autre nom
+(`l`, `c`).
+
+Limite volontaire : ceci surveille le VPS **depuis lui-même** — si le VPS est
+complètement injoignable (réseau coupé, VPS arrêté), ce script ne peut pas
+le détecter ni alerter. C'est le rôle d'un service de monitoring externe :
+créer un compte gratuit sur [UptimeRobot](https://uptimerobot.com) (ou
+équivalent), ajouter un monitor HTTP(S) sur `https://comics.belspace.net`, et
+configurer les Alert Contacts Telegram + Email dans leur interface — aucune
+configuration côté VPS nécessaire. Pas encore fait à ce jour, à faire à part.
+
 ## Provisioning du VPS (Phase 1)
 
 ```bash
@@ -236,6 +271,10 @@ place avec deploy key.
 Sauvegardes : le script (`scripts/backup.sh`) existe et est testé, mais sa
 planification (cron sur le VPS) est volontairement mise en pause — à
 reprendre plus tard avec une approche plus robuste qu'un simple cron.
+
+Monitoring : disque/RAM/CPU/conteneurs surveillés depuis le VPS via cron +
+alertes Telegram, validé en conditions réelles. Monitoring externe (uptime,
+via UptimeRobot ou équivalent) pas encore mis en place.
 
 Voir la roadmap dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md#roadmap).
