@@ -29,6 +29,8 @@ Docker Compose
 ```text
 .
 ├── compose.yaml
+├── Dockerfile            # image odoo + dépendances Python des addons
+├── addons-requirements.txt
 ├── .env.example
 ├── config/
 │   └── odoo.conf.example
@@ -36,12 +38,29 @@ Docker Compose
 │   ├── Caddyfile
 │   ├── data/            # hors Git (certificats, état ACME)
 │   └── config/          # hors Git (cache runtime Caddy)
-├── addons/              # modules Odoo personnalisés
+├── addons/
+│   └── comics-collections/  # hors Git, clone séparé (voir "Addons personnalisés")
 ├── backups/             # hors Git
 ├── filestore/           # hors Git
 ├── postgres/            # hors Git
 └── scripts/
 ```
+
+## Addons personnalisés
+
+Le service `odoo` construit sa propre image (`Dockerfile`) au lieu d'utiliser
+l'image officielle telle quelle, pour pouvoir installer les dépendances
+Python requises par les addons personnalisés (`addons-requirements.txt`).
+`docker compose up --build` (déjà dans `scripts/deploy.sh`) reconstruit
+l'image automatiquement si besoin — rapide grâce au cache Docker quand rien
+n'a changé.
+
+Chaque dépôt d'addons est cloné séparément dans `addons/<nom>/` (hors Git de
+`odoo-vps`, chacun avec sa propre deploy key en lecture seule) et référencé
+dans `addons_path` (`config/odoo.conf`). Ce sont des dépôts Git indépendants,
+pas des sous-modules : chacun peut avoir son propre déploiement automatique
+(voir `Comics-collections` ci-dessous), sans coupler leur historique à celui
+de `odoo-vps`.
 
 ## Démarrage (local / test)
 

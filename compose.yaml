@@ -15,7 +15,10 @@ services:
       retries: 5
 
   odoo:
-    image: odoo:${ODOO_VERSION:-19.0}
+    build:
+      context: .
+      args:
+        ODOO_VERSION: ${ODOO_VERSION:-19.0}
     restart: unless-stopped
     depends_on:
       postgres:

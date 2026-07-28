@@ -1,0 +1,8 @@
+# Dépendances Python requises par les addons personnalisés (addons/).
+# Ajouter ici au fur et à mesure des besoins des modules installés.
+
+# comic_datasource (Comics-collections) : enrichissement via APIs externes
+requests
+beautifulsoup4
+lxml
+xmltodict

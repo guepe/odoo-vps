@@ -46,8 +46,8 @@ echo "[deploy] préparation de filestore/ (écriture par le conteneur odoo, uid 
 mkdir -p filestore
 chmod 777 filestore 2>/dev/null || echo "[deploy] permissions de filestore/ non modifiables (probablement déjà correctes, appartient au conteneur) : ignoré"
 
-echo "[deploy] démarrage de la stack"
-docker compose up -d --wait
+echo "[deploy] démarrage de la stack (reconstruction de l'image odoo si besoin)"
+docker compose up -d --wait --build
 
 DB_EXISTS="$(docker compose exec -T postgres psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT 1 FROM pg_database WHERE datname='odoo'")"
 
