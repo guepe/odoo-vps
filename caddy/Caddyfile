@@ -1,10 +1,3 @@
-# Etape actuelle (Phase 2) : pas encore de nom de domaine, donc pas de HTTPS
-# automatique. Caddy sert juste de reverse proxy HTTP vers Odoo.
-#
-# Phase 3 (nom de domaine + HTTPS) : remplacer ":80" ci-dessous par le vrai
-# domaine (ex: odoo.example.com). Caddy obtiendra alors automatiquement un
-# certificat Let's Encrypt, sans autre changement de config.
-
-:80 {
+comics.belspace.net {
 	reverse_proxy odoo:8069
 }
