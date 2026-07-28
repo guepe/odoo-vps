@@ -91,7 +91,7 @@ Docker Compose
 
 ### Phase 4
 
--   [ ] Modules personnalisés
+-   [x] Modules personnalisés (Comics-collections, avec déploiement automatique dédié)
 -   [ ] Monitoring
 -   [ ] Plusieurs bases
 -   [ ] Scripts de création d'instances

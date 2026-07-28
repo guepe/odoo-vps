@@ -58,9 +58,39 @@ n'a changé.
 Chaque dépôt d'addons est cloné séparément dans `addons/<nom>/` (hors Git de
 `odoo-vps`, chacun avec sa propre deploy key en lecture seule) et référencé
 dans `addons_path` (`config/odoo.conf`). Ce sont des dépôts Git indépendants,
-pas des sous-modules : chacun peut avoir son propre déploiement automatique
-(voir `Comics-collections` ci-dessous), sans coupler leur historique à celui
-de `odoo-vps`.
+pas des sous-modules : chacun peut avoir son propre déploiement automatique,
+sans coupler leur historique à celui de `odoo-vps`.
+
+### Comics-collections
+
+Dépôt : [`guepe/Comics-collections`](https://github.com/guepe/Comics-collections)
+(privé, branche `19.0`). Modules installés dans la base `odoo` :
+`comics_collections`, `comic_datasource`, `comic_shop` (`comic_bdgest` a été
+retiré du dépôt, non installé).
+
+Sur le VPS : cloné dans `addons/comics-collections/` via une deploy key
+dédiée (lecture seule, alias SSH `github.com-comics-collections`).
+
+Déploiement automatique : chaque push sur `19.0` déclenche
+`.github/workflows/deploy.yml` **dans le dépôt Comics-collections** (pas dans
+celui-ci), qui se connecte en SSH au VPS et lance :
+
+```bash
+cd addons/comics-collections && git pull
+docker compose run --rm odoo odoo -d odoo -u comics_collections,comic_datasource,comic_shop --stop-after-init
+docker compose restart odoo
+```
+
+Sécurité : même principe que le déploiement de `odoo-vps` lui-même — clé SSH
+dédiée à ce seul usage, restreinte côté VPS via `command=` dans
+`authorized_keys` (secrets `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY` du dépôt
+Comics-collections, distincts de ceux de `odoo-vps`).
+
+Piège rencontré et corrigé : `docker compose exec` sur le conteneur déjà
+lancé contourne l'entrypoint de l'image Odoo (qui traduit les variables
+d'environnement `HOST`/`USER`/`PASSWORD` en connexion Postgres) — la
+commande de mise à jour doit utiliser `docker compose run --rm`, comme
+`scripts/init-db.sh`, pas `exec`.
 
 ## Démarrage (local / test)
 
