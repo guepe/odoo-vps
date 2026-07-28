@@ -31,7 +31,7 @@ Docker Compose
 ├── compose.yaml
 ├── .env.example
 ├── config/
-│   └── odoo.conf
+│   └── odoo.conf.example
 ├── caddy/
 │   ├── Caddyfile
 │   ├── data/            # hors Git (certificats, état ACME)
@@ -47,10 +47,15 @@ Docker Compose
 
 ```bash
 cp .env.example .env
+cp config/odoo.conf.example config/odoo.conf
 # éditer .env : POSTGRES_PASSWORD au minimum
+# éditer config/odoo.conf : ajouter une vraie valeur pour admin_passwd
 
 docker compose up -d
 docker compose logs -f odoo
+
+# première fois seulement (voir "Initialisation de la base" ci-dessous) :
+scripts/init-db.sh
 ```
 
 Odoo est accessible :
@@ -64,9 +69,31 @@ Le port 443 est publié par `compose.yaml` mais rien n'écoute encore derrière
 attendu. En Phase 3, remplacer `:80` par le vrai domaine dans
 `caddy/Caddyfile` suffira à activer un certificat Let's Encrypt automatique.
 
-Le mot de passe maître Odoo (`admin_passwd`, protège `/web/database/manager`)
-n'est pas défini dans `config/odoo.conf` (fichier versionné) : il devra être
-renseigné localement avant toute exposition publique.
+`config/odoo.conf` (généré depuis le template, gitignored) doit contenir un
+vrai `admin_passwd` (mot de passe maître, protège `/web/database/manager`)
+avant toute exposition publique.
+
+## Initialisation de la base
+
+```bash
+scripts/init-db.sh
+```
+
+A lancer une seule fois par environnement, après le premier
+`docker compose up -d`. Crée et installe la base unique `odoo` (module
+`base`, sans données de démo), puis affiche un mot de passe admin
+**temporaire** — à changer immédiatement après la première connexion
+(`Réglages > Mon profil > Changer le mot de passe`).
+
+Avec `list_db = False` et `dbfilter = ^odoo$` dans `config/odoo.conf`, une
+fois cette base créée, Odoo s'y connecte automatiquement : plus de sélecteur
+ni de gestionnaire de bases visibles (`/web/database/selector` et
+`/web/database/manager` restent chargeables mais inertes — `Access Denied`
+sur la liste des bases). Ouvrir l'URL va directement à l'écran de connexion.
+
+Limite actuelle : une seule base fixe (`dbfilter = ^odoo$`). Plusieurs bases
+Odoo (Phase 4) demanderont de revoir `dbfilter`/`list_db` et probablement ce
+script.
 
 ### Piège connu : permissions de `filestore/`
 
@@ -126,7 +153,12 @@ serveur), sous l'alias SSH `github.com-odoo-vps` dans `~/.ssh/config`.
 # sur le VPS, première fois
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
-cp .env.example .env   # puis renseigner POSTGRES_PASSWORD (généré, jamais commité)
+cp .env.example .env                        # puis renseigner POSTGRES_PASSWORD (généré, jamais commité)
+cp config/odoo.conf.example config/odoo.conf # puis renseigner admin_passwd (généré, jamais commité)
+sudo chown -R 100:101 filestore              # voir "Piège connu" plus haut
+
+docker compose up -d
+scripts/init-db.sh   # une seule fois : crée la base "odoo" + mot de passe admin temporaire
 
 # mises à jour suivantes
 cd ~/apps/odoo-vps && git pull && docker compose up -d
@@ -138,9 +170,10 @@ Pas encore automatisé (Phase 3 : "Déploiement automatique") — le `git pull` 
 ## Statut
 
 Stack (Odoo 19 + PostgreSQL 16 + Caddy) **déployée et fonctionnelle sur le
-VPS réel**, accessible publiquement en HTTP sur son IP. Sauvegardes et
-provisioning (Phase 1) validés en conditions réelles. Dépôt GitHub privé en
-place avec deploy key.
+VPS réel**, accessible publiquement en HTTP sur son IP, avec sa base "odoo"
+déjà créée et initialisée : l'URL va directement à l'écran de connexion, plus
+de sélecteur de bases. Sauvegardes et provisioning (Phase 1) validés en
+conditions réelles. Dépôt GitHub privé en place avec deploy key.
 
 Restent à faire (Phase 3) : nom de domaine, HTTPS réelle (Let's Encrypt via
 Caddy), déploiement automatique (CI/CD). Voir la roadmap dans
