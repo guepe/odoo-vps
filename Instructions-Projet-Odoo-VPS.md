@@ -7,7 +7,7 @@ proche de l'expérience Odoo.sh, tout en restant totalement autonome.
 
 ## Architecture cible
 
-``` text
+```text
 Internet
     │
     ▼
@@ -25,15 +25,15 @@ Docker Compose
 
 ## Hébergeur
 
--   Hetzner Cloud
--   Ubuntu 24.04 LTS
--   2 vCPU
--   4 Go RAM minimum
--   40 Go SSD
+- Hetzner Cloud
+- Ubuntu 24.04 LTS
+- 2 vCPU
+- 4 Go RAM minimum
+- 40 Go SSD
 
 ## Arborescence
 
-``` text
+```text
 /srv/odoo/
 ├── compose.yaml
 ├── .env
@@ -48,53 +48,53 @@ Docker Compose
 
 ## Conteneurs
 
--   odoo
--   postgres
--   caddy
--   backup (script quotidien)
+- odoo
+- postgres
+- caddy
+- backup (script quotidien)
 
 ## Principes
 
--   Toute la configuration est versionnée dans Git.
--   Les données PostgreSQL et le filestore restent hors Git.
--   Déploiement via Docker Compose.
--   Sauvegardes automatiques.
--   HTTPS automatique avec Caddy.
--   Un domaine ou sous-domaine par instance.
+- Toute la configuration est versionnée dans Git.
+- Les données PostgreSQL et le filestore restent hors Git.
+- Déploiement via Docker Compose.
+- Sauvegardes automatiques.
+- HTTPS automatique avec Caddy.
+- Un domaine ou sous-domaine par instance.
 
 ## Roadmap
 
 ### Phase 1
 
--   [x] Création du VPS
--   [x] Installation Docker
--   [x] Installation Docker Compose
--   [x] Création de l'utilisateur d'administration
--   [x] Firewall (UFW)
--   [x] Fail2ban
+- [x] Création du VPS
+- [x] Installation Docker
+- [x] Installation Docker Compose
+- [x] Création de l'utilisateur d'administration
+- [x] Firewall (UFW)
+- [x] Fail2ban
 
 ### Phase 2
 
--   [x] Docker Compose
--   [x] PostgreSQL
--   [x] Odoo
--   [x] Caddy
--   [x] Premier démarrage
+- [x] Docker Compose
+- [x] PostgreSQL
+- [x] Odoo
+- [x] Caddy
+- [x] Premier démarrage
 
 ### Phase 3
 
--   [x] Nom de domaine
--   [x] HTTPS
--   [ ] Sauvegardes (script écrit et testé, pas encore planifié via cron sur le VPS)
--   [x] GitHub
--   [x] Déploiement automatique
+- [x] Nom de domaine
+- [x] HTTPS
+- [ ] Sauvegardes (script écrit et testé, pas encore planifié via cron sur le VPS)
+- [x] GitHub
+- [x] Déploiement automatique
 
 ### Phase 4
 
--   [x] Modules personnalisés (Comics-collections, avec déploiement automatique dédié)
--   [ ] Monitoring (disque/RAM/CPU/conteneurs + Telegram fait ; uptime externe (UptimeRobot) pas encore configuré)
--   [ ] Plusieurs bases
--   [ ] Scripts de création d'instances
+- [x] Modules personnalisés (Comics-collections, avec déploiement automatique dédié)
+- [x] Monitoring (disque/RAM/CPU/conteneurs + Telegram fait ; uptime externe (UptimeRobot) pas encore configuré)
+- [ ] Plusieurs bases
+- [ ] Scripts de création d'instances
 
 ## Convention Git
 
