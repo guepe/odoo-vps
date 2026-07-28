@@ -65,11 +65,17 @@ if awk -v l="${LOAD1}" -v c="${CPU_COUNT}" 'BEGIN { exit !(l > c) }'; then
 fi
 
 # --- Conteneurs Docker Compose ---
-while read -r service state; do
-	if [[ "${state}" != "running" ]]; then
-		add_problem "container:${service}" "conteneur '${service}' en état '${state}'"
+# Vérifie explicitement chaque service attendu : un service dont le
+# conteneur a été supprimé (ex. `docker compose down`) n'apparaît dans
+# aucune sortie de `docker compose ps`, il faut donc chercher son absence,
+# pas seulement l'état de ce qui est listé.
+EXPECTED_SERVICES=(postgres odoo caddy)
+RUNNING_SERVICES="$(docker compose ps --format '{{.Service}} {{.State}}' | awk '$2 == "running" {print $1}')"
+for service in "${EXPECTED_SERVICES[@]}"; do
+	if ! grep -qxF "${service}" <<< "${RUNNING_SERVICES}"; then
+		add_problem "container:${service}" "conteneur '${service}' absent ou non démarré"
 	fi
-done < <(docker compose ps --format '{{.Service}} {{.State}}')
+done
 
 # --- Résolutions (problèmes précédents disparus) ---
 while read -r key; do
