@@ -46,17 +46,14 @@ Docker Compose
 ## Démarrage (local / test)
 
 ```bash
-cp .env.example .env
-cp config/odoo.conf.example config/odoo.conf
-# éditer .env : POSTGRES_PASSWORD au minimum
-# éditer config/odoo.conf : ajouter une vraie valeur pour admin_passwd
-
-docker compose up -d
-docker compose logs -f odoo
-
-# première fois seulement (voir "Initialisation de la base" ci-dessous) :
-scripts/init-db.sh
+scripts/deploy.sh
 ```
+
+Une seule commande : génère `.env` et `config/odoo.conf` avec des secrets
+aléatoires s'ils n'existent pas encore, prépare les permissions de
+`filestore/`, démarre Docker Compose, puis initialise la base au tout premier
+lancement (voir "Initialisation de la base" ci-dessous). Idempotent —
+relançable après un `git pull` sans rien casser (voir `scripts/deploy.sh`).
 
 Odoo est accessible :
 - via Caddy (flux normal) : `http://localhost` (port 80)
@@ -69,21 +66,17 @@ Le port 443 est publié par `compose.yaml` mais rien n'écoute encore derrière
 attendu. En Phase 3, remplacer `:80` par le vrai domaine dans
 `caddy/Caddyfile` suffira à activer un certificat Let's Encrypt automatique.
 
-`config/odoo.conf` (généré depuis le template, gitignored) doit contenir un
-vrai `admin_passwd` (mot de passe maître, protège `/web/database/manager`)
-avant toute exposition publique.
+`config/odoo.conf` (généré par `deploy.sh`, gitignored) contient un
+`admin_passwd` (mot de passe maître, protège `/web/database/manager`) généré
+aléatoirement.
 
 ## Initialisation de la base
 
-```bash
-scripts/init-db.sh
-```
-
-A lancer une seule fois par environnement, après le premier
-`docker compose up -d`. Crée et installe la base unique `odoo` (module
-`base`, sans données de démo), puis affiche un mot de passe admin
-**temporaire** — à changer immédiatement après la première connexion
-(`Réglages > Mon profil > Changer le mot de passe`).
+Faite automatiquement par `scripts/deploy.sh` au tout premier lancement (peut
+aussi être lancée seule : `scripts/init-db.sh`). Crée et installe la base
+unique `odoo` (module `base`, sans données de démo), puis affiche un mot de
+passe admin **temporaire** — à changer immédiatement après la première
+connexion (`Réglages > Mon profil > Changer le mot de passe`).
 
 Avec `list_db = False` et `dbfilter = ^odoo$` dans `config/odoo.conf`, une
 fois cette base créée, Odoo s'y connecte automatiquement : plus de sélecteur
@@ -98,16 +91,17 @@ script.
 ### Piège connu : permissions de `filestore/`
 
 `filestore/`, `postgres/` et `backups/` sont hors Git (voir `.gitignore`), donc
-sur un nouveau clone (VPS ou ailleurs), ces dossiers n'existent pas encore : au
-premier `docker compose up`, Docker les crée automatiquement en `root:root`.
-Le conteneur Odoo tourne en `uid=100 gid=101` (utilisateur `odoo` de l'image) et
-ne peut pas y écrire ses sessions/filestore → erreur HTTP 500.
-
-Avant (ou juste après) le premier démarrage sur un nouvel environnement :
+sur un nouveau clone (VPS ou ailleurs), ces dossiers n'existent pas encore.
+`deploy.sh` s'en occupe (crée `filestore/` et le rend inscriptible avant de
+démarrer), mais si Docker l'a déjà créé lui-même en `root:root` (ex. `docker
+compose up` lancé manuellement avant `deploy.sh`), le conteneur Odoo
+(`uid=100 gid=101`) ne peut pas y écrire ses sessions → erreur HTTP 500, et
+`deploy.sh` ne peut pas non plus corriger un dossier `root:root` sans `sudo`.
+Dans ce cas, une seule fois, manuellement :
 
 ```bash
 sudo chown -R 100:101 filestore
-docker compose restart odoo   # si déjà démarré en erreur
+docker compose restart odoo
 ```
 
 `postgres/` n'a pas ce problème : l'image officielle corrige elle-même les
@@ -143,6 +137,10 @@ relancé sans effet de bord.
 
 Validé sur le VPS réel (Hetzner, Ubuntu 24.04).
 
+Volontairement séparé du déploiement (voir ci-dessous) : ce script tourne en
+`root` sur un VPS où rien n'est encore cloné, l'autre tourne en tant
+qu'utilisateur applicatif dans le dépôt.
+
 ## Déploiement sur le VPS
 
 Le dépôt est privé sur GitHub (`guepe/odoo-vps`). Le VPS y accède en lecture
@@ -153,19 +151,14 @@ serveur), sous l'alias SSH `github.com-odoo-vps` dans `~/.ssh/config`.
 # sur le VPS, première fois
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
-cp .env.example .env                        # puis renseigner POSTGRES_PASSWORD (généré, jamais commité)
-cp config/odoo.conf.example config/odoo.conf # puis renseigner admin_passwd (généré, jamais commité)
-sudo chown -R 100:101 filestore              # voir "Piège connu" plus haut
-
-docker compose up -d
-scripts/init-db.sh   # une seule fois : crée la base "odoo" + mot de passe admin temporaire
+scripts/deploy.sh   # génère les secrets, démarre la stack, initialise la base
 
 # mises à jour suivantes
-cd ~/apps/odoo-vps && git pull && docker compose up -d
+cd ~/apps/odoo-vps && git pull && scripts/deploy.sh
 ```
 
 Pas encore automatisé (Phase 3 : "Déploiement automatique") — le `git pull` +
-`docker compose up -d` se fait pour l'instant à la main sur le VPS.
+`scripts/deploy.sh` se fait pour l'instant à la main sur le VPS.
 
 ## Statut
 

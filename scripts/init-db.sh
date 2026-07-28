@@ -19,7 +19,7 @@ ADMIN_LOGIN="admin"
 ADMIN_PASSWORD="$(openssl rand -base64 18)"
 
 echo "[init-db] création + installation de la base '${DB_NAME}' (module base, sans démo)"
-docker compose run --rm odoo odoo -d "${DB_NAME}" -i base --without-demo=all --stop-after-init
+docker compose run --rm odoo odoo -d "${DB_NAME}" -i base --without-demo=True --stop-after-init
 
 echo "[init-db] définition du mot de passe admin"
 docker compose run --rm -T odoo odoo shell -d "${DB_NAME}" <<PYEOF
