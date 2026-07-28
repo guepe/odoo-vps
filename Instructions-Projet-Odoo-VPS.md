@@ -87,7 +87,7 @@ Docker Compose
 -   [x] HTTPS
 -   [ ] Sauvegardes (script écrit et testé, pas encore planifié via cron sur le VPS)
 -   [x] GitHub
--   [ ] Déploiement automatique
+-   [x] Déploiement automatique
 
 ### Phase 4
 

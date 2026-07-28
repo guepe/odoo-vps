@@ -180,11 +180,15 @@ VPS réel**, accessible publiquement en HTTPS sur `https://comics.belspace.net`
 (certificat Let's Encrypt valide, renouvellement automatique par Caddy,
 redirection `http → https` automatique), avec sa base "odoo" déjà créée et
 initialisée : l'URL va directement à l'écran de connexion, plus de sélecteur
-de bases. Sauvegardes et provisioning (Phase 1) validés en conditions
-réelles. Dépôt GitHub privé en place avec deploy key.
+de bases. Chaque push sur `main` déploie automatiquement (GitHub Actions).
+Provisioning (Phase 1) validé en conditions réelles. Dépôt GitHub privé en
+place avec deploy key.
 
-Reste à faire (Phase 3) : déploiement automatique (CI/CD). Voir la roadmap
-dans
+Sauvegardes : le script (`scripts/backup.sh`) existe et est testé, mais sa
+planification (cron sur le VPS) est volontairement mise en pause — à
+reprendre plus tard avec une approche plus robuste qu'un simple cron.
+
+Voir la roadmap dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md#roadmap).
 
 ## Principes
