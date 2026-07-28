@@ -6,3 +6,4 @@ postgres/
 caddy/data/
 caddy/config/
 addons/comics-collections/
+compose.override.yaml
