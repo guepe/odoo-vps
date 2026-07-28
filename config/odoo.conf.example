@@ -1,0 +1,18 @@
+[options]
+addons_path = /mnt/extra-addons
+data_dir = /var/lib/odoo
+proxy_mode = True
+workers = 0
+logfile =
+log_level = info
+
+; Instance mono-base : masque le sélecteur/gestionnaire de bases
+; (/web/database/selector et /web/database/manager). Avec une seule base
+; ("odoo"), Odoo s'y connecte directement sans écran intermédiaire.
+list_db = False
+dbfilter = ^odoo$
+
+; admin_passwd protège /web/database/manager (création/suppression/duplication
+; de bases). Ne JAMAIS committer de vraie valeur ici : ce fichier est un
+; template versionné. Copier en config/odoo.conf (gitignored) et y ajouter
+; une vraie valeur avant tout démarrage exposé publiquement.
