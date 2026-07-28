@@ -1,0 +1,22 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # La clé SSH est restreinte côté VPS (authorized_keys, option
+          # "command=") à exactement cette commande : ce qui suit n'a donc
+          # qu'une valeur documentaire, le serveur l'ignore et exécute
+          # toujours "git pull && scripts/deploy.sh".
+          script: cd ~/apps/odoo-vps && git pull && scripts/deploy.sh

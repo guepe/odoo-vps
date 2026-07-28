@@ -147,17 +147,31 @@ via une deploy key dédiée (générée sur le VPS, clé privée jamais sortie d
 serveur), sous l'alias SSH `github.com-odoo-vps` dans `~/.ssh/config`.
 
 ```bash
-# sur le VPS, première fois
+# sur le VPS, première fois seulement
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
 scripts/deploy.sh   # génère les secrets, démarre la stack, initialise la base
-
-# mises à jour suivantes
-cd ~/apps/odoo-vps && git pull && scripts/deploy.sh
 ```
 
-Pas encore automatisé (Phase 3 : "Déploiement automatique") — le `git pull` +
-`scripts/deploy.sh` se fait pour l'instant à la main sur le VPS.
+## Déploiement automatique (CI/CD)
+
+Chaque push sur `main` déclenche [.github/workflows/deploy.yml](.github/workflows/deploy.yml) :
+GitHub Actions se connecte en SSH au VPS et lance `git pull && scripts/deploy.sh`.
+
+Sécurité : la clé SSH utilisée par l'Action est dédiée et restreinte côté VPS.
+Dans `~/.ssh/authorized_keys` de l'utilisateur `odoo`, l'option `command=`
+force l'exécution de `git pull && scripts/deploy.sh` **quelle que soit la
+commande demandée par le client** (`no-pty`, `no-port-forwarding`,
+`no-X11-forwarding`, `no-agent-forwarding` en plus) : même si le secret GitHub
+`VPS_SSH_KEY` fuitait, il ne donnerait accès à rien d'autre qu'à relancer ce
+déploiement précis — pas de shell libre sur le VPS.
+
+Secrets du dépôt GitHub (`guepe/odoo-vps`) : `VPS_HOST`, `VPS_USER`,
+`VPS_SSH_KEY`. La clé privée n'existe que dans ces secrets et dans
+`authorized_keys` sur le VPS — jamais dans le dépôt ni ailleurs en clair.
+
+Déclenchement manuel possible aussi (`workflow_dispatch`), depuis l'onglet
+Actions du dépôt ou `gh workflow run deploy.yml`.
 
 ## Statut
 
