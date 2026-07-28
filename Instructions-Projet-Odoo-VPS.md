@@ -83,8 +83,8 @@ Docker Compose
 
 ### Phase 3
 
--   [ ] Nom de domaine
--   [ ] HTTPS
+-   [x] Nom de domaine
+-   [x] HTTPS
 -   [ ] Sauvegardes (script écrit et testé, pas encore planifié via cron sur le VPS)
 -   [x] GitHub
 -   [ ] Déploiement automatique

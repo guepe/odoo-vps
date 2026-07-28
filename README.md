@@ -59,12 +59,11 @@ Odoo est accessible :
 - via Caddy (flux normal) : `http://localhost` (port 80)
 - en direct, pour debug (bypass Caddy) : `http://127.0.0.1:8069`
 
-Pas de HTTPS pour l'instant : aucun nom de domaine n'est encore configuré.
-Le `Caddyfile` sert simplement de reverse proxy HTTP (`:80 → odoo:8069`).
-Le port 443 est publié par `compose.yaml` mais rien n'écoute encore derrière
-(pas de bloc HTTPS dans le Caddyfile) : `https://localhost` échouera, c'est
-attendu. En Phase 3, remplacer `:80` par le vrai domaine dans
-`caddy/Caddyfile` suffira à activer un certificat Let's Encrypt automatique.
+En local (pas de nom de domaine), `caddy/Caddyfile` doit rester en `:80` :
+`https://localhost` échouera puisqu'aucun certificat n'est possible sans
+domaine réel. Sur le VPS, `caddy/Caddyfile` pointe sur `comics.belspace.net` —
+Caddy y obtient et renouvelle automatiquement un certificat Let's Encrypt, et
+redirige `http://` vers `https://` automatiquement.
 
 `config/odoo.conf` (généré par `deploy.sh`, gitignored) contient un
 `admin_passwd` (mot de passe maître, protège `/web/database/manager`) généré
@@ -163,13 +162,15 @@ Pas encore automatisé (Phase 3 : "Déploiement automatique") — le `git pull` 
 ## Statut
 
 Stack (Odoo 19 + PostgreSQL 16 + Caddy) **déployée et fonctionnelle sur le
-VPS réel**, accessible publiquement en HTTP sur son IP, avec sa base "odoo"
-déjà créée et initialisée : l'URL va directement à l'écran de connexion, plus
-de sélecteur de bases. Sauvegardes et provisioning (Phase 1) validés en
-conditions réelles. Dépôt GitHub privé en place avec deploy key.
+VPS réel**, accessible publiquement en HTTPS sur `https://comics.belspace.net`
+(certificat Let's Encrypt valide, renouvellement automatique par Caddy,
+redirection `http → https` automatique), avec sa base "odoo" déjà créée et
+initialisée : l'URL va directement à l'écran de connexion, plus de sélecteur
+de bases. Sauvegardes et provisioning (Phase 1) validés en conditions
+réelles. Dépôt GitHub privé en place avec deploy key.
 
-Restent à faire (Phase 3) : nom de domaine, HTTPS réelle (Let's Encrypt via
-Caddy), déploiement automatique (CI/CD). Voir la roadmap dans
+Reste à faire (Phase 3) : déploiement automatique (CI/CD). Voir la roadmap
+dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md#roadmap).
 
 ## Principes
