@@ -15,6 +15,8 @@ services:
       retries: 5
 
   odoo:
+    # Nom d'image explicite : partagé avec odoo-update (pas de double build).
+    image: odoo-vps-odoo:${ODOO_VERSION:-19.0}
     build:
       context: .
       args:
@@ -35,6 +37,29 @@ services:
       # Accès direct pour debug (bypass Caddy). Limité à localhost. Le flux
       # normal passe par Caddy sur le port 80/443.
       - "127.0.0.1:8069:8069"
+
+  # Mise à jour des modules (-u) : conteneur ponctuel, jamais démarré par
+  # `docker compose up` (profil "update"). Hérite de tout le service odoo
+  # (image, variables HOST/USER/PASSWORD traduites par l'entrypoint, volumes,
+  # y compris ceux de compose.override.yaml) : pas d'identifiants à passer à
+  # la main, contrairement à un `docker exec ... --db_host -r -w`.
+  # Usage : scripts/update-modules.sh (lance ce service puis redémarre odoo).
+  odoo-update:
+    extends:
+      service: odoo
+    profiles: ["update"]
+    restart: "no"
+    ports: !reset []
+    command:
+      - odoo
+      - -d
+      - ${ODOO_DB:-odoo}
+      - -u
+      - ${ODOO_UPDATE_MODULES:-comics_collections,comic_datasource,comic_shop}
+      - --stop-after-init
+      # Port distinct de celui du service odoo, par sécurité si les deux
+      # tournent en même temps (aucun port n'est publié sur l'hôte).
+      - --http-port=8070
 
   caddy:
     image: caddy:2

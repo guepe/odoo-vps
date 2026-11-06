@@ -6,6 +6,9 @@ via Docker Compose — reproductible, versionnée, proche de l'expérience Odoo.
 Le détail du projet (objectif, architecture, roadmap) est décrit dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md).
 
+**Installer sur un nouveau serveur** (VPS de production ou machine de test
+sans DNS) : voir [INSTALL.md](INSTALL.md).
+
 ## Architecture
 
 ```text
@@ -77,9 +80,32 @@ celui-ci), qui se connecte en SSH au VPS et lance :
 
 ```bash
 cd addons/comics-collections && git pull
-docker compose run --rm odoo odoo -d odoo -u comics_collections,comic_datasource,comic_shop --stop-after-init
-docker compose restart odoo
+cd ~/apps/odoo-vps && scripts/update-modules.sh
 ```
+
+### Mettre à jour des modules (`scripts/update-modules.sh`)
+
+`compose.yaml` contient un service ponctuel `odoo-update` (profil `update`,
+jamais lancé par `docker compose up`) qui exécute
+`odoo -d odoo -u <modules> --stop-after-init --http-port=8070`. Il hérite du
+service `odoo` (même image, mêmes volumes, connexion Postgres via
+l'entrypoint) : aucun identifiant à passer sur la ligne de commande.
+
+```bash
+scripts/update-modules.sh                 # comics_collections,comic_datasource,comic_shop
+scripts/update-modules.sh mon_module      # autre(s) module(s), séparés par des virgules
+scripts/update-modules.sh all             # tous les modules installés
+```
+
+Le script lance `docker compose --profile update run --rm odoo-update` puis
+`docker compose restart odoo`. Valeurs par défaut surchargeables dans `.env` :
+`ODOO_DB` et `ODOO_UPDATE_MODULES`.
+
+`compose.override.yaml` (local) : les volumes ajoutés au service `odoo` ne
+sont pas hérités par `odoo-update` — les y répéter.
+
+L'ancienne commande (`docker compose run --rm odoo odoo -d odoo -u ...
+--stop-after-init` puis `docker compose restart odoo`) reste valable.
 
 Sécurité : même principe que le déploiement de `odoo-vps` lui-même — clé SSH
 dédiée à ce seul usage, restreinte côté VPS via `command=` dans
@@ -90,7 +116,7 @@ Piège rencontré et corrigé : `docker compose exec` sur le conteneur déjà
 lancé contourne l'entrypoint de l'image Odoo (qui traduit les variables
 d'environnement `HOST`/`USER`/`PASSWORD` en connexion Postgres) — la
 commande de mise à jour doit utiliser `docker compose run --rm`, comme
-`scripts/init-db.sh`, pas `exec`.
+`scripts/init-db.sh` et `scripts/update-modules.sh`, pas `exec`.
 
 ## Démarrage (local / test)
 
