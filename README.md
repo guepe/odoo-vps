@@ -105,8 +105,14 @@ scripts/update-modules.sh mon_module      # autre(s) module(s), séparés par de
 scripts/update-modules.sh all             # tous les modules installés
 ```
 
-Le script lance `docker compose --profile update run --rm odoo-update` puis
-`docker compose restart odoo`. Valeurs par défaut surchargeables dans `.env` :
+Le script arrête le service `odoo` (`docker compose stop odoo`), lance
+`docker compose --profile update run --rm odoo-update`, puis redémarre `odoo`
+(`docker compose start odoo`) — y compris si la mise à jour échoue. Arrêter
+`odoo` est nécessaire : si son worker cron exécute une tâche planifiée pendant
+la mise à jour, la ligne `ir_cron` est verrouillée et Odoo 19 refuse de la
+réécrire (`UserError: This cron task is currently being executed and may not
+be modified`), ce qui fait échouer le `-u`. Le site est donc indisponible
+pendant la durée de la mise à jour. Valeurs par défaut surchargeables dans `.env` :
 `ODOO_DB` et `ODOO_UPDATE_MODULES`.
 
 `compose.override.yaml` (local) : les volumes ajoutés au service `odoo` ne
