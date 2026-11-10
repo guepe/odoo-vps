@@ -58,6 +58,14 @@ Python requises par les addons personnalisés (`addons-requirements.txt`).
 l'image automatiquement si besoin — rapide grâce au cache Docker quand rien
 n'a changé.
 
+Si l'installation échoue avec `Cannot uninstall <paquet>, RECORD file not
+found. Hint: The package was installed by debian.`, une dépendance exige une
+version plus récente d'un paquet Python fourni par Debian dans l'image
+officielle. Ajouter ce paquet à la liste `--ignore-installed` du `Dockerfile`
+(actuellement `typing_extensions` et `idna`, requis par `openai`/`anthropic`) :
+il est alors installé dans `/usr/local`, prioritaire, sans toucher au paquet
+Debian.
+
 Chaque dépôt d'addons est cloné séparément dans `addons/<nom>/` (hors Git de
 `odoo-vps`, chacun avec sa propre deploy key en lecture seule) et référencé
 dans `addons_path` (`config/odoo.conf`). Ce sont des dépôts Git indépendants,
