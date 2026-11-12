@@ -9,6 +9,9 @@ Le détail du projet (objectif, architecture, roadmap) est décrit dans
 **Installer sur un nouveau serveur** (VPS de production ou machine de test
 sans DNS) : voir [INSTALL.md](INSTALL.md).
 
+**Référence de tous les scripts** (rôle, paramètres, variables, étapes,
+idempotence) : voir [SCRIPTS.md](SCRIPTS.md).
+
 ## Architecture
 
 ```text

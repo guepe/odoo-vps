@@ -8,7 +8,8 @@ cas :
 
 Les deux cas suivent les mêmes étapes. Seules l'étape 4 (Caddy) et l'étape 7
 (CI/CD) diffèrent. Le fonctionnement détaillé de chaque script est décrit dans
-le [README](README.md).
+[SCRIPTS.md](SCRIPTS.md), le contexte et les choix techniques dans le
+[README](README.md).
 
 ## Prérequis
 
