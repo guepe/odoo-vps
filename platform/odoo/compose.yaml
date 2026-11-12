@@ -1,0 +1,76 @@
+name: odoo-vps-odoo
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?Réutiliser l'image PostgreSQL 16 exacte de la source}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-odoo}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/odoo/postgres
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - database
+
+  odoo:
+    image: ${ODOO_IMAGE:?Réutiliser l'image Odoo 19 exacte de la source, addons inclus}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOST: postgres
+      USER: ${POSTGRES_USER:-odoo}
+      PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT}/odoo/addons
+        target: /mnt/extra-addons
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLATFORM_ROOT}/secrets/odoo/odoo.conf
+        target: /etc/odoo/odoo.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLATFORM_ROOT}/odoo/filestore
+        target: /var/lib/odoo
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:8069:8069"
+    networks:
+      database: {}
+      proxy:
+        aliases:
+          - odoo-app
+
+secrets:
+  postgres_password:
+    file: ${PLATFORM_ROOT}/secrets/odoo/postgres_password
+
+networks:
+  database:
+    external: true
+    name: odoo-vps-odoo-db
+  proxy:
+    external: true
+    name: odoo-vps-proxy

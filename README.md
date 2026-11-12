@@ -3,6 +3,13 @@
 Plateforme d'hébergement pour une instance Odoo Community personnelle sur VPS,
 via Docker Compose — reproductible, versionnée, proche de l'expérience Odoo.sh.
 
+**Évolution vers `/srv/docker` (socle local, étape 1)** : voir
+[platform/README.md](platform/README.md) pour l'architecture Odoo + WordPress,
+les secrets séparés, les projets/réseaux explicites et les procédures de
+migration, sauvegarde et rollback. Dimensionnement cible : **8 Go minimum,
+16 Go souhaitables**. Les instructions ci-dessous décrivent l'installation
+Odoo historique ; la cible n'est pas encore déployée.
+
 Le détail du projet (objectif, architecture, roadmap) est décrit dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md).
 

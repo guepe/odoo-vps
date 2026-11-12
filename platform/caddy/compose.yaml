@@ -1,0 +1,34 @@
+name: odoo-vps-caddy
+
+services:
+  caddy:
+    image: ${CADDY_IMAGE:?Renseigner l'image Caddy dans le .env commun}
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/caddy/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLATFORM_ROOT}/caddy/data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLATFORM_ROOT}/caddy/config
+        target: /config
+        bind:
+          create_host_path: false
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: odoo-vps-proxy

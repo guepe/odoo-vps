@@ -1,5 +1,11 @@
 # Installation sur un nouveau serveur
 
+Ce guide décrit l'installation Odoo historique. Pour le socle local de la
+future plateforme sous `/srv/docker` et les conditions de migration sans
+mise à niveau, voir [platform/README.md](platform/README.md). Aucun déplacement
+n'est lancé par cette première étape ; ne pas appliquer ce guide à la cible
+comme s'il s'agissait d'une installation neuve.
+
 Guide pas à pas pour installer la plateforme sur une machine neuve, dans deux
 cas :
 

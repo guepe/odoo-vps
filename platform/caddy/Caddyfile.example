@@ -1,0 +1,5 @@
+# Exemple local uniquement. La migration reprendra les domaines et certificats
+# existants ; ne pas remplacer la configuration de production par cet exemple.
+:80 {
+	reverse_proxy odoo-app:8069
+}

@@ -5,6 +5,11 @@ paramètres, leurs prérequis et leurs effets. Pour l'installation pas à pas,
 voir [INSTALL.md](INSTALL.md). Pour le contexte et les choix techniques, voir
 le [README](README.md).
 
+Pour le socle local de la nouvelle cible `/srv/docker`, voir
+[`prepare-platform.sh`](#prepare-platformsh) et
+[`check-platform.sh`](#check-platformsh). Les autres scripts administrent
+toujours l'installation historique.
+
 ## Vue d'ensemble
 
 | Script | Rôle | Où / quand | Idempotent |
@@ -21,10 +26,10 @@ le [README](README.md).
 
 - `set -euo pipefail` : le script s'arrête à la première erreur, y compris
   dans un pipe.
-- Chaque script se place d'abord à la racine du dépôt (`cd "$(dirname
+- Chaque script historique se place d'abord à la racine du dépôt (`cd "$(dirname
   "${BASH_SOURCE[0]}")/.."`). On peut donc le lancer depuis n'importe quel
   dossier.
-- Les scripts qui ont besoin de configuration lisent `.env` (variables
+- Les scripts historiques qui ont besoin de configuration lisent `.env` (variables
   exportées avec `set -a`). Une variable déjà présente dans l'environnement
   est écrasée si `.env` la définit aussi.
 - Messages préfixés par le nom du script (`[backup] ...`) pour s'y retrouver
@@ -33,6 +38,48 @@ le [README](README.md).
   (`odoo-update`, `backup-s3`), lancés avec `docker compose run --rm`. Ils ne
   démarrent jamais avec `docker compose up`.
 - Tous les scripts passent `shellcheck` sans avertissement.
+
+---
+
+## `prepare-platform.sh`
+
+Prépare le socle décrit dans [platform/README.md](platform/README.md), dans une
+destination absolue passée explicitement :
+
+```bash
+scripts/prepare-platform.sh /tmp/odoo-platform-local
+```
+
+Prérequis : Bash et les outils système usuels (`mkdir`, `chmod`, `sed`, `cp`).
+Crée les répertoires persistants et privés, le `.env` commun depuis
+`platform/.env.example`, et le Caddyfile d'exemple local. N'accepte pas la
+racine `/`, les chemins relatifs ou les chemins contenant apostrophe, dollar
+ou retour à la ligne. Les chemins avec espaces sont acceptés.
+
+Idempotent : conserve tout fichier existant et son contenu ; impose le mode
+700 aux répertoires privés connus sans changer récursivement les données.
+Aucun secret n'est généré. Aucun service, réseau Docker, connexion au VPS,
+copie de données ou modification de l'installation historique. Les images,
+secrets et permissions applicatives restent à fournir avant un démarrage.
+
+## `check-platform.sh`
+
+Valide statiquement une arborescence préparée :
+
+```bash
+scripts/check-platform.sh /tmp/odoo-platform-local
+```
+
+Prérequis : Bash, Docker CLI avec Compose, `.env` commun, Caddyfile et les
+fichiers privés Odoo/MariaDB requis, tous non vides. N'a pas besoin du moteur
+Docker : utilise uniquement `docker compose config`. Impose le fichier et le
+nom de chacun des trois projets et rejette les références d'images mutables.
+Ne charge jamais le `.env` comme un script shell.
+
+Idempotent et en lecture seule. Retourne un code non nul si la préparation
+est incomplète ou invalide. Cette validation ne confirme pas la présence des
+images, leurs versions, les permissions dans les conteneurs ou la capacité à
+restaurer ; ces contrôles sont prévus dans les étapes suivantes.
 
 ---
 

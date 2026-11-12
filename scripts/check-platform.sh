@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Valide le socle préparé, sans démarrer de conteneur ni contacter le daemon.
+# Compose doit être installé ; les images sont seulement des références.
+# Usage : scripts/check-platform.sh /chemin/absolu/vers/la/racine
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if [[ $# -ne 1 || "$1" != /* || ! -d "$1" ]]; then
+	echo "Usage : scripts/check-platform.sh /chemin/absolu/vers/la/racine" >&2
+	exit 1
+fi
+PLATFORM_DIR="$(cd "$1" && pwd -P)"
+
+for required in .env caddy/Caddyfile secrets/odoo/postgres_password secrets/odoo/odoo.conf secrets/mariadb/root_password; do
+	if [[ ! -s "${PLATFORM_DIR}/${required}" ]]; then
+		echo "[check-platform] fichier absent ou vide : ${PLATFORM_DIR}/${required}" >&2
+		exit 1
+	fi
+done
+
+for project in caddy odoo mariadb; do
+	compose=(docker compose --env-file "${PLATFORM_DIR}/.env"
+		--project-name "odoo-vps-${project}"
+		--file "${REPO_DIR}/platform/${project}/compose.yaml")
+	resolved_root="$("${compose[@]}" config --environment | sed -n 's/^PLATFORM_ROOT=//p')"
+	if [[ "${resolved_root}" != "${PLATFORM_DIR}" ]]; then
+		echo "[check-platform] PLATFORM_ROOT ne correspond pas à la racine à vérifier" >&2
+		exit 1
+	fi
+	"${compose[@]}" config --quiet
+	images="$("${compose[@]}" config --images)"
+	while IFS= read -r image; do
+		if [[ ! "${image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
+			echo "[check-platform] ${project} : une référence d'image immuable est obligatoire (sha256)" >&2
+			exit 1
+		fi
+	done <<< "${images}"
+	echo "[check-platform] ${project} : configuration valide, images immuables"
+done
+
+echo "[check-platform] validation statique terminée ; disponibilité des images, permissions et restauration à tester séparément"

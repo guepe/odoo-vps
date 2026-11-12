@@ -1,0 +1,36 @@
+name: odoo-vps-mariadb
+
+services:
+  mariadb:
+    image: ${MARIADB_IMAGE:?Renseigner l'image MariaDB validée dans le .env commun}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+    secrets:
+      - mariadb_root_password
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/mariadb/data
+        target: /var/lib/mysql
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      database:
+        aliases:
+          - wordpress-db
+
+secrets:
+  mariadb_root_password:
+    file: ${PLATFORM_ROOT}/secrets/mariadb/root_password
+
+networks:
+  database:
+    external: true
+    name: odoo-vps-wordpress-db

@@ -1,0 +1,325 @@
+# Socle de la plateforme sous /srv/docker
+
+Cette évolution conserve le dépôt **odoo-vps**. Elle vise Ubuntu 24.04,
+Docker Compose, Odoo 19 Community, PostgreSQL 16, Caddy et une MariaDB partagée
+pour WordPress. Dimensionnement : **8 Go de RAM minimum, 16 Go souhaitables**.
+La capacité réelle dépendra des workers, des sites et des mesures en charge.
+Prévoir aussi l'espace pour la source, la cible et une restauration complète.
+
+## État et étapes
+
+**Étape 1 : socle local.** Les fichiers de ce dossier préparent les projets
+Compose, les chemins persistants et la séparation des secrets. Les scripts
+`prepare-platform.sh` et `check-platform.sh` ne démarrent aucun service.
+Le Compose racine, son `.env`, ses données, ses scripts de déploiement et le
+workflow GitHub restent ceux de l'installation historique. Ne pas les utiliser
+pour administrer la cible. Le `.env` historique conserve temporairement ses
+secrets ; leur déplacement aura lieu lors de la migration, sans les régénérer.
+
+Le travail WordPress antérieur est conservé dans la branche locale
+`wip/wordpress-per-site-v1`, commit `d22b610`. Elle sert de référence et ne doit
+pas être fusionnée telle quelle. Aucun de ses fichiers n'a été supprimé.
+
+Les étapes suivantes sont distinctes de ce premier commit :
+
+1. Socle local et validation statique : livré ici.
+2. WordPress local : un projet par site, une base et un utilisateur par site
+   dans l'unique MariaDB, import avec détection du préfixe, secrets par site.
+   Aucun mode `dedicated`, aucune commande `set-db-mode`.
+3. Sauvegarde cohérente de la plateforme, copie S3 et restauration complète
+   testée dans des données isolées ; simulation du rollback.
+4. Préparation puis répétition locale du déplacement Odoo, avec les images
+   exactes, les addons et les données d'origine, sans mise à niveau.
+5. Migration réelle, puis bascule WordPress suivant la procédure ci-dessous.
+
+Le VPS n'est pas concerné par l'étape 1. Le résultat des tests et le commit
+sont à relire avant de poursuivre. La migration réelle reste une opération
+ultérieure à convenir ; aucun changement DNS ou de déploiement automatique
+n'est réalisé ici.
+
+## Organisation cible
+
+```text
+/srv/docker/
+├── odoo-vps/                   # dépôt Git conservé, sources des Compose/scripts
+├── .env                       # paramètres communs, aucune valeur secrète
+├── secrets/                   # hors Git, accès privé sur l'hôte
+│   ├── odoo/
+│   │   ├── postgres_password  # mot de passe existant, identique côté Odoo/PG
+│   │   └── odoo.conf          # configuration existante, dont admin_passwd
+│   ├── mariadb/root_password
+│   ├── wordpress/<site>/      # futur mot de passe DB et clés propres au site
+│   ├── backup/                # futurs identifiants S3 et clé restic
+│   └── monitor/               # futurs identifiants Telegram
+├── caddy/
+│   ├── Caddyfile
+│   ├── data/                  # certificats et état ACME à conserver
+│   └── config/
+├── odoo/
+│   ├── addons/                # copies exactes des dépôts, commits relevés
+│   ├── filestore/             # /var/lib/odoo complet
+│   └── postgres/              # /var/lib/postgresql/data, PostgreSQL 16
+├── mariadb/data/
+├── wordpress/<site>/           # futurs fichiers persistants de chaque site
+└── backups/<identifiant>/      # ensembles cohérents et manifestes
+```
+
+Tous les montages utilisent `PLATFORM_ROOT` dans le `.env` commun. Le nom du
+dossier courant ou l'emplacement du dépôt ne changent donc pas les chemins.
+Les montages refusent de créer silencieusement une source absente.
+
+Les projets ont des noms explicites : `odoo-vps-caddy`, `odoo-vps-odoo` et
+`odoo-vps-mariadb`. Les futurs sites seront `odoo-vps-wp-<site>` ; les
+identifiants de sites seront limités aux minuscules ASCII, chiffres et `_`.
+Utiliser aussi `--project-name` dans les commandes, car une variable ambiante
+`COMPOSE_PROJECT_NAME` peut surcharger le `name` d'un fichier Compose.
+
+Les réseaux sont externes et portent des noms constants :
+
+- `odoo-vps-proxy` : Caddy, Odoo et les futurs frontaux WordPress ; alias
+  `odoo-app` pour Odoo et, plus tard, `wp-<site>` par site.
+- `odoo-vps-odoo-db` : Odoo et PostgreSQL seulement.
+- `odoo-vps-wordpress-db` : MariaDB et les futurs sites WordPress seulement ;
+  alias `wordpress-db` pour MariaDB.
+
+Les bases n'exposent aucun port sur l'hôte et ne rejoignent pas le réseau du
+proxy. Odoo conserve son accès de diagnostic `127.0.0.1:8069`. Caddy est le
+seul point d'entrée public. MariaDB est commune aux sites : chaque utilisateur
+n'aura des droits que sur sa base, jamais les droits root ni `GRANT OPTION`.
+Les sites partageront toutefois le serveur et le réseau MariaDB ; une forte
+isolation entre clients n'est pas un objectif de cette version.
+
+Les réseaux seront créés une fois avant le démarrage de la cible, par une
+procédure idempotente qui vérifiera les réseaux existants (driver `bridge`,
+réseaux de bases `internal`) avant de les réutiliser. Compose ne gère pas leur
+cycle de vie. Aucun réseau n'est créé à cette étape.
+Voir la [documentation Docker sur les réseaux externes](https://docs.docker.com/reference/compose-file/networks/).
+
+## Secrets et images
+
+Le `.env` commun contient les chemins, les références d'images et les noms
+non secrets des bases et utilisateurs. Il n'est jamais utilisé comme script
+shell par les nouveaux scripts. Les mots de passe sont des fichiers propres
+à chaque application, montés uniquement dans les services concernés via
+`secrets` et lus avec `*_FILE`.
+Voir les [secrets Compose](https://docs.docker.com/compose/how-tos/use-secrets/)
+et le [support PASSWORD_FILE dans l'image Odoo 19](https://github.com/odoo/docker/blob/master/19.0/entrypoint.sh).
+
+Le mot de passe maître Odoo reste dans la copie privée de `odoo.conf`, qui
+est montée en lecture seule. Conserver les réglages existants, notamment
+`dbfilter`, `addons_path`, `proxy_mode` et les paramètres de workers. Si un
+`db_password` explicite y figure, il doit correspondre au fichier de secret.
+
+Les secrets Compose locaux sont des montages de fichiers, pas un coffre
+chiffré. `secrets/` est en mode 700. Sur Ubuntu, donner aux fichiers utilisés
+par Odoo un propriétaire/groupe correspondant à l'image source et un mode
+lisible par son utilisateur (habituellement `100:101`, mode 440). Ne pas
+compter sur `uid`/`gid` dans Compose pour changer le propriétaire d'un secret
+basé sur un fichier. Le script prépare les dossiers mais n'attribue pas les
+permissions applicatives : elles seront validées avec les images réelles.
+Les identifiants MariaDB root ne sont jamais montés dans WordPress.
+
+Les exemples sont versionnés, les secrets et les données ne le sont jamais.
+Les clés S3/restic et Telegram quitteront le `.env` historique lors de
+l'adaptation des scripts, dans leurs fichiers privés respectifs. Conserver
+une copie de la clé restic hors du serveur et du bucket.
+
+Toutes les références d'images sont obligatoires et immuables (`@sha256:…`
+ou ID local `sha256:…`). Le contrôle statique rejette un tag mutable.
+Tous les services ont `pull_policy: never` : les images devront être chargées
+explicitement avant un démarrage. Le Compose Odoo n'a ni `build`, ni service
+d'initialisation/mise à jour, ni commande `-u`. Le Dockerfile historique reste
+inchangé et n'est pas exécuté pendant un déplacement.
+
+## Préparation et validation en local
+
+Depuis le dépôt, utiliser une destination locale distincte des données
+actuelles. Exemple temporaire, sans Docker actif ni connexion au VPS :
+
+```bash
+PLATFORM_TEST_DIR="$(mktemp -d /tmp/odoo-platform.XXXXXX)"
+scripts/prepare-platform.sh "$PLATFORM_TEST_DIR"
+```
+
+Le script crée le `.env` commun et un Caddyfile local seulement s'ils
+n'existent pas. Une nouvelle exécution conserve les fichiers, les secrets
+et les données existants. Aucun mot de passe n'est généré : la migration
+devra reprendre ceux d'Odoo ; les futurs secrets WordPress seront créés à
+l'étape 2. Le Caddyfile local est un exemple, pas la configuration HTTPS cible.
+
+Après renseignement des références d'images et des fichiers privés :
+
+```bash
+scripts/check-platform.sh "$PLATFORM_TEST_DIR"
+```
+
+Le contrôle utilise uniquement `docker compose config` ; il ne contacte pas
+le moteur Docker. Il vérifie les fichiers requis, la correspondance de
+`PLATFORM_ROOT` avec la destination, le modèle Compose et les références
+d'images immuables. Il ne vérifie ni le contenu de `odoo.conf`, ni
+les versions réellement exécutées, ni la lisibilité des fichiers dans les
+conteneurs. Les tests utilisent des valeurs fictives dans un dossier
+temporaire et une socket Docker inexistante :
+
+```bash
+python3 -m unittest discover -s tests -v
+shellcheck scripts/*.sh
+```
+
+Pour inspecter un projet manuellement, toujours sélectionner son fichier,
+son `.env` et son nom explicites. Exemple sans démarrage :
+
+```bash
+docker compose --env-file "$PLATFORM_TEST_DIR/.env" \
+  --project-name odoo-vps-odoo \
+  --file platform/odoo/compose.yaml config --quiet
+```
+
+## Déplacement Odoo sans mise à niveau
+
+Cette procédure sera répétée sur une copie locale avant toute exécution sur
+le VPS. Elle nécessite une fenêtre de maintenance et une sauvegarde restaurée
+avec succès. Les versions de production ne sont pas encore vérifiées : aucune
+connexion au VPS n'a été effectuée à cette étape.
+
+1. Relever le nom du projet source réel, ses fichiers Compose et overrides,
+   les montages effectifs, l'ID des images des conteneurs Odoo et PostgreSQL,
+   `odoo --version`, `SHOW server_version`, `PG_VERSION`, les commits des
+   addons et toute modification locale. Confirmer Odoo 19 et PostgreSQL 16.
+   Toute divergence impose de revoir le déplacement avant de le poursuivre.
+2. Sauvegarder les images exactes avec `docker image save` (nécessaire pour
+   l'image Odoo personnalisée), les fichiers de configuration et les addons.
+   Charger les mêmes images sur la cible et renseigner leurs IDs immuables.
+   Un tag `odoo:19.0` ou `postgres:16` seul ne garantit pas la même image.
+3. Geler les déploiements automatiques et les tâches externes, mettre le
+   frontal en maintenance, arrêter Odoo et vérifier qu'aucun autre processus
+   n'écrit dans sa base ou son filestore. Garder PostgreSQL actif le temps du
+   dump SQL. Produire le point de retour décrit ci-dessous.
+4. Arrêter PostgreSQL proprement ; copier son répertoire complet, le
+   filestore, les addons et les configurations vers de **nouveaux chemins**
+   sous `/srv/docker`, en préservant propriétaires et modes. Garder la source
+   arrêtée et intacte. Ne jamais copier un datadir PostgreSQL en écriture.
+5. Sur la cible isolée, vérifier les montages et démarrer PostgreSQL puis
+   Odoo avec ces mêmes images, sans build, pull, initialisation, `-i`, `-u`
+   ni script historique `deploy.sh`. Les anciens et nouveaux conteneurs ne
+   doivent jamais utiliser simultanément les mêmes données ou ports.
+6. Comparer images et versions avec l'inventaire, tester connexion,
+   pièces jointes, addons, tâches planifiées et HTTPS. Reprendre le Caddyfile
+   de production avec l'alias `odoo-app:8069` et conserver les certificats.
+   Après validation, adapter séparément les chemins cron/SSH et les workflows
+   des dépôts principal et addons ; ils ne doivent plus appeler l'ancien
+   `deploy.sh` ou `update-modules.sh` pour la cible. Réouvrir ensuite le service.
+
+## Point de retour et restauration des données
+
+Un `git revert` ne restaure pas une base ou un filestore. Avant migration,
+créer un ensemble identifié contenant : dump SQL, fichiers persistants,
+configurations privées, images exactes, code/addons, inventaire et empreintes.
+Un snapshot fournisseur peut le compléter ; il doit être pris après gel des
+écritures et, pour un datadir brut, arrêt propre des bases, sur tous les
+volumes concernés. Ne pas considérer une copie de volume à chaud comme un
+point de retour cohérent.
+
+Procédure de retour à répéter localement :
+
+1. Remettre la maintenance et arrêter toutes les écritures de la cible,
+   y compris cron, workers, webhooks et déploiements. Archiver séparément son
+   état avant toute restauration pour conserver les éventuelles nouvelles
+   écritures et pouvoir les analyser.
+2. Arrêter ses conteneurs sans supprimer les données. Rétablir les images,
+   le code, les configurations et les secrets d'origine à partir de
+   l'inventaire. Restaurer l'ensemble du même identifiant dans des répertoires
+   vides : soit le snapshot froid complet, soit le dump SQL dans une base
+   neuve avec les rôles/droits et les fichiers persistants correspondants.
+   Ne pas importer un ancien dump par-dessus une base modifiée.
+3. Relancer la source sur ces données restaurées. Si la source conservée
+   intacte est utilisée directement, vérifier qu'elle correspond exactement
+   au point de retour retenu et qu'aucun processus n'a écrit depuis le gel.
+4. Tester connexion, fichiers, comptes et HTTPS, puis rétablir routage/DNS
+   vers la source. Garder la cible fermée aux écritures pendant propagation.
+   Réactiver tâches et déploiements de la source après vérification.
+
+Un retour à l'état avant migration abandonne les écritures intervenues après
+réouverture de la cible. La répétition et la décision de réouverture doivent
+tenir compte de ce point ; une bascule retour sans perte après réouverture
+exige un dernier export de la cible gelée et sa restauration compatible sur
+la source. Ne jamais rouvrir deux serveurs en écriture sur un même site.
+
+## Sauvegardes cohérentes et S3 — étape 3
+
+Les scripts historiques `backup.sh` et `fetch-s3-backup.sh` restent disponibles
+pour l'installation actuelle. Ils ne constituent pas encore la sauvegarde de
+la nouvelle plateforme : le filestore peut changer entre le dump et la copie,
+et les snapshots S3 SQL/fichiers sont séparés. Leur `restic check` n'est pas
+un test de restauration applicative. L'étape 3 devra corriger ces limites
+avant migration et conserver la lecture des anciens formats.
+
+Le contrat de la nouvelle sauvegarde est le suivant :
+
+- Un identifiant unique pour le SQL, les fichiers et le manifeste ; gel de
+  tous les producteurs d'écritures pendant la capture SQL **et** fichiers.
+  Réouverture possible après création de l'ensemble local figé ; l'envoi S3
+  lit cet ensemble, jamais les volumes qui ont repris leur activité.
+- PostgreSQL : dump cohérent par base (`pg_dump`) et rôles globaux
+  (`pg_dumpall --globals-only`), clients de la même image PostgreSQL 16.
+  Filestore Odoo complet, addons exacts et configuration privée associés.
+  Voir [pg_dump PostgreSQL 16](https://www.postgresql.org/docs/16/app-pgdump.html).
+- MariaDB : dump par site avec `--single-transaction --quick --routines
+  --events --triggers` pour InnoDB, sans DDL concurrent, et export des
+  utilisateurs/droits. Détecter les tables non transactionnelles et appliquer
+  un verrouillage adapté ou une sauvegarde à froid ; `--single-transaction`
+  ne suffit pas pour celles-ci. Sauvegarder tous les fichiers persistants du
+  site, sa configuration et ses secrets du même point de gel. Voir
+  [mariadb-dump](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump).
+- Inclure Caddy et son état persistant, les paramètres communs, les images ou
+  leur archive récupérable, les versions et empreintes du manifeste. Tout
+  secret est uniquement dans l'archive chiffrée et la copie locale privée.
+- Envoi de l'ensemble dans un snapshot restic S3 chiffré unique ; considérer
+  une sauvegarde interrompue comme incomplète. Ne purger les anciennes
+  sauvegardes qu'après réussite de la nouvelle copie. Récupération par ID
+  d'ensemble ; ne jamais associer deux snapshots `latest` indépendants.
+- Restaurer depuis S3 dans des répertoires, projets, ports et réseaux de test
+  distincts ; vérifier empreintes, import SQL, droits des comptes, fichiers
+  joints Odoo, médias WordPress et réponses HTTP. Neutraliser courriels,
+  paiements, webhooks et tâches externes sur les copies de test. Enregistrer
+  l'ID testé, le résultat et la durée. Faire ce test avant migration, puis
+  régulièrement et après un changement de format ou de version.
+
+## Migration WordPress et DNS
+
+La procédure concernera chaque site séparément, sur la MariaDB partagée :
+
+1. Inventorier versions WordPress/PHP/SQL, extensions, préfixe réel des tables,
+   taille des données, tâches externes et DNS A/AAAA (et le proxy éventuel).
+   Conserver les versions applicatives pendant le déplacement. Réduire le
+   TTL suffisamment tôt et attendre l'ancien TTL avant la bascule.
+2. Créer la base et l'utilisateur dédiés au site, son secret privé et ses
+   fichiers. Faire un premier import pour la répétition ; tester sans changer
+   le DNS public, avec un fichier hosts ou `curl --resolve`. Garder les
+   services externes et les tâches du clone neutralisés.
+3. Préparer un certificat valide pour le domaine final avant la bascule.
+   Le fichier hosts et `curl --resolve` ne suffisent pas pour une validation
+   ACME publique. Prévoir une copie autorisée du certificat existant ou une
+   validation DNS-01 distincte (avec son plugin Caddy si nécessaire), à valider
+   lors de la préparation. Aucune dépendance DNS n'est ajoutée au socle ici.
+4. Mettre la source en maintenance en bloquant **toutes** les écritures
+   (public, administration, API, cron, commandes planifiées, webhooks).
+   Produire le dernier dump cohérent et la dernière copie des fichiers ;
+   exporter aussi comptes/droits et conserver ce point de retour.
+5. Remplacer l'import de répétition par ce **dernier import** dans une base
+   propre, synchroniser les derniers fichiers et vérifier les empreintes.
+   Conserver le préfixe réel. Si le domaine change, employer une commande qui
+   respecte les données sérialisées (par exemple WP-CLI `search-replace` avec
+   simulation préalable), jamais une substitution brute du dump. Voir
+   [la migration WordPress](https://developer.wordpress.org/advanced-administration/upgrade/migrating/).
+6. Vérifier le HTTPS de la cible pour le domaine final : chaîne de confiance,
+   certificat, redirection HTTP, absence de contenu mixte. Tester connexion,
+   médias, permaliens, formulaires et fonctions métier, sans produire de
+   transactions réelles. Comparer comptages SQL et fichiers avec la source.
+7. Basculer A/AAAA et le proxy éventuel, contrôler plusieurs résolveurs et le
+   trafic HTTPS. Garder la source en maintenance pendant la propagation.
+   Réouvrir uniquement la cible après validation et activer ses tâches.
+8. En cas d'échec, geler la cible et suivre la procédure de retour avec le
+   point cohérent SQL/fichiers retenu, puis rétablir les anciens DNS.
+   Garder l'ancien hébergement et sa sauvegarde jusqu'à validation finale et
+   à une restauration S3 réussie. Ne supprimer aucune source à la bascule.

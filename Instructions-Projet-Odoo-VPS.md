@@ -5,6 +5,14 @@
 Mettre en place une plateforme Odoo Community moderne, reproductible et
 proche de l'expérience Odoo.sh, tout en restant totalement autonome.
 
+L'évolution acceptée vers une plateforme Odoo + WordPress est détaillée dans
+[platform/README.md](platform/README.md) : dépôt `odoo-vps` conservé,
+configuration commune sans secrets, secrets par application, MariaDB partagée
+avec une base et un utilisateur par site, projets et réseaux explicites,
+sauvegarde cohérente et restauration testée avant migration. Son étape 1 est
+locale ; l'architecture et la roadmap historiques ci-dessous restent celles
+de l'installation Odoo actuelle.
+
 ## Architecture cible
 
 ```text
@@ -28,13 +36,13 @@ Docker Compose
 - Hetzner Cloud
 - Ubuntu 24.04 LTS
 - 2 vCPU
-- 4 Go RAM minimum
+- 8 Go RAM minimum, 16 Go souhaitables pour la plateforme Odoo + WordPress
 - 40 Go SSD
 
-## Arborescence
+## Arborescence historique
 
 ```text
-/srv/odoo/
+./                      # installation actuelle ; cible : platform/README.md
 ├── compose.yaml
 ├── .env
 ├── config/

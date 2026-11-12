@@ -1,4 +1,9 @@
 .env
+.env.*
+!.env.example
+**/secrets/
+platform-local/
+__pycache__/
 config/odoo.conf
 backups/
 filestore/
