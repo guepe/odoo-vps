@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Surveillance légère du VPS : disque, RAM, charge CPU, état des conteneurs
-# Docker. Alerte via Telegram uniquement au changement d'état (apparition ou
-# résolution d'un problème) — pas à chaque exécution, pour éviter le spam.
+# Docker, réponse HTTP d'Odoo (en direct et via Caddy). Alerte via Telegram
+# uniquement au changement d'état (apparition ou résolution d'un problème) —
+# pas à chaque exécution, pour éviter le spam.
 #
 # Linux/VPS uniquement (utilise df --output, /proc/loadavg). Prévu pour
 # tourner via cron toutes les 5 minutes.
@@ -11,7 +12,9 @@ set -euo pipefail
 # Usage : scripts/monitor.sh
 # Variables (.env) : TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (obligatoires).
 # Optionnelles : MONITOR_DISK_THRESHOLD (défaut 85), MONITOR_RAM_THRESHOLD
-# (défaut 90), MONITOR_STATE_FILE (défaut ~/.odoo-vps-monitor.state).
+# (défaut 90), MONITOR_STATE_FILE (défaut ~/.odoo-vps-monitor.state),
+# MONITOR_PUBLIC_URL (ex. https://comics.belspace.net ; vide = pas de
+# contrôle via Caddy), MONITOR_HTTP_TIMEOUT (secondes, défaut 10).
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -23,6 +26,7 @@ set +a
 STATE_FILE="${MONITOR_STATE_FILE:-$HOME/.odoo-vps-monitor.state}"
 DISK_THRESHOLD="${MONITOR_DISK_THRESHOLD:-85}"
 RAM_THRESHOLD="${MONITOR_RAM_THRESHOLD:-90}"
+HTTP_TIMEOUT="${MONITOR_HTTP_TIMEOUT:-10}"
 
 touch "${STATE_FILE}"
 PREVIOUS_PROBLEMS="$(cat "${STATE_FILE}")"
@@ -76,6 +80,30 @@ for service in "${EXPECTED_SERVICES[@]}"; do
 		add_problem "container:${service}" "conteneur '${service}' absent ou non démarré"
 	fi
 done
+
+# --- Réponses HTTP ---
+# /web/health?db_server_status=1 (Odoo 16+) : 200 seulement si Odoo répond
+# ET atteint PostgreSQL. Un conteneur « running » peut être bloqué ou en
+# erreur : seul un vrai appel HTTP le révèle. curl renvoie le code 000 en cas
+# d'échec réseau, de délai dépassé ou de certificat TLS invalide/expiré.
+check_http() {
+	local key="$1"
+	local label="$2"
+	local url="$3"
+	local code
+	code="$(curl -s -o /dev/null -w '%{http_code}' --max-time "${HTTP_TIMEOUT}" "${url}" || true)"
+	if [[ "${code}" != "200" ]]; then
+		add_problem "${key}" "${label} ne répond pas correctement (HTTP ${code}, ${url})"
+	fi
+}
+
+# Odoo en direct (port publié sur 127.0.0.1 uniquement, voir compose.yaml).
+check_http "http:odoo" "Odoo (direct)" "http://127.0.0.1:8069/web/health?db_server_status=1"
+
+# Chaîne complète vue de l'extérieur : DNS, Caddy, HTTPS, Odoo.
+if [[ -n "${MONITOR_PUBLIC_URL:-}" ]]; then
+	check_http "http:public" "Site public (Caddy)" "${MONITOR_PUBLIC_URL%/}/web/health"
+fi
 
 # --- Résolutions (problèmes précédents disparus) ---
 while read -r key; do

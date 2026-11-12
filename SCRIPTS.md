@@ -15,7 +15,7 @@ le [README](README.md).
 | [`update-modules.sh`](#update-modulessh) | Mettre à jour des modules Odoo (`-u`) | Après un `git pull` d'addons | Oui |
 | [`backup.sh`](#backupsh) | Sauvegarde locale + copie S3 chiffrée | Tâche planifiée | Oui |
 | [`fetch-s3-backup.sh`](#fetch-s3-backupsh) | Récupérer une sauvegarde depuis S3 | En cas de restauration | Oui |
-| [`monitor.sh`](#monitorsh) | Surveillance + alertes Telegram | Cron, toutes les 5 min | Oui |
+| [`monitor.sh`](#monitorsh) | Surveillance (système, conteneurs, HTTP) + alertes Telegram | Cron, toutes les 5 min | Oui |
 
 ## Conventions communes
 
@@ -251,11 +251,13 @@ scripts/monitor.sh
 
 | Variable (`.env`) | Défaut | Rôle |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | **obligatoire** | Jeton du bot Telegram |
-| `TELEGRAM_CHAT_ID` | **obligatoire** | Conversation qui reçoit les alertes |
+| `TELEGRAM_BOT_TOKEN` | **obligatoire** | Jeton du bot Telegram ([comment l'obtenir](README.md#obtenir-le-bot-telegram-et-le-chat-id)) |
+| `TELEGRAM_CHAT_ID` | **obligatoire** | Conversation qui reçoit les alertes ([comment l'obtenir](README.md#obtenir-le-bot-telegram-et-le-chat-id)) |
 | `MONITOR_DISK_THRESHOLD` | `85` | Seuil disque (%) de la partition racine |
 | `MONITOR_RAM_THRESHOLD` | `90` | Seuil RAM utilisée (%) |
 | `MONITOR_STATE_FILE` | `~/.odoo-vps-monitor.state` | Problèmes connus au dernier passage |
+| `MONITOR_PUBLIC_URL` | vide | URL publique à contrôler via Caddy (vide = pas de contrôle) |
+| `MONITOR_HTTP_TIMEOUT` | `10` | Délai max (s) d'une requête HTTP |
 
 Contrôles :
 
@@ -263,7 +265,15 @@ Contrôles :
 - charge CPU sur 1 minute supérieure au nombre de cœurs ;
 - conteneurs `postgres`, `odoo` et `caddy` : chacun doit être `running`.
   Un service absent (ex. après `docker compose down`) compte comme un
-  problème.
+  problème ;
+- **Odoo en direct** : `http://127.0.0.1:8069/web/health?db_server_status=1`
+  doit répondre 200. Odoo renvoie 500 s'il n'atteint pas PostgreSQL ;
+- **site public** (si `MONITOR_PUBLIC_URL` est renseigné) :
+  `<url>/web/health` doit répondre 200 via Caddy. Une erreur réseau, un délai
+  dépassé ou un certificat TLS invalide donne le code `000` dans l'alerte.
+
+Odoo étant arrêté pendant [`update-modules.sh`](#update-modulessh), une
+alerte suivie de sa résolution est normale si le cron tombe à ce moment-là.
 
 Le fichier d'état garde les problèmes du passage précédent. Seules les
 différences déclenchent un message (🔴 nouveau problème, ✅ résolu), ce qui

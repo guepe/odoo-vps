@@ -335,8 +335,18 @@ probablement évoluer vers un dump par base.
 scripts/monitor.sh
 ```
 
-Vérifie disque (partition racine), RAM, charge CPU et état des conteneurs
-Docker Compose. Envoie une alerte Telegram **uniquement au changement d'état**
+Vérifie disque (partition racine), RAM, charge CPU, état des conteneurs
+Docker Compose et **réponse HTTP d'Odoo** :
+
+- **en direct** (`http://127.0.0.1:8069/web/health?db_server_status=1`,
+  toujours actif) : code 200 seulement si Odoo répond **et** atteint
+  PostgreSQL. Détecte un Odoo bloqué ou en erreur alors que son conteneur
+  est « running » ;
+- **via Caddy** (`MONITOR_PUBLIC_URL`, ex. `https://comics.belspace.net`,
+  optionnel) : toute la chaîne DNS → Caddy → HTTPS → Odoo, y compris un
+  certificat expiré ou invalide.
+
+Envoie une alerte Telegram **uniquement au changement d'état**
 (apparition d'un problème, puis résolution) — pas à chaque exécution, pour
 éviter le spam. Linux/VPS uniquement (utilise `df --output`, `/proc/loadavg`).
 
@@ -346,11 +356,14 @@ Tourne via cron toutes les 5 minutes sur le VPS :
 */5 * * * * /home/odoo/apps/odoo-vps/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
-Variables (`.env`) : `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (bot Telegram
-dédié à ce projet — créé via `@BotFather`, chat_id récupéré via
-`https://api.telegram.org/bot<TOKEN>/getUpdates` après avoir envoyé un
-message au bot). Optionnelles : `MONITOR_DISK_THRESHOLD` (défaut 85%),
-`MONITOR_RAM_THRESHOLD` (défaut 90%).
+Variables (`.env`) : `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (voir
+ci-dessous). Optionnelles : `MONITOR_DISK_THRESHOLD` (défaut 85%),
+`MONITOR_RAM_THRESHOLD` (défaut 90%), `MONITOR_PUBLIC_URL` (vide par défaut),
+`MONITOR_HTTP_TIMEOUT` (défaut 10 s).
+
+Pendant `scripts/update-modules.sh`, Odoo est arrêté volontairement : une
+alerte, puis sa résolution, sont donc normales si le cron tombe pendant la
+mise à jour.
 
 Piège rencontré et corrigé : `awk` (gawk, sur Ubuntu) refuse `load` comme nom
 de variable (`-v load=...`), c'est un mot réservé — utiliser un autre nom
@@ -363,6 +376,34 @@ créer un compte gratuit sur [UptimeRobot](https://uptimerobot.com) (ou
 équivalent), ajouter un monitor HTTP(S) sur `https://comics.belspace.net`, et
 configurer les Alert Contacts Telegram + Email dans leur interface — aucune
 configuration côté VPS nécessaire. Pas encore fait à ce jour, à faire à part.
+
+### Obtenir le bot Telegram et le chat ID
+
+Utiliser un bot dédié à ce projet.
+
+1. **Créer le bot** : dans Telegram, ouvrir
+   [@BotFather](https://t.me/BotFather), envoyer `/newbot`, puis choisir un
+   nom et un identifiant (qui doit finir par `bot`). BotFather répond avec le
+   **token** (`123456789:AA...`) : c'est `TELEGRAM_BOT_TOKEN`. Guide officiel :
+   [Obtain your bot token](https://core.telegram.org/bots/tutorial#obtain-your-bot-token).
+2. **Démarrer la conversation** : ouvrir le bot (lien `t.me/<identifiant>`
+   donné par BotFather) et lui envoyer un message quelconque. Sans ça, il n'a
+   pas le droit de t'écrire.
+3. **Récupérer le chat ID** : ouvrir dans un navigateur
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` (remplacer `<TOKEN>`). Le
+   nombre affiché dans `"chat":{"id":...}` est `TELEGRAM_CHAT_ID`. Si la
+   réponse est vide (`"result":[]`), renvoyer un message au bot et
+   recharger la page. Pour un **groupe**, ajouter le bot au groupe, y écrire
+   un message : l'ID commence alors par `-`.
+4. **Tester** :
+
+   ```bash
+   curl -s "https://api.telegram.org/bot<TOKEN>/sendMessage" \
+     --data-urlencode "chat_id=<CHAT_ID>" --data-urlencode "text=test odoo-vps"
+   ```
+
+Le token donne le contrôle du bot : il reste uniquement dans `.env`, jamais
+dans le dépôt. S'il fuit, BotFather permet de le régénérer (`/revoke`).
 
 ## Provisioning du VPS (Phase 1)
 

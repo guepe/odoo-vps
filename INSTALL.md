@@ -187,8 +187,10 @@ Les étapes suivantes ne servent à rien sur une machine de test.
 
 ### Monitoring
 
-1. Renseigne `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env` (voir le
-   README, section *Monitoring*).
+1. Renseigne `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env` (où les
+   obtenir : [README, Obtenir le bot Telegram et le chat ID](README.md#obtenir-le-bot-telegram-et-le-chat-id)),
+   ainsi que `MONITOR_PUBLIC_URL` (ex.
+   `https://comics.belspace.net`) pour contrôler le site via Caddy et HTTPS.
 2. Ajoute la tâche cron avec `crontab -e` :
 
 ```
