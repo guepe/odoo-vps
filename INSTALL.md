@@ -52,12 +52,14 @@ n'est appliqué qu'à la nouvelle session.
 
 ## 2. Créer les deploy keys GitHub
 
-Les deux dépôts sont privés. Le serveur y accède en lecture seule avec une clé
-par dépôt, générée sur le serveur. La clé privée ne quitte jamais le serveur.
+Les trois dépôts sont privés. Le serveur y accède en lecture seule avec une
+clé par dépôt (GitHub interdit d'utiliser la même deploy key sur deux dépôts),
+générée sur le serveur. La clé privée ne quitte jamais le serveur.
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/odoo-vps -N "" -C "odoo-vps deploy key"
 ssh-keygen -t ed25519 -f ~/.ssh/comics-collections -N "" -C "comics-collections deploy key"
+ssh-keygen -t ed25519 -f ~/.ssh/comics-collections-pro -N "" -C "comics-collections-pro deploy key"
 
 cat >> ~/.ssh/config <<'EOF'
 Host github.com-odoo-vps
@@ -69,10 +71,16 @@ Host github.com-comics-collections
   HostName github.com
   IdentityFile ~/.ssh/comics-collections
   IdentitiesOnly yes
+
+Host github.com-comics-collections-pro
+  HostName github.com
+  IdentityFile ~/.ssh/comics-collections-pro
+  IdentitiesOnly yes
 EOF
 
 cat ~/.ssh/odoo-vps.pub
 cat ~/.ssh/comics-collections.pub
+cat ~/.ssh/comics-collections-pro.pub
 ```
 
 Ajoute chaque clé publique dans GitHub, dans **Settings → Deploy keys → Add
@@ -80,6 +88,7 @@ deploy key**, sans cocher *Allow write access* :
 
 - `odoo-vps.pub` dans `guepe/odoo-vps`
 - `comics-collections.pub` dans `guepe/Comics-collections`
+- `comics-collections-pro.pub` dans `guepe/Comics-collections-pro`
 
 ## 3. Cloner les dépôts
 
@@ -87,10 +96,13 @@ deploy key**, sans cocher *Allow write access* :
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
 git clone -b 19.0 git@github.com-comics-collections:guepe/Comics-collections.git addons/comics-collections
+git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git addons/comics-collections-pro
 ```
 
-L'addon doit être cloné **avant** le premier déploiement : il est référencé
-dans `addons_path`, et Odoo refuse de démarrer si le dossier n'existe pas.
+Clone les addons **avant** le premier déploiement. Chaque dossier de
+`addons/` est pris en compte automatiquement (`addons_path =
+/mnt/extra-addons/*`). Un dépôt manquant ne bloque pas le démarrage d'Odoo,
+mais ses modules restent introuvables.
 
 ## 4. Configurer Caddy
 
@@ -161,6 +173,10 @@ docker compose run --rm odoo odoo -d odoo -i comics_collections,comic_datasource
 docker compose restart odoo
 ```
 
+`comic_shop` vient du dépôt pro (`Comics-collections-pro`). Pour les modules
+IA, installe aussi `comic_ai` (`-i comic_ai`). `comic_ai_shop` s'installe
+alors tout seul, puisque `comic_shop` et `comic_ai` sont présents.
+
 Utilise bien `docker compose run --rm`, pas `exec` (voir le README, section
 *Comics-collections*).
 
@@ -187,6 +203,7 @@ GitHub.
 ```bash
 ssh-keygen -t ed25519 -f ./gha-odoo-vps -N "" -C "gha odoo-vps"
 ssh-keygen -t ed25519 -f ./gha-comics -N "" -C "gha comics-collections"
+ssh-keygen -t ed25519 -f ./gha-comics-pro -N "" -C "gha comics-collections-pro"
 ```
 
 Sur le serveur, ajoute les clés publiques dans `~/.ssh/authorized_keys`.
@@ -195,7 +212,12 @@ Chacune est restreinte par `command=` à une seule commande :
 ```
 command="cd ~/apps/odoo-vps && git pull && scripts/deploy.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha odoo-vps
 command="cd ~/apps/odoo-vps/addons/comics-collections && git pull && cd ~/apps/odoo-vps && scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections
+command="cd ~/apps/odoo-vps/addons/comics-collections-pro && git pull && cd ~/apps/odoo-vps && scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections-pro
 ```
+
+Le dépôt `Comics-collections-pro` n'a pas encore de workflow `deploy.yml`.
+Pour l'activer, copie celui de `Comics-collections` (déclenché sur la branche
+`19.0`), puis renseigne ses secrets.
 
 Dans chaque dépôt GitHub (**Settings → Secrets and variables → Actions**),
 renseigne `VPS_HOST` (IP ou domaine), `VPS_USER` (`odoo`) et `VPS_SSH_KEY`

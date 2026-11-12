@@ -1,7 +1,9 @@
 [options]
-; /mnt/extra-addons/comics-collections : clone du repo Comics-collections
-; (addons/comics-collections/ sur l'hôte, hors Git — voir README).
-addons_path = /mnt/extra-addons,/mnt/extra-addons/comics-collections
+; /mnt/extra-addons/* : chaque dépôt d'addons cloné dans addons/<nom>/ sur
+; l'hôte (hors Git, ex. comics-collections, comics-collections-pro) est pris
+; en compte automatiquement, sans modifier ce fichier (voir README). Odoo 19
+; ignore, avec un simple avertissement, un dossier vide ou sans module.
+addons_path = /mnt/extra-addons,/mnt/extra-addons/*
 data_dir = /var/lib/odoo
 proxy_mode = True
 workers = 0
