@@ -222,6 +222,12 @@ cd ~/apps/odoo-vps
 scripts/backup.sh          # crée backups/<horodatage>/db.sql.gz + filestore.tar.gz
 ```
 
+Si l'ancien serveur est perdu mais que la copie S3 était active, récupère la
+sauvegarde depuis S3 sur le nouveau serveur à la place : remets l'ancien
+`.env` (il contient `RESTIC_PASSWORD` et les accès S3), puis lance
+`scripts/fetch-s3-backup.sh`. Il crée `backups/<horodatage>-s3/` au même
+format, et la suite de la procédure est identique.
+
 Copie sur le nouveau serveur, dans `~/apps/odoo-vps/` :
 
 - le dossier `backups/<horodatage>/` ;

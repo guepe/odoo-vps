@@ -207,6 +207,70 @@ Dump PostgreSQL (`pg_dumpall`, compressé) + archive du filestore, dans
 `postgres` soit démarré. Prévu pour être appelé par une tâche cron sur le VPS
 une fois celui-ci en place.
 
+### Copie distante chiffrée (S3, restic)
+
+Si `RESTIC_REPOSITORY` est renseigné dans `.env`, `backup.sh` envoie en plus
+le dump et le filestore vers un stockage S3 avec
+[restic](https://restic.net), via le service ponctuel `backup-s3` de
+`compose.yaml` (profil `backup`, image `restic/restic`, rien à installer sur
+le VPS). Sans cette variable, le comportement reste celui d'avant :
+sauvegarde locale uniquement.
+
+- **Chiffrement côté client** : le fournisseur S3 ne voit que des données
+  chiffrées. La clé est `RESTIC_PASSWORD`. **Si elle est perdue, les
+  sauvegardes sont irrécupérables** : en garder une copie hors du VPS.
+- **Déduplication** : seuls les blocs modifiés sont envoyés. Le dump est
+  envoyé décompressé exprès (un fichier gzip change entièrement chaque jour).
+- **Rotation** : 7 quotidiennes, 4 hebdomadaires, 12 mensuelles par défaut
+  (`BACKUP_S3_KEEP_DAILY`, `_WEEKLY`, `_MONTHLY`).
+- **Vérification** : `restic check` à chaque passage.
+- Le dépôt est initialisé automatiquement au premier passage. Le **bucket**,
+  lui, doit être créé avant dans la console du fournisseur (sinon restic
+  réessaie pendant de longues minutes avant d'abandonner).
+- Snapshots enregistrés sous le nom d'hôte fixe `odoo-vps` : après une
+  migration vers un autre serveur, la chaîne de sauvegardes continue.
+- Code de sortie non nul si une étape échoue, locale ou distante.
+
+Mise en place : créer un bucket et une clé d'accès chez le fournisseur,
+renseigner `RESTIC_REPOSITORY`, `AWS_DEFAULT_REGION`, `RESTIC_PASSWORD` (ex.
+`openssl rand -base64 32`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` dans
+`.env` (voir `.env.example`), puis lancer `scripts/backup.sh`.
+
+Compatible avec tout stockage S3. Le fournisseur se choisit uniquement par
+l'endpoint et la région, sans changer de code :
+
+| Fournisseur | `RESTIC_REPOSITORY` | `AWS_DEFAULT_REGION` | Clés d'accès |
+|---|---|---|---|
+| OVHcloud | `s3:https://s3.<région>.io.cloud.ovh.net/<bucket>/odoo-vps` | `gra`, `sbg`, `rbx`, `de`… | Public Cloud → Object Storage → Utilisateurs S3 |
+| Scaleway | `s3:https://s3.<région>.scw.cloud/<bucket>/odoo-vps` | `fr-par`, `nl-ams`, `pl-waw` | IAM → Clés API |
+| AWS S3 | `s3:https://s3.<région>.amazonaws.com/<bucket>/odoo-vps` | `eu-west-3` (Paris), `eu-central-1`… | IAM → utilisateur dédié |
+| Hetzner | `s3:https://<région>.your-objectstorage.com/<bucket>/odoo-vps` | `fsn1`, `nbg1`, `hel1` | Console → Object Storage → S3 credentials |
+
+La région doit correspondre à celle de l'endpoint. Sinon, le fournisseur
+refuse la signature des requêtes, avec une erreur du type `region 'us-east-1'
+is wrong`. Pour la clé d'accès, se limiter à ce bucket quand le fournisseur le
+permet. Le dépôt peut changer de fournisseur : créer un nouveau dépôt ailleurs
+(un nouveau `RESTIC_REPOSITORY`) et garder l'ancien le temps que la rotation
+le rende inutile. (`restic copy` permet aussi de recopier l'historique.)
+
+Commandes utiles :
+
+```bash
+docker compose --profile backup run --rm backup-s3 snapshots   # lister
+docker compose --profile backup run --rm backup-s3 stats       # volume
+scripts/fetch-s3-backup.sh                                     # récupérer la dernière
+```
+
+`fetch-s3-backup.sh` reconstruit `backups/<horodatage>-s3/` au même format
+qu'une sauvegarde locale (`db.sql.gz` + `filestore.tar.gz`), sans toucher à
+la base ni au filestore en service. On restaure ensuite avec la procédure
+d'[INSTALL.md](INSTALL.md#migrer-les-données-dun-ancien-serveur). Pour un
+snapshot précis : `scripts/fetch-s3-backup.sh <id_db> <id_filestore>`.
+
+Limite : sur macOS (Docker Desktop), restic peut échouer à lire le filestore
+monté (`input/output error`), un problème propre au partage de fichiers de
+Docker Desktop. Sans effet sur le VPS Linux.
+
 Limite actuelle : `pg_dumpall` sauvegarde tout le cluster PostgreSQL en un
 bloc. Quand plusieurs bases Odoo coexisteront (Phase 4), ce script devra
 probablement évoluer vers un dump par base.
@@ -308,7 +372,9 @@ de bases. Chaque push sur `main` déploie automatiquement (GitHub Actions).
 Provisioning (Phase 1) validé en conditions réelles. Dépôt GitHub privé en
 place avec deploy key.
 
-Sauvegardes : le script (`scripts/backup.sh`) existe et est testé, mais sa
+Sauvegardes : le script (`scripts/backup.sh`) existe et est testé (copie S3
+via restic testée contre un serveur S3 local, pas encore contre un vrai
+fournisseur), mais sa
 planification (cron sur le VPS) est volontairement mise en pause — à
 reprendre plus tard avec une approche plus robuste qu'un simple cron.
 
