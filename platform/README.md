@@ -245,7 +245,12 @@ avant cette étape doit l'ajouter à la main, le script le signale sinon.
 
 ### Import d'un site existant
 
-`import <site> <dump.sql[.gz]> <archive.tar[.gz]>`, sur un site déjà créé :
+`import <site> <dump> <archive>`, sur un site déjà créé. Le dump peut être en
+SQL brut ou compressé (gzip, bzip2, xz), l'archive un `.tar` brut ou
+compressé de même ; le format est reconnu d'après le contenu du fichier, pas
+son extension. Les deux fichiers sont vérifiés **avant** toute action sur le
+site (zip refusé avec la commande de conversion, dump binaire ou archive
+non tar refusés) :
 
 1. Détection du préfixe des tables (table `<préfixe>options`), écrit dans
    `site.env`. Avertissement si le dump contient des tables MyISAM/Aria.

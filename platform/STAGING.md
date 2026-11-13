@@ -204,7 +204,9 @@ scripts/wordpress.sh "$R" wp ph-delaval search-replace 'https://ph-delaval.be' \
   'http://ph-delaval.staging' --skip-columns=guid --dry-run
 ```
 
-Attendu : préfixe des tables détecté, avertissements éventuels sur
+Formats acceptés : dump `.sql`, `.sql.gz`, `.sql.bz2` ou `.sql.xz`, archive
+`.tar`, `.tar.gz`, `.tar.bz2` ou `.tar.xz` (un `.zip` est refusé avec la
+commande de conversion). Attendu : préfixe des tables détecté, avertissements éventuels sur
 `.user.ini`/`.htaccess` à noter ; après `search-replace` réel, site navigable
 (pages, médias, permaliens, administration).
 

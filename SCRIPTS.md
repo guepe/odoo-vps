@@ -124,7 +124,7 @@ base et un utilisateur `wp_<site>` dans la MariaDB partagée. Contexte :
 ```bash
 scripts/wordpress.sh <racine> add <site> <domaine> [autres domaines...]
 scripts/wordpress.sh <racine> up [<site>]
-scripts/wordpress.sh <racine> import <site> <dump.sql[.gz]> <archive.tar[.gz]>
+scripts/wordpress.sh <racine> import <site> <dump.sql[.gz|.bz2|.xz]> <archive.tar[.gz|.bz2|.xz]>
 scripts/wordpress.sh <racine> wp <site> <commande wp-cli...>
 scripts/wordpress.sh <racine> list
 ```
@@ -133,7 +133,7 @@ scripts/wordpress.sh <racine> list
 |---|---|
 | `add` | Crée `wordpress/<site>/site.env` et `html/`, le secret `secrets/wordpress/<site>/db_password` (s'il est absent), la base et l'utilisateur ; écrit `caddy/sites/<site>.caddy`, démarre le site, recharge Caddy. Sur un site existant : met à jour les domaines, ne touche pas au secret. |
 | `up` | Pour un site ou tous : revérifie base et utilisateur, régénère la config Caddy, démarre, recharge Caddy. |
-| `import` | Détecte le préfixe des tables, recrée la base à vide (root) et charge le dump avec l'utilisateur du site (sans `CREATE DATABASE`/`USE`/`DEFINER`) ; reprend le site complet de l'archive sauf `wp-config.php`, ou `wp-content` seul ; signale les chemins de l'ancien hébergeur dans `.user.ini`/`.htaccess`. |
+| `import` | Vérifie d'abord les formats (reconnus par leur contenu : SQL ou tar, bruts ou gzip/bzip2/xz ; zip refusé), détecte le préfixe des tables, recrée la base à vide (root) et charge le dump avec l'utilisateur du site (sans `CREATE DATABASE`/`USE`/`DEFINER`) ; reprend le site complet de l'archive sauf `wp-config.php`, ou `wp-content` seul ; signale les chemins de l'ancien hébergeur dans `.user.ini`/`.htaccess`. |
 | `wp` | WP-CLI ponctuel (profil `cli`, uid 33), même base et mêmes fichiers. |
 | `list` | Sites, base, domaines, état des conteneurs. |
 

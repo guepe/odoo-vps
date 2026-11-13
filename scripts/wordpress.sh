@@ -16,7 +16,7 @@ set -euo pipefail
 #       son secret, le démarre et recharge Caddy
 #   up [<site>]
 #       (re)démarre un site ou tous, revérifie base/utilisateur, recharge Caddy
-#   import <site> <dump.sql[.gz]> <archive.tar[.gz]>
+#   import <site> <dump.sql[.gz|.bz2|.xz]> <archive.tar[.gz|.bz2|.xz]>
 #       remplace la base et les fichiers du site par ceux d'un site existant
 #   wp <site> <commande wp-cli...>
 #       lance WP-CLI sur le site (ex. : wp blog plugin list)
@@ -173,16 +173,43 @@ cmd_up() {
 	reload_caddy
 }
 
+# Commande qui lit un fichier décompressé, choisie d'après ses premiers octets
+# (pas son extension) : brut, gzip, bzip2 ou xz. Le zip est refusé.
+decompressor() {
+	local magic command
+	magic="$(head -c 6 "$1" | od -An -tx1 | tr -d ' \n')"
+	case "${magic}" in
+		1f8b*) command="gzip -dc" ;;
+		425a68*) command="bzip2 -dc" ;;
+		fd377a585a00*) command="xz -dc" ;;
+		504b0304*) die "$1 : zip non pris en charge ; convertir : unzip site.zip -d site && tar -czf site.tar.gz -C site ." ;;
+		*) command="cat" ;;
+	esac
+	command -v "${command%% *}" > /dev/null || die "$1 : ${command%% *} absent sur ce serveur (apt install ${command%% *})"
+	echo "${command}"
+}
+
 cmd_import() {
 	[[ $# -eq 3 ]] || usage
 	local site="$1" dump="$2" archive="$3"
 	require_site "${site}"
 	[[ -f "${dump}" ]] || die "dump introuvable : ${dump}"
 	[[ -f "${archive}" ]] || die "archive introuvable : ${archive}"
-	require_mariadb
 
-	local reader=(cat)
-	[[ "${dump}" == *.gz ]] && reader=(gunzip -c)
+	# Formats vérifiés AVANT toute action sur le site : un fichier illisible ne
+	# doit jamais conduire à vider sa base.
+	# `|| exit 1` : un die dans $(...) ne quitte que le sous-shell.
+	local reader areader signature command
+	command="$(decompressor "${dump}")" || exit 1
+	read -ra reader <<< "${command}"
+	command="$(decompressor "${archive}")" || exit 1
+	read -ra areader <<< "${command}"
+	signature="$({ "${reader[@]}" "${dump}" 2> /dev/null || true; } | head -c 4096 | tr -dc '\0' | wc -c | tr -d ' ')"
+	[[ "${signature}" == "0" ]] || die "${dump} : ne ressemble pas à un dump SQL (contenu binaire après décompression)"
+	signature="$({ "${areader[@]}" "${archive}" 2> /dev/null || true; } | head -c 263 | tail -c 6 | tr -d '\0 ')"
+	[[ "${signature}" == "ustar" ]] || die "${archive} : pas une archive tar (.tar, .tar.gz, .tar.bz2, .tar.xz)"
+	log "formats reconnus : dump (${reader[*]}), archive (${areader[*]})"
+	require_mariadb
 
 	# Le préfixe des tables doit être celui du site d'origine.
 	local prefix
@@ -227,14 +254,14 @@ cmd_import() {
 	# sur 3 niveaux, ex. public_html/) : tout le site est repris, versions
 	# comprises, sauf wp-config.php (celui de la plateforme, sans les
 	# identifiants de l'ancien hébergeur). Sinon : wp-content seul.
-	local archive_abs
-	archive_abs="$(cd "$(dirname "${archive}")" && pwd -P)/$(basename "${archive}")"
+	# L'archive est décompressée ici et transmise en tar brut par l'entrée
+	# standard : l'image WordPress n'a pas à connaître bzip2 ou xz.
 	log "import des fichiers (${archive})"
-	wp_compose "${site}" run --rm --no-deps -T --user 0 \
-		-v "${archive_abs}:/import/archive:ro" --entrypoint sh wordpress -c '
+	"${areader[@]}" "${archive}" | wp_compose "${site}" run --rm --no-deps -T --user 0 \
+		--entrypoint sh wordpress -c '
 			set -e
 			mkdir -p /tmp/import
-			tar -xf /import/archive -C /tmp/import
+			tar -xf - -C /tmp/import
 			version="$(find /tmp/import -maxdepth 4 -path "*/wp-includes/version.php" | head -n 1)"
 			if [ -n "$version" ]; then
 				src="$(dirname "$(dirname "$version")")"

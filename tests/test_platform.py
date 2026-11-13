@@ -290,6 +290,42 @@ class WordPressTest(PlatformCase):
         result = self.run_script("wordpress.sh", "list", success=False)
         self.assertIn("ne correspond pas", result.stderr)
 
+    def test_import_validates_formats_before_touching_the_site(self):
+        import bz2, gzip, io, lzma, tarfile, zipfile
+        self.add_site_fixture()
+        files = Path(self.temp.name)
+        sql = b"-- MySQL dump\nCREATE TABLE `abc_options` (x int);\n"
+        tar_buffer = io.BytesIO()
+        with tarfile.open(fileobj=tar_buffer, mode="w") as archive:
+            info = tarfile.TarInfo("public_html/wp-content/index.php")
+            info.size = 5
+            archive.addfile(info, io.BytesIO(b"<?php"))
+        raw_tar = tar_buffer.getvalue()
+        (files / "dump.sql.bz2").write_bytes(bz2.compress(sql))
+        (files / "dump.sql.xz").write_bytes(lzma.compress(sql))
+        (files / "site.tar.bz2").write_bytes(bz2.compress(raw_tar))
+        (files / "site.tar.gz").write_bytes(gzip.compress(raw_tar))
+        (files / "binaire.sql").write_bytes(b"\x00\x01\x02" * 100)
+        (files / "pas-un-tar.gz").write_bytes(gzip.compress(b"texte"))
+        with zipfile.ZipFile(files / "site.zip", "w") as archive:
+            archive.writestr("index.php", "<?php")
+
+        def run(dump, archive):
+            return self.run_script("wordpress.sh", "import", self.SITE,
+                                   str(files / dump), str(files / archive), success=False)
+
+        self.assertIn("zip non pris en charge", run("dump.sql.bz2", "site.zip").stderr)
+        self.assertIn("ne ressemble pas à un dump SQL", run("binaire.sql", "site.tar.gz").stderr)
+        self.assertIn("pas une archive tar", run("dump.sql.bz2", "pas-un-tar.gz").stderr)
+        # Formats valides (bzip2, xz, gzip) : la validation passe, puis MariaDB
+        # est demandée ; rien n'a été touché avant.
+        for dump, archive in [("dump.sql.bz2", "site.tar.bz2"), ("dump.sql.xz", "site.tar.gz")]:
+            with self.subTest(dump=dump):
+                result = run(dump, archive)
+                self.assertIn("formats reconnus", result.stderr)
+                self.assertIn("MariaDB n'est pas démarrée", result.stderr)
+        self.assertIn("WP_TABLE_PREFIX=wp_", (self.root / "wordpress/ph-delaval/site.env").read_text())
+
     def test_add_prepares_site_and_keeps_its_secret(self):
         # Sans moteur Docker, add s'arrête après avoir préparé les fichiers.
         result = self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", success=False)
