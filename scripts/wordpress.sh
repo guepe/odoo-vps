@@ -80,9 +80,25 @@ ensure_database() {
 	EOF
 }
 
+# Domaine valide pour Caddy : [http(s)://]nom[:port], sans chemin. Une
+# barre oblique finale est retirée ; un chemin est refusé (pour Caddy, une
+# adresse avec chemin ne vaut que pour ce chemin exact : les autres pages
+# partiraient vers la règle par défaut, par exemple Odoo).
+normalize_domain() {
+	local domain="${1%/}" host
+	host="${domain#http://}"
+	host="${host#https://}"
+	[[ "${host}" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] \
+		|| die "domaine invalide : '$1' (attendu : nom[:port], éventuellement précédé de http:// ou https://, sans chemin)"
+	echo "${domain}"
+}
+
 write_caddy_snippet() {
-	local site="$1" domains
-	domains="$(get_var "$(site_env "${site}")" WP_DOMAINS)"
+	local site="$1" domains="" domain
+	# Normalisé ici aussi : un simple « up » répare un site.env plus ancien.
+	for domain in $(get_var "$(site_env "${site}")" WP_DOMAINS); do
+		domains="${domains:+${domains} }$(normalize_domain "${domain}")"
+	done
 	cat > "${ROOT}/caddy/sites/${site}.caddy" <<-EOF
 		# Généré par scripts/wordpress.sh (site ${site}). Ne pas modifier à la main :
 		# changer les domaines avec « scripts/wordpress.sh <racine> add ${site} <domaines> ».
@@ -119,6 +135,12 @@ cmd_add() {
 	local site="$1"
 	shift
 	check_site_name "${site}"
+	# Domaines vérifiés et normalisés avant toute écriture.
+	local normalized=() domain
+	for domain in "$@"; do
+		normalized+=("$(normalize_domain "${domain}")") || exit 1
+	done
+	set -- "${normalized[@]}"
 	local env_file secret db
 	env_file="$(site_env "${site}")"
 	secret="$(site_secret "${site}")"

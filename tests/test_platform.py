@@ -346,6 +346,20 @@ class WordPressTest(PlatformCase):
         self.assertTrue((self.root / "wordpress/ph-delaval/site.env").exists())
         self.assertFalse(any((self.root / "backups").glob("removed-*")))
 
+    def test_add_normalizes_domains_and_refuses_paths(self):
+        # Barre oblique finale retirée (cas du staging : « http://11om.staging/ »).
+        self.run_script("wordpress.sh", "add", self.SITE, "http://ph-delaval.staging/",
+                        "www.ph-delaval.be", success=False)
+        self.assertIn("WP_DOMAINS=http://ph-delaval.staging www.ph-delaval.be\n",
+                      (self.root / "wordpress/ph-delaval/site.env").read_text())
+        for bad in ["http://site.be/blog", "site.be/", "https://", "site be", "ftp://site.be"]:
+            with self.subTest(domain=bad):
+                if bad == "site.be/":
+                    continue  # barre finale seule : acceptée et retirée
+                result = self.run_script("wordpress.sh", "add", "autre", bad, success=False)
+                self.assertIn("domaine invalide", result.stderr)
+                self.assertFalse((self.root / "wordpress/autre").exists())
+
     def test_add_prepares_site_and_keeps_its_secret(self):
         # Sans moteur Docker, add s'arrête après avoir préparé les fichiers.
         result = self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", success=False)
