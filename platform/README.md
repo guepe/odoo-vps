@@ -39,6 +39,9 @@ Les étapes suivantes sont distinctes de ce premier commit :
    rollback répété.
 5. Migration réelle, puis bascule WordPress suivant la procédure ci-dessous.
 
+Avant la production, tout se répète sur le VPS de staging avec la checklist
+[STAGING.md](STAGING.md).
+
 Le VPS n'est pas concerné par l'étape 1. Le résultat des tests et le commit
 sont à relire avant de poursuivre. La migration réelle reste une opération
 ultérieure à convenir ; aucun changement DNS ou de déploiement automatique
