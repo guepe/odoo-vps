@@ -1,0 +1,4 @@
+# Suit les fichiers chargés par `source` (scripts/lib/platform.sh), sans
+# avoir à passer -x : `shellcheck scripts/*.sh` suffit.
+external-sources=true
+source-path=SCRIPTDIR

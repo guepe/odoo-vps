@@ -28,7 +28,9 @@ Les étapes suivantes sont distinctes de ce premier commit :
    Aucun mode `dedicated`, aucune commande `set-db-mode`. Livré : voir
    [Sites WordPress](#sites-wordpress--étape-2).
 3. Sauvegarde cohérente de la plateforme, copie S3 et restauration complète
-   testée dans des données isolées ; simulation du rollback.
+   testée dans des données isolées. Livré : voir
+   [Sauvegardes, S3 et test de restauration](#sauvegardes-s3-et-test-de-restauration--étape-3).
+   La simulation du rollback est faite avec l'étape 4.
 4. Préparation puis répétition locale du déplacement Odoo, avec les images
    exactes, les addons et les données d'origine, sans mise à niveau.
 5. Migration réelle, puis bascule WordPress suivant la procédure ci-dessous.
@@ -50,7 +52,7 @@ n'est réalisé ici.
 │   │   └── odoo.conf          # configuration existante, dont admin_passwd
 │   ├── mariadb/root_password
 │   ├── wordpress/<site>/db_password  # mot de passe MariaDB du site
-│   ├── backup/                # futurs identifiants S3 et clé restic
+│   ├── backup/                # restic_repository, restic_password, aws_credentials
 │   └── monitor/               # futurs identifiants Telegram
 ├── caddy/
 │   ├── Caddyfile
@@ -224,6 +226,10 @@ conteneur WordPress est sur le réseau proxy (alias `wp-<site>`) et sur le
 réseau MariaDB, jamais sur celui d'Odoo. WP-CLI tourne en `www-data` et
 n'accède qu'à la base.
 
+**Démarrage.** Le service a un healthcheck (fichiers copiés au premier
+démarrage, `wp-config.php` créé, Apache qui répond) : `add` et `up` attendent
+un site réellement prêt avant de rendre la main.
+
 **Caddy.** `add` écrit `<racine>/caddy/sites/<site>.caddy` (domaines →
 `wp-<site>:80`) et recharge Caddy. Le Caddyfile doit contenir
 `import /etc/caddy/sites/*.caddy` (voir
@@ -257,8 +263,8 @@ change : `wp <site> search-replace 'https://ancien' 'https://nouveau'
 
 ### Limites de l'étape 2
 
-- Sauvegarde et restauration des sites : étape 3 (le contrat est décrit plus
-  bas). Monitoring des sites : avec l'étape 3.
+- Sauvegarde et restauration des sites : voir l'étape 3 ci-dessous.
+  Monitoring des sites : avec l'étape 3.
 - Emails : `mail()` ne fonctionne pas dans le conteneur ; prévoir une
   extension SMTP par site.
 - Suppression d'un site non automatisée : arrêter son projet, supprimer
@@ -352,45 +358,123 @@ tenir compte de ce point ; une bascule retour sans perte après réouverture
 exige un dernier export de la cible gelée et sa restauration compatible sur
 la source. Ne jamais rouvrir deux serveurs en écriture sur un même site.
 
-## Sauvegardes cohérentes et S3 — étape 3
+## Sauvegardes, S3 et test de restauration — étape 3
 
-Les scripts historiques `backup.sh` et `fetch-s3-backup.sh` restent disponibles
-pour l'installation actuelle. Ils ne constituent pas encore la sauvegarde de
-la nouvelle plateforme : le filestore peut changer entre le dump et la copie,
-et les snapshots S3 SQL/fichiers sont séparés. Leur `restic check` n'est pas
-un test de restauration applicative. L'étape 3 devra corriger ces limites
-avant migration et conserver la lecture des anciens formats.
+Trois scripts, références dans [SCRIPTS.md](../SCRIPTS.md) :
 
-Le contrat de la nouvelle sauvegarde est le suivant :
+```bash
+R=/srv/docker
+scripts/platform-backup.sh "$R"                     # ensemble local + copie S3
+scripts/platform-fetch.sh "$R" list                 # ensembles présents dans S3
+scripts/platform-fetch.sh "$R" 20261113T020000Z     # récupération par identifiant
+scripts/platform-restore-test.sh "$R" 20261113T020000Z            # ensemble local
+scripts/platform-restore-test.sh "$R" "$R/backups/s3-20261113T020000Z"  # copie S3
+```
 
-- Un identifiant unique pour le SQL, les fichiers et le manifeste ; gel de
-  tous les producteurs d'écritures pendant la capture SQL **et** fichiers.
-  Réouverture possible après création de l'ensemble local figé ; l'envoi S3
-  lit cet ensemble, jamais les volumes qui ont repris leur activité.
-- PostgreSQL : dump cohérent par base (`pg_dump`) et rôles globaux
-  (`pg_dumpall --globals-only`), clients de la même image PostgreSQL 16.
-  Filestore Odoo complet, addons exacts et configuration privée associés.
-  Voir [pg_dump PostgreSQL 16](https://www.postgresql.org/docs/16/app-pgdump.html).
-- MariaDB : dump par site avec `--single-transaction --quick --routines
-  --events --triggers` pour InnoDB, sans DDL concurrent, et export des
-  utilisateurs/droits. Détecter les tables non transactionnelles et appliquer
-  un verrouillage adapté ou une sauvegarde à froid ; `--single-transaction`
-  ne suffit pas pour celles-ci. Sauvegarder tous les fichiers persistants du
-  site, sa configuration et ses secrets du même point de gel. Voir
-  [mariadb-dump](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump).
-- Inclure Caddy et son état persistant, les paramètres communs, les images ou
-  leur archive récupérable, les versions et empreintes du manifeste. Tout
-  secret est uniquement dans l'archive chiffrée et la copie locale privée.
-- Envoi de l'ensemble dans un snapshot restic S3 chiffré unique ; considérer
-  une sauvegarde interrompue comme incomplète. Ne purger les anciennes
-  sauvegardes qu'après réussite de la nouvelle copie. Récupération par ID
-  d'ensemble ; ne jamais associer deux snapshots `latest` indépendants.
-- Restaurer depuis S3 dans des répertoires, projets, ports et réseaux de test
-  distincts ; vérifier empreintes, import SQL, droits des comptes, fichiers
-  joints Odoo, médias WordPress et réponses HTTP. Neutraliser courriels,
-  paiements, webhooks et tâches externes sur les copies de test. Enregistrer
-  l'ID testé, le résultat et la durée. Faire ce test avant migration, puis
-  régulièrement et après un changement de format ou de version.
+Les scripts historiques `backup.sh` et `fetch-s3-backup.sh` restent ceux de
+l'installation actuelle ; ils ne sauvegardent pas la nouvelle plateforme.
+
+### Ensemble de sauvegarde
+
+Un identifiant unique (`AAAAMMJJTHHMMSSZ`, UTC) pour tout le contenu :
+
+| Fichier | Contenu |
+|---|---|
+| `odoo/globals.sql` | rôles PostgreSQL (`pg_dumpall --globals-only`) |
+| `odoo/db-<base>.sql` | dump cohérent de chaque base (`pg_dump --create`), client de la même image |
+| `odoo/filestore.tar`, `odoo/addons.tar` | `/var/lib/odoo` complet, addons exacts |
+| `wordpress/<site>/db.sql` | `mariadb-dump --single-transaction --quick --routines --events --triggers` ; `--lock-tables` si le site a des tables non InnoDB |
+| `wordpress/<site>/grants.sql`, `site.env` | utilisateur et droits du site, paramètres |
+| `wordpress/<site>/html.tar` | site complet (cœur, extensions, médias, `wp-config.php`) |
+| `caddy/caddy.tar` | Caddyfile, `sites/`, certificats et état ACME |
+| `secrets.tar`, `platform.env` | secrets de toutes les applications, `.env` commun |
+| `images/*.tar` | images exactes, seulement avec `--images` |
+| `manifest.txt` | versions (PostgreSQL, Odoo, MariaDB, WordPress), images du `.env` et images réellement utilisées par chaque conteneur, commits des addons et du dépôt |
+| `SHA256SUMS` | empreinte de chaque fichier |
+
+Les archives de fichiers sont créées par un conteneur root sans réseau (image
+Caddy déjà présente) : elles lisent les fichiers des conteneurs (uid 100,
+`www-data`, root) sans `sudo`. Les dumps ne sont pas compressés : restic
+compresse et déduplique. L'ensemble et son dossier sont privés (mode 700).
+
+**Atomicité.** L'ensemble est construit dans `<id>.partial` et renommé
+seulement s'il est complet ; en cas d'échec il est supprimé, rien n'est purgé
+et le code de sortie est non nul. Un verrou empêche deux sauvegardes
+simultanées.
+
+**Cohérence : sauvegarde à chaud (décision de l'étape 2).** Les services ne
+sont pas arrêtés. Chaque dump est cohérent en lui-même ; les fichiers sont
+copiés juste après les dumps. Écart possible : un fichier joint ou un média
+ajouté entre-temps, présent dans les fichiers mais pas en base, sans effet.
+Le cas inverse (fichier supprimé entre dump et copie) est détecté par le test
+de restauration. **Pour un point de retour de migration**, arrêter d'abord
+toutes les écritures (voir plus haut) puis lancer la sauvegarde, avec
+`--images` pour conserver les images exactes.
+
+### Copie S3
+
+Activée par trois fichiers dans `<racine>/secrets/backup/` (jamais dans le
+`.env`), lus via `*_FILE` par le projet `odoo-vps-backup`
+([`backup/compose.yaml`](backup/compose.yaml)) : `restic_repository`
+(`s3:https://<endpoint>/<bucket>/<dossier>`), `restic_password` (clé de
+chiffrement, **copie à garder hors du serveur et du bucket**) et
+`aws_credentials` (format AWS : `[default]`, `aws_access_key_id = ...`,
+`aws_secret_access_key = ...`). Région : `BACKUP_S3_REGION` dans le `.env`
+commun (`gra` OVHcloud, `fr-par` Scaleway, etc.). Le bucket doit exister.
+
+- Un **snapshot restic unique par ensemble** (tag `set:<id>`) : l'ensemble
+  figé est transmis en archive tar par l'entrée standard, jamais lu dans les
+  données vives, sans montage.
+- Envoi en échec : le snapshot éventuellement partiel est retiré du dépôt,
+  l'ensemble local est conservé, aucune purge.
+- Rotation S3 (`BACKUP_S3_KEEP_DAILY/_WEEKLY/_MONTHLY`, défaut 7/4/12), puis
+  `restic check`. Purge locale (`BACKUP_LOCAL_KEEP` ensembles, défaut 3)
+  **seulement après** la réussite de l'envoi.
+- `platform-fetch.sh` récupère **par identifiant** (jamais deux snapshots
+  `latest` indépendants), vérifie les empreintes, dans
+  `<racine>/backups/s3-<id>/`.
+
+### Test de restauration
+
+`platform-restore-test.sh` restaure un ensemble (local ou récupéré de S3)
+dans un environnement jetable : conteneurs et dossiers propres au test, sur un
+**réseau Docker interne** créé pour l'occasion (aucun accès extérieur :
+courriels, webhooks, paiements et tâches externes ne peuvent partir ; aucun
+port publié). Images : celles enregistrées dans l'ensemble, sans
+téléchargement. Vérifications :
+
+1. empreintes de tous les fichiers ;
+2. Odoo : import des rôles et des bases, modules installés, **chaque fichier
+   joint référencé en base présent dans le filestore**, puis Odoo démarré sur
+   ces données avec la même image et la configuration de l'ensemble, sans
+   tâches planifiées ni `-i`/`-u` : `/web/health?db_server_status=1` et
+   `/web/login` doivent répondre 200 ;
+3. chaque site WordPress : base et utilisateur recréés, import **avec les
+   seuls droits du site**, option `siteurl` présente, site démarré sans
+   WP-Cron : `wp-login.php` doit répondre 200 pour son domaine.
+
+Le résultat, l'identifiant, la source et la durée sont ajoutés à
+`<racine>/backups/restore-tests.log`. À faire avant la migration, puis
+régulièrement et après tout changement de format ou de version.
+
+### Tests réalisés (étape 3)
+
+Statique : 27 tests (modèle restic sans secret dans la configuration, ni
+montage ; validation conditionnelle ; arguments des scripts). Intégration
+locale, racine temporaire, S3 local : Odoo (base initialisée, fichiers
+joints), MariaDB, Caddy et un site WordPress démarrés depuis leurs Compose ;
+sauvegarde complète puis envoi S3 ; test de restauration réussi en 12 s
+(14 modules, 12 fichiers joints, HTTP 200 Odoo et WordPress) ; récupération
+S3 par identifiant, copie identique à l'ensemble local, test de restauration
+de cette copie réussi. Échecs vérifiés : ensemble altéré (empreintes), fichier
+joint supprimé du filestore (1/12 détecté), sauvegarde interrompue (`.partial`
+supprimé, aucune purge, code 1), sauvegarde concurrente refusée, rotation
+locale à 3 ensembles après succès. Le test a aussi révélé une course au
+premier démarrage de WordPress, corrigée par un healthcheck : `up --wait`
+attend un site réellement prêt.
+
+Reste à faire : la simulation du rollback suppose la répétition du
+déplacement d'Odoo, elle est donc intégrée à l'étape 4.
 
 ## Migration WordPress et DNS
 

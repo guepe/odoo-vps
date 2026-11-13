@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Les commandes passées aux conteneurs (sh -c '...') utilisent volontairement
 # des apostrophes : leurs $VARIABLES sont évaluées dans le conteneur.
-# shellcheck disable=SC2016
+# mariadb_root reçoit son SQL par l'entrée standard, souvent sans argument.
+# shellcheck disable=SC2016,SC2119
 set -euo pipefail
 
 # Sites WordPress de la plateforme /srv/docker (voir platform/README.md).
@@ -28,55 +29,18 @@ set -euo pipefail
 # Prérequis : réseaux (scripts/platform-networks.sh) et MariaDB démarrée.
 # add et up sont idempotents ; import écrase la base et les fichiers du site.
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-
-# L'environnement ambiant ne doit pas changer les chemins ni les noms.
-unset PLATFORM_ROOT WP_SITE WP_DB_NAME WP_DB_USER WP_TABLE_PREFIX WP_DOMAINS \
-	WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE COMPOSE_PROJECT_NAME COMPOSE_FILE \
-	COMPOSE_PROFILES COMPOSE_ENV_FILES
+LOG_PREFIX="wordpress"
+# shellcheck source=lib/platform.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
 usage() {
 	sed -n '/^# Usage/,/^# add et up/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
 	exit 1
 }
 
-log() {
-	echo "[wordpress] $*" >&2
-}
-
-die() {
-	log "$*"
-	exit 1
-}
-
 [[ $# -ge 2 ]] || usage
-[[ "$1" == /* && -d "$1" ]] || die "racine invalide : '$1' (chemin absolu d'une racine préparée)"
-ROOT="$(cd "$1" && pwd -P)"
+platform_init "$1"
 shift
-[[ -f "${ROOT}/.env" ]] || die "${ROOT}/.env absent (voir scripts/prepare-platform.sh)"
-
-# Lit KEY=valeur sans exécuter le fichier (il n'est jamais « sourcé »).
-get_var() {
-	local value
-	value="$(sed -n "s/^$2=//p" "$1" | tail -n 1)"
-	value="${value#\'}"
-	value="${value%\'}"
-	value="${value#\"}"
-	printf '%s\n' "${value%\"}"
-}
-
-set_var() {
-	local file="$1" key="$2" value="$3"
-	if grep -q "^${key}=" "${file}"; then
-		sed -i.bak "s#^${key}=.*#${key}=${value}#" "${file}"
-		rm -f "${file}.bak"
-	else
-		printf '%s=%s\n' "${key}" "${value}" >> "${file}"
-	fi
-}
-
-[[ "$(get_var "${ROOT}/.env" PLATFORM_ROOT)" == "${ROOT}" ]] \
-	|| die "PLATFORM_ROOT de ${ROOT}/.env ne correspond pas à la racine donnée"
 
 check_site_name() {
 	[[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,39}$ && "$1" != *- ]] \
@@ -84,47 +48,10 @@ check_site_name() {
 }
 
 site_dir() { echo "${ROOT}/wordpress/$1"; }
-site_env() { echo "${ROOT}/wordpress/$1/site.env"; }
-site_secret() { echo "${ROOT}/secrets/wordpress/$1/db_password"; }
-db_identifier() { echo "wp_${1//-/_}"; }
 
 require_site() {
 	check_site_name "$1"
 	[[ -f "$(site_env "$1")" ]] || die "site inconnu : '$1' (voir : list)"
-}
-
-all_sites() {
-	local env_file
-	for env_file in "${ROOT}"/wordpress/*/site.env; do
-		[[ -f "${env_file}" ]] || continue
-		basename "$(dirname "${env_file}")"
-	done
-}
-
-wp_compose() {
-	local site="$1"
-	shift
-	docker compose --env-file "${ROOT}/.env" --env-file "$(site_env "${site}")" \
-		--project-name "odoo-vps-wp-${site}" \
-		--file "${REPO_DIR}/platform/wordpress/compose.yaml" "$@"
-}
-
-platform_compose() {
-	local project="$1"
-	shift
-	docker compose --env-file "${ROOT}/.env" --project-name "odoo-vps-${project}" \
-		--file "${REPO_DIR}/platform/${project}/compose.yaml" "$@"
-}
-
-is_running() {
-	platform_compose "$1" ps --status running --services 2> /dev/null | grep -qx "$2"
-}
-
-# SQL exécuté en root MariaDB (secret lu dans le conteneur, jamais sur la
-# ligne de commande). Le SQL arrive par l'entrée standard.
-mariadb_root() {
-	platform_compose mariadb exec -T mariadb sh -c \
-		'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb -uroot'
 }
 
 require_mariadb() {

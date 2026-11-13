@@ -1,0 +1,118 @@
+# shellcheck shell=bash
+# Fonctions communes aux scripts de la plateforme /srv/docker
+# (wordpress.sh, platform-backup.sh, platform-fetch.sh,
+# platform-restore-test.sh, platform-monitor.sh). Chargé par `source`, ne
+# s'exécute pas seul.
+#
+# Le script appelant définit LOG_PREFIX puis appelle
+# `platform_init "<racine>"`, qui fixe ROOT (chemin absolu résolu) et
+# REPO_DIR. Les fichiers .env et site.env sont lus, jamais exécutés.
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+
+# L'environnement ambiant ne doit changer ni les chemins, ni les noms, ni les
+# images : seules les valeurs des fichiers de la plateforme comptent.
+unset PLATFORM_ROOT WP_SITE WP_DB_NAME WP_DB_USER WP_TABLE_PREFIX WP_DOMAINS \
+	ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE MARIADB_IMAGE WORDPRESS_IMAGE \
+	WORDPRESS_CLI_IMAGE RESTIC_IMAGE POSTGRES_DB POSTGRES_USER ODOO_DB \
+	COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
+
+log() {
+	echo "[${LOG_PREFIX}] $*" >&2
+}
+
+die() {
+	log "$*"
+	exit 1
+}
+
+# Lit KEY=valeur (dernière occurrence, apostrophes/guillemets retirés).
+get_var() {
+	local value
+	value="$(sed -n "s/^$2=//p" "$1" 2> /dev/null | tail -n 1)"
+	value="${value#\'}"
+	value="${value%\'}"
+	value="${value#\"}"
+	printf '%s\n' "${value%\"}"
+}
+
+set_var() {
+	local file="$1" key="$2" value="$3"
+	if grep -q "^${key}=" "${file}"; then
+		sed -i.bak "s#^${key}=.*#${key}=${value}#" "${file}"
+		rm -f "${file}.bak"
+	else
+		printf '%s=%s\n' "${key}" "${value}" >> "${file}"
+	fi
+}
+
+platform_init() {
+	[[ "${1:-}" == /* && -d "${1:-}" ]] \
+		|| die "racine invalide : '${1:-}' (chemin absolu d'une racine préparée)"
+	ROOT="$(cd "$1" && pwd -P)"
+	[[ -f "${ROOT}/.env" ]] || die "${ROOT}/.env absent (voir scripts/prepare-platform.sh)"
+	[[ "$(get_var "${ROOT}/.env" PLATFORM_ROOT)" == "${ROOT}" ]] \
+		|| die "PLATFORM_ROOT de ${ROOT}/.env ne correspond pas à la racine donnée"
+}
+
+# Valeur du .env commun.
+env_var() {
+	get_var "${ROOT}/.env" "$1"
+}
+
+platform_compose() {
+	local project="$1"
+	shift
+	docker compose --env-file "${ROOT}/.env" --project-name "odoo-vps-${project}" \
+		--file "${REPO_DIR}/platform/${project}/compose.yaml" "$@"
+}
+
+is_running() {
+	platform_compose "$1" ps --status running --services 2> /dev/null | grep -qx "$2"
+}
+
+# --- Sites WordPress ---
+
+site_env() { echo "${ROOT}/wordpress/$1/site.env"; }
+site_secret() { echo "${ROOT}/secrets/wordpress/$1/db_password"; }
+db_identifier() { echo "wp_${1//-/_}"; }
+
+all_sites() {
+	local env_file
+	for env_file in "${ROOT}"/wordpress/*/site.env; do
+		[[ -f "${env_file}" ]] || continue
+		basename "$(dirname "${env_file}")"
+	done
+}
+
+wp_compose() {
+	local site="$1"
+	shift
+	docker compose --env-file "${ROOT}/.env" --env-file "$(site_env "${site}")" \
+		--project-name "odoo-vps-wp-${site}" \
+		--file "${REPO_DIR}/platform/wordpress/compose.yaml" "$@"
+}
+
+# Image WordPress effective d'un site (surcharge du site.env, sinon commune).
+site_image() {
+	local image
+	image="$(get_var "$(site_env "$1")" WORDPRESS_IMAGE)"
+	[[ -n "${image}" ]] || image="$(env_var WORDPRESS_IMAGE)"
+	echo "${image}"
+}
+
+# SQL en root MariaDB : secret lu dans le conteneur, SQL sur l'entrée standard.
+# shellcheck disable=SC2016
+mariadb_root() {
+	platform_compose mariadb exec -T mariadb sh -c \
+		'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb -uroot "$@"' sh "$@"
+}
+
+# Empreinte SHA-256 (sha256sum sous Linux, shasum ailleurs), même format.
+sha256_tool() {
+	if command -v sha256sum > /dev/null 2>&1; then
+		echo "sha256sum"
+	else
+		echo "shasum -a 256"
+	fi
+}

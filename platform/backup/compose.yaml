@@ -1,0 +1,43 @@
+# Copie distante chiffrée des ensembles de sauvegarde (restic -> stockage S3).
+# Conteneur ponctuel, jamais démarré en service : lancé par
+# scripts/platform-backup.sh (envoi) et scripts/platform-fetch.sh
+# (récupération), avec --project-name odoo-vps-backup.
+#
+# Secrets (hors Git, jamais dans le .env commun), un fichier chacun dans
+# <racine>/secrets/backup/ :
+#   restic_repository  s3:https://<endpoint>/<bucket>/<dossier>
+#   restic_password    clé de chiffrement (copie à garder HORS du serveur et du bucket)
+#   aws_credentials    [default]
+#                      aws_access_key_id = ...
+#                      aws_secret_access_key = ...
+# Région de l'endpoint (non secrète) : BACKUP_S3_REGION dans le .env commun.
+#
+# Aucun volume : l'ensemble est transmis en archive tar sur l'entrée standard
+# (snapshot /platform-set.tar, tag set:<id>) et récupéré par `restic dump`.
+
+name: odoo-vps-backup
+
+services:
+  restic:
+    image: ${RESTIC_IMAGE:?Renseigner l'image restic dans le .env commun}
+    pull_policy: never
+    restart: "no"
+    environment:
+      RESTIC_REPOSITORY_FILE: /run/secrets/restic_repository
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws_credentials
+      AWS_DEFAULT_REGION: ${BACKUP_S3_REGION:-}
+      # Cache jetable, inscriptible quel que soit l'utilisateur (--user).
+      RESTIC_CACHE_DIR: /tmp/restic-cache
+    secrets:
+      - restic_repository
+      - restic_password
+      - aws_credentials
+
+secrets:
+  restic_repository:
+    file: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/secrets/backup/restic_repository
+  restic_password:
+    file: ${PLATFORM_ROOT}/secrets/backup/restic_password
+  aws_credentials:
+    file: ${PLATFORM_ROOT}/secrets/backup/aws_credentials

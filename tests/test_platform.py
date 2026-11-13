@@ -309,5 +309,71 @@ class WordPressTest(PlatformCase):
                       (self.root / "wordpress/ph-delaval/site.env").read_text())
 
 
+class BackupTest(PlatformCase):
+    """Sauvegarde : modèle restic, validation, arguments des scripts."""
+
+    BACKUP_SECRETS = {
+        "restic_repository": "s3:https://s3.gra.io.cloud.ovh.net/fixture-only-bucket/odoo-vps",
+        "restic_password": "fixture-only-restic",
+        "aws_credentials": "[default]\naws_access_key_id = fixture-only-id\n"
+                           "aws_secret_access_key = fixture-only-key\n",
+    }
+
+    def provide_backup_secrets(self, skip=()):
+        for name, value in self.BACKUP_SECRETS.items():
+            if name not in skip:
+                (self.root / "secrets/backup" / name).write_text(value)
+        with (self.root / ".env").open("a") as stream:
+            stream.write("RESTIC_IMAGE=restic/restic@sha256:" + "8" * 64 + "\nBACKUP_S3_REGION=gra\n")
+
+    def test_restic_model_reads_secrets_from_files_only(self):
+        self.provide_fixtures()
+        self.provide_backup_secrets()
+        model = self.compose("backup")
+        self.assertEqual(model["name"], "odoo-vps-backup")
+        service = model["services"]["restic"]
+        self.assertEqual(service["pull_policy"], "never")
+        self.assertEqual(service["environment"]["RESTIC_PASSWORD_FILE"], "/run/secrets/restic_password")
+        self.assertEqual(service["environment"]["AWS_DEFAULT_REGION"], "gra")
+        self.assertNotIn("fixture-only", json.dumps(model))
+        # Aucun montage : l'ensemble passe par l'entrée standard.
+        self.assertNotIn("volumes", service)
+        for secret in model["secrets"].values():
+            self.assertTrue(Path(secret["file"]).is_relative_to(self.root / "secrets/backup"))
+
+    def test_check_platform_validates_backup_only_when_configured(self):
+        self.provide_fixtures()
+        self.assertNotIn("backup", self.run_script("check-platform.sh").stdout)
+        self.provide_backup_secrets(skip=("restic_password",))
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn("restic_password", result.stderr)
+        (self.root / "secrets/backup/restic_password").write_text("fixture-only-restic")
+        self.assertIn("backup : configuration valide", self.run_script("check-platform.sh").stdout)
+
+    def test_backup_script_validates_arguments(self):
+        self.provide_fixtures()
+        result = self.run_script("platform-backup.sh", "--everything", success=False)
+        self.assertIn("option inconnue", result.stderr)
+
+    def test_fetch_requires_configuration_and_a_set_identifier(self):
+        self.provide_fixtures()
+        result = self.run_script("platform-fetch.sh", "20261113T020000Z", success=False)
+        self.assertIn("S3 non configuré", result.stderr)
+        self.provide_backup_secrets()
+        result = self.run_script("platform-fetch.sh", "latest", success=False)
+        self.assertIn("identifiant invalide", result.stderr)
+        existing = self.root / "backups/existing"
+        existing.mkdir()
+        result = self.run_script("platform-fetch.sh", "20261113T020000Z", str(existing), success=False)
+        self.assertIn("existe déjà", result.stderr)
+
+    def test_restore_test_rejects_incomplete_set(self):
+        self.provide_fixtures()
+        (self.root / "backups/20261113T020000Z.partial").mkdir()
+        result = self.run_script("platform-restore-test.sh", "20261113T020000Z.partial", success=False)
+        self.assertIn("ensemble invalide ou incomplet", result.stderr)
+        self.assertFalse((self.root / "backups/restore-tests.log").exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

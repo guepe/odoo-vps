@@ -8,9 +8,14 @@ le [README](README.md).
 Pour la nouvelle cible `/srv/docker`, voir
 [`prepare-platform.sh`](#prepare-platformsh),
 [`check-platform.sh`](#check-platformsh),
-[`platform-networks.sh`](#platform-networkssh) et
-[`wordpress.sh`](#wordpresssh). Les autres scripts administrent toujours
-l'installation historique.
+[`platform-networks.sh`](#platform-networkssh),
+[`wordpress.sh`](#wordpresssh),
+[`platform-backup.sh`](#platform-backupsh),
+[`platform-fetch.sh`](#platform-fetchsh) et
+[`platform-restore-test.sh`](#platform-restore-testsh). Ils partagent
+[`scripts/lib/platform.sh`](scripts/lib/platform.sh) (lecture du `.env` sans
+l'exécuter, validation de la racine, appels Compose par projet). Les autres
+scripts administrent toujours l'installation historique.
 
 ## Vue d'ensemble
 
@@ -139,6 +144,72 @@ Prérequis : réseaux créés (`platform-networks.sh`), projet `odoo-vps-mariadb
 démarré, images WordPress et WP-CLI renseignées et chargées ; Caddy facultatif
 (rechargé s'il tourne). `add` et `up` sont idempotents. ⚠️ `import` écrase la
 base et les fichiers du site.
+
+## `platform-backup.sh`
+
+Sauvegarde complète de la plateforme en un ensemble identifié, puis copie S3
+facultative. Détail du contenu et des choix :
+[platform/README.md](platform/README.md#sauvegardes-s3-et-test-de-restauration--étape-3).
+
+```bash
+scripts/platform-backup.sh <racine>             # tâche planifiée quotidienne
+scripts/platform-backup.sh <racine> --images    # point de retour : images exactes en plus
+```
+
+| Paramètre (`.env` commun) | Défaut | Rôle |
+|---|---|---|
+| `BACKUP_LOCAL_KEEP` | `3` | Ensembles locaux conservés |
+| `BACKUP_S3_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` | `7` / `4` / `12` | Rotation S3 |
+| `BACKUP_S3_REGION` | — | Région de l'endpoint S3 |
+
+Étapes : verrou (`backups/.backup.lock`) ; ensemble construit dans
+`backups/<id>.partial` : rôles et dump de chaque base Odoo, filestore,
+addons et commits ; pour chaque site, dump MariaDB (`--single-transaction`,
+ou `--lock-tables` si tables non InnoDB), utilisateur et droits, site complet,
+`site.env` ; Caddy (configuration, certificats) ; secrets, `.env` commun ;
+manifeste (versions, images du `.env` et des conteneurs) ; `SHA256SUMS` ;
+renommage en `backups/<id>`. Puis, si `secrets/backup/restic_repository`
+existe : initialisation du dépôt si besoin, envoi en un snapshot (tag
+`set:<id>`), rotation, `restic check`. Enfin purge locale.
+
+Prérequis : projets démarrés (PostgreSQL d'Odoo s'il a des données, MariaDB
+s'il y a des sites), `CADDY_IMAGE` présente (outil d'archivage), `RESTIC_IMAGE`
+si S3. Sauvegarde à chaud, sans arrêt de service. En cas d'échec : ensemble
+partiel supprimé, snapshot S3 partiel retiré, **aucune purge**, code non nul.
+
+## `platform-fetch.sh`
+
+Récupère un ensemble depuis S3 par son identifiant et vérifie ses empreintes.
+
+```bash
+scripts/platform-fetch.sh <racine> list
+scripts/platform-fetch.sh <racine> <identifiant> [destination]
+```
+
+Destination par défaut : `<racine>/backups/s3-<identifiant>/` ; elle ne doit
+pas exister. Fichiers appartenant à l'utilisateur courant. Ne touche à aucune
+donnée en service. Code non nul si l'ensemble est introuvable, incomplet ou si
+une empreinte diffère.
+
+## `platform-restore-test.sh`
+
+Restaure un ensemble dans un environnement jetable et isolé, et vérifie qu'il
+est utilisable.
+
+```bash
+scripts/platform-restore-test.sh <racine> <identifiant>      # ensemble local
+scripts/platform-restore-test.sh <racine> <chemin absolu>    # ensemble récupéré
+```
+
+Conteneurs, réseau Docker **interne** (aucun accès extérieur) et dossiers
+propres au test ; aucun port publié ; images de l'ensemble, sans
+téléchargement. Vérifie les empreintes ; Odoo : rôles et bases, modules
+installés, chaque fichier joint référencé présent, Odoo démarré sans tâches
+planifiées, `/web/health` et `/web/login` à 200 ; chaque site WordPress :
+import avec les droits du site, `siteurl`, `wp-login.php` à 200 sans WP-Cron.
+Nettoie tout à la fin, même en cas d'échec, et ajoute une ligne (date,
+identifiant, source, résultat, durée, détails) à
+`<racine>/backups/restore-tests.log`. Code non nul en cas d'échec.
 
 ---
 

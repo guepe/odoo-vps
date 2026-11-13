@@ -39,6 +39,26 @@ for project in caddy odoo mariadb; do
 	echo "[check-platform] ${project} : configuration valide, images immuables"
 done
 
+# Copie S3 (platform/backup) : validée seulement si elle est configurée.
+if [[ -s "${PLATFORM_DIR}/secrets/backup/restic_repository" ]]; then
+	for required in restic_password aws_credentials; do
+		if [[ ! -s "${PLATFORM_DIR}/secrets/backup/${required}" ]]; then
+			echo "[check-platform] backup : fichier absent ou vide : ${PLATFORM_DIR}/secrets/backup/${required}" >&2
+			exit 1
+		fi
+	done
+	compose=(docker compose --env-file "${PLATFORM_DIR}/.env"
+		--project-name odoo-vps-backup
+		--file "${REPO_DIR}/platform/backup/compose.yaml")
+	"${compose[@]}" config --quiet
+	image="$("${compose[@]}" config --images)"
+	if [[ ! "${image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
+		echo "[check-platform] backup : une référence d'image immuable est obligatoire (sha256)" >&2
+		exit 1
+	fi
+	echo "[check-platform] backup : configuration valide, image immuable"
+fi
+
 # Sites WordPress (scripts/wordpress.sh) : un projet par dossier de site.
 for site_env in "${PLATFORM_DIR}"/wordpress/*/site.env; do
 	[[ -f "${site_env}" ]] || continue

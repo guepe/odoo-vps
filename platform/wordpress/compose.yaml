@@ -32,6 +32,15 @@ services:
     pull_policy: never
     restart: unless-stopped
     environment: *wordpress-env
+    # Prêt = fichiers copiés au premier démarrage, wp-config.php créé et Apache
+    # qui sert un fichier statique (sans dépendre de la base). Permet à
+    # `up --wait` d'attendre un site réellement utilisable.
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/www/html/wp-config.php && curl -fsS -o /dev/null http://127.0.0.1/wp-includes/images/blank.gif"]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 3
     secrets:
       - db_password
     volumes:
