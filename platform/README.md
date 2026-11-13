@@ -22,10 +22,11 @@ pas être fusionnée telle quelle. Aucun de ses fichiers n'a été supprimé.
 
 Les étapes suivantes sont distinctes de ce premier commit :
 
-1. Socle local et validation statique : livré ici.
+1. Socle local et validation statique : livré.
 2. WordPress local : un projet par site, une base et un utilisateur par site
    dans l'unique MariaDB, import avec détection du préfixe, secrets par site.
-   Aucun mode `dedicated`, aucune commande `set-db-mode`.
+   Aucun mode `dedicated`, aucune commande `set-db-mode`. Livré : voir
+   [Sites WordPress](#sites-wordpress--étape-2).
 3. Sauvegarde cohérente de la plateforme, copie S3 et restauration complète
    testée dans des données isolées ; simulation du rollback.
 4. Préparation puis répétition locale du déplacement Odoo, avec les images
@@ -48,11 +49,12 @@ n'est réalisé ici.
 │   │   ├── postgres_password  # mot de passe existant, identique côté Odoo/PG
 │   │   └── odoo.conf          # configuration existante, dont admin_passwd
 │   ├── mariadb/root_password
-│   ├── wordpress/<site>/      # futur mot de passe DB et clés propres au site
+│   ├── wordpress/<site>/db_password  # mot de passe MariaDB du site
 │   ├── backup/                # futurs identifiants S3 et clé restic
 │   └── monitor/               # futurs identifiants Telegram
 ├── caddy/
 │   ├── Caddyfile
+│   ├── sites/<site>.caddy     # généré par scripts/wordpress.sh
 │   ├── data/                  # certificats et état ACME à conserver
 │   └── config/
 ├── odoo/
@@ -60,7 +62,9 @@ n'est réalisé ici.
 │   ├── filestore/             # /var/lib/odoo complet
 │   └── postgres/              # /var/lib/postgresql/data, PostgreSQL 16
 ├── mariadb/data/
-├── wordpress/<site>/           # futurs fichiers persistants de chaque site
+├── wordpress/<site>/
+│   ├── site.env               # paramètres non secrets du site
+│   └── html/                  # site WordPress complet (cœur, extensions, médias)
 └── backups/<identifiant>/      # ensembles cohérents et manifestes
 ```
 
@@ -69,8 +73,10 @@ dossier courant ou l'emplacement du dépôt ne changent donc pas les chemins.
 Les montages refusent de créer silencieusement une source absente.
 
 Les projets ont des noms explicites : `odoo-vps-caddy`, `odoo-vps-odoo` et
-`odoo-vps-mariadb`. Les futurs sites seront `odoo-vps-wp-<site>` ; les
-identifiants de sites seront limités aux minuscules ASCII, chiffres et `_`.
+`odoo-vps-mariadb`. Les sites sont `odoo-vps-wp-<site>` ; un identifiant de
+site contient des minuscules ASCII, chiffres et tirets (ex. `ph-delaval`).
+Sa base et son utilisateur MariaDB s'appellent `wp_<site>`, tirets remplacés
+par `_` (ex. `wp_ph_delaval`) : un tiret n'est pas un identifiant SQL simple.
 Utiliser aussi `--project-name` dans les commandes, car une variable ambiante
 `COMPOSE_PROJECT_NAME` peut surcharger le `name` d'un fichier Compose.
 
@@ -89,10 +95,10 @@ n'aura des droits que sur sa base, jamais les droits root ni `GRANT OPTION`.
 Les sites partageront toutefois le serveur et le réseau MariaDB ; une forte
 isolation entre clients n'est pas un objectif de cette version.
 
-Les réseaux seront créés une fois avant le démarrage de la cible, par une
-procédure idempotente qui vérifiera les réseaux existants (driver `bridge`,
-réseaux de bases `internal`) avant de les réutiliser. Compose ne gère pas leur
-cycle de vie. Aucun réseau n'est créé à cette étape.
+Les réseaux sont créés une fois avant le démarrage de la cible par
+`scripts/platform-networks.sh`, idempotent : il crée les réseaux absents et
+vérifie ceux qui existent (driver `bridge`, réseaux de bases `internal`) sans
+jamais les modifier ni les supprimer. Compose ne gère pas leur cycle de vie.
 Voir la [documentation Docker sur les réseaux externes](https://docs.docker.com/reference/compose-file/networks/).
 
 ## Secrets et images
@@ -174,6 +180,107 @@ docker compose --env-file "$PLATFORM_TEST_DIR/.env" \
   --project-name odoo-vps-odoo \
   --file platform/odoo/compose.yaml config --quiet
 ```
+
+## Sites WordPress — étape 2
+
+Chaque site est un projet Compose distinct, `odoo-vps-wp-<site>`, construit
+depuis le modèle commun [`wordpress/compose.yaml`](wordpress/compose.yaml) et
+géré par [`scripts/wordpress.sh`](../scripts/wordpress.sh) (référence :
+[SCRIPTS.md](../SCRIPTS.md#wordpresssh)).
+
+```bash
+R=/srv/docker
+scripts/wordpress.sh "$R" add ph-delaval ph-delaval.be www.ph-delaval.be
+scripts/wordpress.sh "$R" import ph-delaval export.sql.gz site.tar.gz
+scripts/wordpress.sh "$R" wp ph-delaval plugin list
+scripts/wordpress.sh "$R" list
+```
+
+**Indépendance des sites.** Tout le site est persistant
+(`<racine>/wordpress/<site>/html`) : cœur, extensions, thèmes, `.htaccess`,
+`.user.ini` et mises à jour faites depuis l'administration survivent à la
+recréation du conteneur. L'image ne fixe que PHP et Apache ; un site peut
+utiliser sa propre image en ajoutant `WORDPRESS_IMAGE=` (référence immuable)
+à son `site.env`. Réglages PHP communs : [`wordpress/php.ini`](wordpress/php.ini)
+(envoi de 64 Mo, 256 Mo de mémoire).
+
+**Base.** Une base et un utilisateur `wp_<site>` par site dans la MariaDB
+partagée, avec `ALL PRIVILEGES` sur cette seule base : ni root, ni
+`GRANT OPTION`, aucune visibilité sur les autres bases. `add` et `up` les
+créent ou les revérifient (idempotent) avec le secret root MariaDB, lu dans
+le conteneur MariaDB et jamais monté dans WordPress.
+
+**Secrets.** Le mot de passe du site est
+`<racine>/secrets/wordpress/<site>/db_password`, généré par `add` (64 caractères
+hexadécimaux), jamais régénéré ensuite. Il est lu par l'image via
+`WORDPRESS_DB_PASSWORD_FILE`. Le fichier est en mode 444 : monté tel quel dans
+le conteneur, il doit être lisible par `www-data` ; sur l'hôte, il est protégé
+par les dossiers `secrets/` en mode 700. Les clés de session WordPress sont
+générées par l'image dans le `wp-config.php` du site, hors Git.
+
+**Durcissement par défaut.** `DISALLOW_FILE_EDIT` : l'éditeur de code de
+l'administration est désactivé, les mises à jour restent possibles. Le
+conteneur WordPress est sur le réseau proxy (alias `wp-<site>`) et sur le
+réseau MariaDB, jamais sur celui d'Odoo. WP-CLI tourne en `www-data` et
+n'accède qu'à la base.
+
+**Caddy.** `add` écrit `<racine>/caddy/sites/<site>.caddy` (domaines →
+`wp-<site>:80`) et recharge Caddy. Le Caddyfile doit contenir
+`import /etc/caddy/sites/*.caddy` (voir
+[`caddy/Caddyfile.example`](caddy/Caddyfile.example)) ; une racine préparée
+avant cette étape doit l'ajouter à la main, le script le signale sinon.
+
+### Import d'un site existant
+
+`import <site> <dump.sql[.gz]> <archive.tar[.gz]>`, sur un site déjà créé :
+
+1. Détection du préfixe des tables (table `<préfixe>options`), écrit dans
+   `site.env`. Avertissement si le dump contient des tables MyISAM/Aria.
+2. WordPress arrêté, base recréée à vide par root, puis chargée **avec
+   l'utilisateur du site** : le dump ne peut agir que sur sa base. Les lignes
+   `CREATE DATABASE` / `USE` d'un dump multi-bases et les clauses `DEFINER`
+   (comptes de l'ancien hébergeur) sont retirées.
+3. Fichiers : si l'archive contient un site complet (`wp-includes` trouvé
+   jusqu'à 4 niveaux, ex. `public_html/`), tout le site est repris **avec ses
+   versions**, sauf `wp-config.php`, qui reste celui de la plateforme (aucun
+   identifiant de l'ancien hébergeur n'est repris). Sinon, `wp-content` seul
+   est remplacé. Extraction dans un conteneur, propriétaire `www-data`.
+4. Avertissement si `.user.ini` ou `.htaccess` contiennent un chemin de
+   l'ancien hébergeur (`auto_prepend_file` de Wordfence, `/home/...`) : à
+   corriger avant la mise en service.
+5. Redémarrage du site.
+
+`import` écrase la base et les fichiers du site : il sert à la répétition puis
+au **dernier import** de la procédure de migration ci-dessous. Si le domaine
+change : `wp <site> search-replace 'https://ancien' 'https://nouveau'
+--skip-columns=guid`, d'abord avec `--dry-run`.
+
+### Limites de l'étape 2
+
+- Sauvegarde et restauration des sites : étape 3 (le contrat est décrit plus
+  bas). Monitoring des sites : avec l'étape 3.
+- Emails : `mail()` ne fonctionne pas dans le conteneur ; prévoir une
+  extension SMTP par site.
+- Suppression d'un site non automatisée : arrêter son projet, supprimer
+  `wordpress/<site>/`, son secret, `caddy/sites/<site>.caddy`, puis la base et
+  l'utilisateur en root MariaDB. Faire une sauvegarde avant.
+
+### Tests
+
+Statique, sans moteur Docker : `python3 -m unittest discover -s tests -v`
+(modèle Compose du site, réseaux, secrets absents de la configuration, image
+par site, validation `check-platform.sh`, noms de sites, préparation d'un
+site sans régénérer son secret).
+
+Intégration locale réalisée pour cette étape, dans une racine temporaire avec
+les images locales en `sha256:` : réseaux créés puis revérifiés, MariaDB et
+Caddy démarrés depuis leurs Compose, deux sites créés, isolation vérifiée
+(`wp_dst` ne voit que sa base, refus d'accès à `wp_src`, droits limités),
+mot de passe absent de `docker inspect`, import d'un export « hébergeur »
+(`--databases`, trigger avec `DEFINER` étranger, `public_html/` complet avec
+son propre `wp-config.php`, `.user.ini` à chemin absolu), import `wp-content`
+seul, changement de domaine, réponses HTTP via Caddy, idempotence de `add`
+et `up`.
 
 ## Déplacement Odoo sans mise à niveau
 

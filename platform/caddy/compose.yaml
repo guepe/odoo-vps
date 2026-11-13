@@ -15,6 +15,13 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Un fichier <site>.caddy par site WordPress, écrit par scripts/wordpress.sh.
+      - type: bind
+        source: ${PLATFORM_ROOT}/caddy/sites
+        target: /etc/caddy/sites
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${PLATFORM_ROOT}/caddy/data
         target: /data

@@ -5,10 +5,12 @@ paramètres, leurs prérequis et leurs effets. Pour l'installation pas à pas,
 voir [INSTALL.md](INSTALL.md). Pour le contexte et les choix techniques, voir
 le [README](README.md).
 
-Pour le socle local de la nouvelle cible `/srv/docker`, voir
-[`prepare-platform.sh`](#prepare-platformsh) et
-[`check-platform.sh`](#check-platformsh). Les autres scripts administrent
-toujours l'installation historique.
+Pour la nouvelle cible `/srv/docker`, voir
+[`prepare-platform.sh`](#prepare-platformsh),
+[`check-platform.sh`](#check-platformsh),
+[`platform-networks.sh`](#platform-networkssh) et
+[`wordpress.sh`](#wordpresssh). Les autres scripts administrent toujours
+l'installation historique.
 
 ## Vue d'ensemble
 
@@ -74,12 +76,69 @@ Prérequis : Bash, Docker CLI avec Compose, `.env` commun, Caddyfile et les
 fichiers privés Odoo/MariaDB requis, tous non vides. N'a pas besoin du moteur
 Docker : utilise uniquement `docker compose config`. Impose le fichier et le
 nom de chacun des trois projets et rejette les références d'images mutables.
+Valide aussi chaque site WordPress présent (`wordpress/<site>/site.env`) :
+secret non vide, modèle Compose, images WordPress et WP-CLI immuables.
 Ne charge jamais le `.env` comme un script shell.
 
 Idempotent et en lecture seule. Retourne un code non nul si la préparation
 est incomplète ou invalide. Cette validation ne confirme pas la présence des
 images, leurs versions, les permissions dans les conteneurs ou la capacité à
 restaurer ; ces contrôles sont prévus dans les étapes suivantes.
+
+## `platform-networks.sh`
+
+Crée les trois réseaux Docker externes de la plateforme, ou vérifie ceux qui
+existent :
+
+```bash
+scripts/platform-networks.sh
+```
+
+| Réseau | Type | Membres |
+|---|---|---|
+| `odoo-vps-proxy` | bridge | Caddy, Odoo, frontaux WordPress |
+| `odoo-vps-odoo-db` | bridge interne | Odoo, PostgreSQL |
+| `odoo-vps-wordpress-db` | bridge interne | MariaDB, sites WordPress |
+
+Prérequis : moteur Docker. Idempotent : un réseau existant n'est jamais
+modifié ni supprimé ; s'il n'a pas le driver ou le caractère interne
+attendus, le script s'arrête en erreur. À lancer une fois avant le premier
+démarrage des projets de la plateforme.
+
+## `wordpress.sh`
+
+Gère les sites WordPress de la plateforme : un projet Compose
+`odoo-vps-wp-<site>` par site (modèle `platform/wordpress/compose.yaml`), une
+base et un utilisateur `wp_<site>` dans la MariaDB partagée. Contexte :
+[platform/README.md](platform/README.md#sites-wordpress--étape-2).
+
+```bash
+scripts/wordpress.sh <racine> add <site> <domaine> [autres domaines...]
+scripts/wordpress.sh <racine> up [<site>]
+scripts/wordpress.sh <racine> import <site> <dump.sql[.gz]> <archive.tar[.gz]>
+scripts/wordpress.sh <racine> wp <site> <commande wp-cli...>
+scripts/wordpress.sh <racine> list
+```
+
+| Commande | Effet |
+|---|---|
+| `add` | Crée `wordpress/<site>/site.env` et `html/`, le secret `secrets/wordpress/<site>/db_password` (s'il est absent), la base et l'utilisateur ; écrit `caddy/sites/<site>.caddy`, démarre le site, recharge Caddy. Sur un site existant : met à jour les domaines, ne touche pas au secret. |
+| `up` | Pour un site ou tous : revérifie base et utilisateur, régénère la config Caddy, démarre, recharge Caddy. |
+| `import` | Détecte le préfixe des tables, recrée la base à vide (root) et charge le dump avec l'utilisateur du site (sans `CREATE DATABASE`/`USE`/`DEFINER`) ; reprend le site complet de l'archive sauf `wp-config.php`, ou `wp-content` seul ; signale les chemins de l'ancien hébergeur dans `.user.ini`/`.htaccess`. |
+| `wp` | WP-CLI ponctuel (profil `cli`, uid 33), même base et mêmes fichiers. |
+| `list` | Sites, base, domaines, état des conteneurs. |
+
+`<racine>` : chemin absolu préparé par `prepare-platform.sh` ; son
+`PLATFORM_ROOT` doit correspondre, et l'environnement ambiant
+(`PLATFORM_ROOT`, `WP_*`, `COMPOSE_*`) est ignoré. `<site>` : minuscules,
+chiffres et tirets, 40 caractères au plus ; base et utilisateur
+`wp_<site>`, tirets remplacés par `_`. Les fichiers `.env` et `site.env` sont
+lus, jamais exécutés.
+
+Prérequis : réseaux créés (`platform-networks.sh`), projet `odoo-vps-mariadb`
+démarré, images WordPress et WP-CLI renseignées et chargées ; Caddy facultatif
+(rechargé s'il tourne). `add` et `up` sont idempotents. ⚠️ `import` écrase la
+base et les fichiers du site.
 
 ---
 

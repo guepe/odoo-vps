@@ -28,7 +28,7 @@ if [[ "${PLATFORM_DIR}" == *"'"* || "${PLATFORM_DIR}" == *'$'* || "${PLATFORM_DI
 fi
 
 for directory in \
-	caddy/data caddy/config \
+	caddy/data caddy/config caddy/sites \
 	odoo/addons odoo/filestore odoo/postgres \
 	mariadb/data wordpress backups \
 	secrets/odoo secrets/mariadb secrets/wordpress secrets/backup secrets/monitor; do

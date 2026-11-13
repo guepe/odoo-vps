@@ -3,3 +3,7 @@
 :80 {
 	reverse_proxy odoo-app:8069
 }
+
+# Sites WordPress : un fichier par site, écrit par scripts/wordpress.sh dans
+# <racine>/caddy/sites/. Aucun fichier = aucun effet.
+import /etc/caddy/sites/*.caddy

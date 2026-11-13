@@ -1,0 +1,87 @@
+# Modèle commun à tous les sites WordPress. Un projet Compose par site
+# (odoo-vps-wp-<site>), toujours lancé via scripts/wordpress.sh, qui passe :
+#   --env-file <racine>/.env                      (paramètres communs)
+#   --env-file <racine>/wordpress/<site>/site.env (paramètres du site, non secrets)
+#   --project-name odoo-vps-wp-<site>
+#
+# Le site entier est persistant (<racine>/wordpress/<site>/html) : cœur,
+# extensions, thèmes, .htaccess et mises à jour faites depuis l'admin
+# survivent à la recréation du conteneur. L'image ne fixe que PHP/Apache ;
+# un site peut la surcharger dans son site.env (WORDPRESS_IMAGE).
+#
+# Base : MariaDB partagée (projet odoo-vps-mariadb, alias wordpress-db), une
+# base et un utilisateur dédiés par site, sans droits root ni GRANT OPTION.
+# Le mot de passe est un fichier secret propre au site, jamais dans un .env.
+
+name: odoo-vps-wp-${WP_SITE:?Renseigner WP_SITE dans site.env}
+
+x-wordpress-env: &wordpress-env
+  WORDPRESS_DB_HOST: wordpress-db
+  WORDPRESS_DB_NAME: ${WP_DB_NAME:?Renseigner WP_DB_NAME dans site.env}
+  WORDPRESS_DB_USER: ${WP_DB_USER:?Renseigner WP_DB_USER dans site.env}
+  WORDPRESS_DB_PASSWORD_FILE: /run/secrets/db_password
+  WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX:-wp_}
+  # Lu à chaque requête par le wp-config.php de l'image : désactive l'éditeur
+  # de code de l'admin (les mises à jour restent possibles).
+  WORDPRESS_CONFIG_EXTRA: |
+    define('DISALLOW_FILE_EDIT', true);
+
+services:
+  wordpress:
+    image: ${WORDPRESS_IMAGE:?Renseigner l'image WordPress dans le .env commun}
+    pull_policy: never
+    restart: unless-stopped
+    environment: *wordpress-env
+    secrets:
+      - db_password
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/wordpress/${WP_SITE}/html
+        target: /var/www/html
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./php.ini
+        target: /usr/local/etc/php/conf.d/zz-platform.ini
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      proxy:
+        aliases:
+          - wp-${WP_SITE}
+      database: {}
+
+  # WP-CLI ponctuel (profil "cli") : scripts/wordpress.sh <racine> wp <site> ...
+  # uid 33 = www-data de l'image wordpress (Debian) ; l'image cli (Alpine)
+  # utilise un autre uid par défaut, d'où le `user` explicite.
+  cli:
+    image: ${WORDPRESS_CLI_IMAGE:?Renseigner l'image WP-CLI dans le .env commun}
+    pull_policy: never
+    profiles: ["cli"]
+    user: "33:33"
+    environment:
+      <<: *wordpress-env
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    secrets:
+      - db_password
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT}/wordpress/${WP_SITE}/html
+        target: /var/www/html
+        bind:
+          create_host_path: false
+    networks:
+      database: {}
+
+secrets:
+  db_password:
+    file: ${PLATFORM_ROOT}/secrets/wordpress/${WP_SITE}/db_password
+
+networks:
+  proxy:
+    external: true
+    name: odoo-vps-proxy
+  database:
+    external: true
+    name: odoo-vps-wordpress-db

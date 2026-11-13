@@ -39,4 +39,27 @@ for project in caddy odoo mariadb; do
 	echo "[check-platform] ${project} : configuration valide, images immuables"
 done
 
+# Sites WordPress (scripts/wordpress.sh) : un projet par dossier de site.
+for site_env in "${PLATFORM_DIR}"/wordpress/*/site.env; do
+	[[ -f "${site_env}" ]] || continue
+	site="$(basename "$(dirname "${site_env}")")"
+	if [[ ! -s "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" ]]; then
+		echo "[check-platform] wp-${site} : secret absent ou vide : ${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" >&2
+		exit 1
+	fi
+	compose=(docker compose --env-file "${PLATFORM_DIR}/.env" --env-file "${site_env}"
+		--project-name "odoo-vps-wp-${site}"
+		--file "${REPO_DIR}/platform/wordpress/compose.yaml")
+	"${compose[@]}" config --quiet
+	# --profiles cli : vérifie aussi l'image WP-CLI.
+	images="$("${compose[@]}" --profile cli config --images)"
+	while IFS= read -r image; do
+		if [[ ! "${image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
+			echo "[check-platform] wp-${site} : une référence d'image immuable est obligatoire (sha256)" >&2
+			exit 1
+		fi
+	done <<< "${images}"
+	echo "[check-platform] wp-${site} : configuration valide, images immuables"
+done
+
 echo "[check-platform] validation statique terminée ; disponibilité des images, permissions et restauration à tester séparément"

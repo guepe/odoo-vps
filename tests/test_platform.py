@@ -16,10 +16,14 @@ IMAGES = {
     "POSTGRES_IMAGE": "sha256:" + "2" * 64,
     "CADDY_IMAGE": "caddy@sha256:" + "3" * 64,
     "MARIADB_IMAGE": "mariadb@sha256:" + "4" * 64,
+    "WORDPRESS_IMAGE": "wordpress@sha256:" + "5" * 64,
+    "WORDPRESS_CLI_IMAGE": "wordpress@sha256:" + "6" * 64,
 }
 
 
-class PlatformTest(unittest.TestCase):
+class PlatformCase(unittest.TestCase):
+    """Racine temporaire préparée et outils communs, sans test."""
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="odoo-platform-")
         self.addCleanup(self.temp.cleanup)
@@ -71,6 +75,10 @@ class PlatformTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+
+class PlatformTest(PlatformCase):
+    """Socle : préparation, validation statique, modèles Odoo/MariaDB/Caddy."""
 
     def test_prepare_is_idempotent_and_preserves_existing_files(self):
         self.provide_fixtures()
@@ -188,6 +196,117 @@ class PlatformTest(unittest.TestCase):
         odoo = self.compose("odoo")
         self.assertEqual(odoo["services"]["odoo"]["environment"]["PASSWORD_FILE"],
                          "/run/secrets/postgres_password")
+
+
+class WordPressTest(PlatformCase):
+    """Sites WordPress : modèle Compose, validation et préparation d'un site."""
+
+    SITE = "ph-delaval"
+
+    def add_site_fixture(self, site=SITE, extra=""):
+        site_dir = self.root / "wordpress" / site
+        (site_dir / "html").mkdir(parents=True)
+        db = "wp_" + site.replace("-", "_")
+        (site_dir / "site.env").write_text(
+            f"WP_SITE={site}\nWP_DB_NAME={db}\nWP_DB_USER={db}\n"
+            f"WP_TABLE_PREFIX=wp_\nWP_DOMAINS=exemple.be www.exemple.be\n{extra}")
+        secret = self.root / "secrets/wordpress" / site / "db_password"
+        secret.parent.mkdir(parents=True)
+        secret.write_text("fixture-only-wordpress")
+
+    def wordpress(self, site=SITE, *extra):
+        result = subprocess.run(
+            ["docker", "compose", "--env-file", str(self.root / ".env"),
+             "--env-file", str(self.root / "wordpress" / site / "site.env"),
+             "--project-name", f"odoo-vps-wp-{site}",
+             "--file", str(REPO / "platform/wordpress/compose.yaml"),
+             *extra, "config", "--format", "json"],
+            env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_site_model_names_networks_and_secrets(self):
+        self.provide_fixtures()
+        self.add_site_fixture()
+        model = self.wordpress()
+        self.assertEqual(model["name"], "odoo-vps-wp-ph-delaval")
+        self.assertEqual(set(model["services"]), {"wordpress"})
+        service = model["services"]["wordpress"]
+        self.assertEqual(service["image"], IMAGES["WORDPRESS_IMAGE"])
+        self.assertEqual(service["pull_policy"], "never")
+        self.assertNotIn("ports", service)
+        self.assertEqual(service["networks"]["proxy"]["aliases"], ["wp-ph-delaval"])
+        self.assertEqual(model["networks"]["proxy"]["name"], "odoo-vps-proxy")
+        self.assertEqual(model["networks"]["database"]["name"], "odoo-vps-wordpress-db")
+        self.assertTrue(all(network["external"] for network in model["networks"].values()))
+        env = service["environment"]
+        self.assertEqual(env["WORDPRESS_DB_HOST"], "wordpress-db")
+        self.assertEqual(env["WORDPRESS_DB_NAME"], "wp_ph_delaval")
+        self.assertEqual(env["WORDPRESS_DB_PASSWORD_FILE"], "/run/secrets/db_password")
+        self.assertNotIn("fixture-only", json.dumps(model))
+        html = next(m for m in service["volumes"] if m["target"] == "/var/www/html")
+        self.assertEqual(Path(html["source"]), self.root / "wordpress/ph-delaval/html")
+        self.assertFalse(html["bind"]["create_host_path"])
+
+    def test_cli_runs_as_www_data_without_proxy_access(self):
+        self.provide_fixtures()
+        self.add_site_fixture()
+        cli = self.wordpress(self.SITE, "--profile", "cli")["services"]["cli"]
+        self.assertEqual(cli["user"], "33:33")
+        self.assertEqual(set(cli["networks"]), {"database"})
+        self.assertEqual(cli["image"], IMAGES["WORDPRESS_CLI_IMAGE"])
+
+    def test_site_can_override_its_php_image(self):
+        self.provide_fixtures()
+        own = "wordpress@sha256:" + "7" * 64
+        self.add_site_fixture(extra=f"WORDPRESS_IMAGE={own}\n")
+        self.assertEqual(self.wordpress()["services"]["wordpress"]["image"], own)
+
+    def test_check_platform_validates_sites(self):
+        self.provide_fixtures()
+        self.add_site_fixture()
+        result = self.run_script("check-platform.sh")
+        self.assertIn("wp-ph-delaval : configuration valide", result.stdout)
+
+    def test_check_platform_rejects_site_without_secret_or_with_mutable_image(self):
+        self.provide_fixtures()
+        self.add_site_fixture(extra="WORDPRESS_IMAGE=wordpress:6.8-php8.3-apache\n")
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn("référence d'image immuable", result.stderr)
+        (self.root / "secrets/wordpress/ph-delaval/db_password").write_text("")
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn("secret absent ou vide", result.stderr)
+
+    def test_script_rejects_invalid_site_names(self):
+        for name in ["Majuscule", "souligne_bas", "-tiret", "tiret-", "a" * 41]:
+            with self.subTest(name=name):
+                result = self.run_script("wordpress.sh", "add", name, "exemple.be", success=False)
+                self.assertIn("nom de site invalide", result.stderr)
+
+    def test_script_rejects_root_not_matching_env(self):
+        env_file = self.root / ".env"
+        env_file.write_text(env_file.read_text().replace(str(self.root), "/srv/docker"))
+        result = self.run_script("wordpress.sh", "list", success=False)
+        self.assertIn("ne correspond pas", result.stderr)
+
+    def test_add_prepares_site_and_keeps_its_secret(self):
+        # Sans moteur Docker, add s'arrête après avoir préparé les fichiers.
+        result = self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", success=False)
+        self.assertIn("MariaDB n'est pas démarrée", result.stderr)
+        site_env = (self.root / "wordpress/ph-delaval/site.env").read_text()
+        self.assertIn("WP_DB_NAME=wp_ph_delaval\n", site_env)
+        self.assertIn("WP_DB_USER=wp_ph_delaval\n", site_env)
+        secret = self.root / "secrets/wordpress/ph-delaval/db_password"
+        value = secret.read_text().strip()
+        self.assertRegex(value, r"^[a-f0-9]{64}$")
+        self.assertEqual(stat.S_IMODE(secret.stat().st_mode), 0o444)
+        self.assertEqual(stat.S_IMODE(secret.parent.stat().st_mode), 0o700)
+        self.assertNotIn(value, site_env)
+        self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", "www.exemple.be", success=False)
+        self.assertEqual(secret.read_text().strip(), value)
+        self.assertIn("WP_DOMAINS=exemple.be www.exemple.be\n",
+                      (self.root / "wordpress/ph-delaval/site.env").read_text())
 
 
 if __name__ == "__main__":
