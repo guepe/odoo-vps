@@ -71,6 +71,20 @@ is_running() {
 	platform_compose "$1" ps --status running --services 2> /dev/null | grep -qx "$2"
 }
 
+# Attend qu'un service en marche soit sain (healthcheck), 60 s au plus.
+# Retourne 1 s'il n'est pas démarré ou pas sain à temps.
+wait_healthy() {
+	local project="$1" service="$2" attempt health
+	for attempt in $(seq 1 30); do
+		is_running "${project}" "${service}" || return 1
+		health="$(platform_compose "${project}" ps --format '{{.Health}}' "${service}" 2> /dev/null)"
+		[[ "${health}" == "healthy" || -z "${health}" ]] && return 0
+		[[ "${attempt}" -eq 1 ]] && log "attente de ${service} (${project})…"
+		sleep 2
+	done
+	return 1
+}
+
 # --- Sites WordPress ---
 
 site_env() { echo "${ROOT}/wordpress/$1/site.env"; }

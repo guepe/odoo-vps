@@ -11,8 +11,9 @@ Pour la nouvelle cible `/srv/docker`, voir
 [`platform-networks.sh`](#platform-networkssh),
 [`wordpress.sh`](#wordpresssh),
 [`platform-backup.sh`](#platform-backupsh),
-[`platform-fetch.sh`](#platform-fetchsh) et
-[`platform-restore-test.sh`](#platform-restore-testsh). Ils partagent
+[`platform-fetch.sh`](#platform-fetchsh),
+[`platform-restore-test.sh`](#platform-restore-testsh) et
+[`platform-monitor.sh`](#platform-monitorsh). Ils partagent
 [`scripts/lib/platform.sh`](scripts/lib/platform.sh) (lecture du `.env` sans
 l'exécuter, validation de la racine, appels Compose par projet). Les autres
 scripts administrent toujours l'installation historique.
@@ -210,6 +211,32 @@ import avec les droits du site, `siteurl`, `wp-login.php` à 200 sans WP-Cron.
 Nettoie tout à la fin, même en cas d'échec, et ajoute une ligne (date,
 identifiant, source, résultat, durée, détails) à
 `<racine>/backups/restore-tests.log`. Code non nul en cas d'échec.
+
+## `platform-monitor.sh`
+
+Surveille la plateforme et alerte par Telegram au changement d'état. Détail
+des contrôles : [platform/README.md](platform/README.md#monitoring--étape-3).
+
+```bash
+scripts/platform-monitor.sh <racine>
+# cron : */5 * * * * /srv/docker/odoo-vps/scripts/platform-monitor.sh /srv/docker >> ~/platform-monitor.log 2>&1
+```
+
+| Paramètre (`.env` commun) | Défaut | Rôle |
+|---|---|---|
+| `MONITOR_DISK_THRESHOLD` / `MONITOR_RAM_THRESHOLD` | `85` / `90` | Seuils (%) |
+| `MONITOR_HTTP_TIMEOUT` | `10` | Délai d'une requête HTTP (s) |
+| `MONITOR_ODOO_URL` | `http://127.0.0.1:8069` | Odoo en direct |
+| `MONITOR_PUBLIC_URL` | vide | Odoo public, via Caddy |
+| `MONITOR_BACKUP_MAX_AGE_HOURS` | `26` | Âge maximal du dernier ensemble |
+| `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` | `35` | Âge maximal du dernier test de restauration |
+| `MONITOR_STATE_FILE` | `~/.odoo-vps-platform-monitor.state` | Problèmes connus au passage précédent |
+
+Secrets facultatifs : `secrets/monitor/telegram_bot_token`,
+`secrets/monitor/telegram_chat_id` (sinon affichage seulement). Contrôles :
+système, conteneurs de chaque projet (marche et healthcheck), HTTP d'Odoo et
+de chaque site, âge des sauvegardes, résultat et âge du dernier test de
+restauration. Idempotent ; code de sortie 1 tant qu'un problème est en cours.
 
 ---
 

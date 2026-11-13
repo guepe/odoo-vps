@@ -125,6 +125,7 @@ fi
 SITES="$(all_sites)"
 if [[ -n "${SITES}" ]]; then
 	is_running mariadb mariadb || die "des sites WordPress existent mais MariaDB n'est pas démarrée"
+	wait_healthy mariadb mariadb || die "MariaDB démarrée mais pas prête après 60 s"
 	manifest "mariadb_version=$(mariadb_root -N -e 'SELECT VERSION()')"
 	for site in ${SITES}; do
 		db="$(db_identifier "${site}")"

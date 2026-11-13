@@ -57,6 +57,7 @@ require_site() {
 require_mariadb() {
 	is_running mariadb mariadb \
 		|| die "MariaDB n'est pas démarrée (projet odoo-vps-mariadb, voir platform/README.md)"
+	wait_healthy mariadb mariadb || die "MariaDB démarrée mais pas prête après 60 s"
 }
 
 # Base et utilisateur du site : création idempotente, mot de passe resynchronisé

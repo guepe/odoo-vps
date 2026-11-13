@@ -53,7 +53,7 @@ n'est réalisé ici.
 │   ├── mariadb/root_password
 │   ├── wordpress/<site>/db_password  # mot de passe MariaDB du site
 │   ├── backup/                # restic_repository, restic_password, aws_credentials
-│   └── monitor/               # futurs identifiants Telegram
+│   └── monitor/               # telegram_bot_token, telegram_chat_id
 ├── caddy/
 │   ├── Caddyfile
 │   ├── sites/<site>.caddy     # généré par scripts/wordpress.sh
@@ -263,8 +263,7 @@ change : `wp <site> search-replace 'https://ancien' 'https://nouveau'
 
 ### Limites de l'étape 2
 
-- Sauvegarde et restauration des sites : voir l'étape 3 ci-dessous.
-  Monitoring des sites : avec l'étape 3.
+- Sauvegarde, restauration et monitoring des sites : voir l'étape 3 ci-dessous.
 - Emails : `mail()` ne fonctionne pas dans le conteneur ; prévoir une
   extension SMTP par site.
 - Suppression d'un site non automatisée : arrêter son projet, supprimer
@@ -475,6 +474,41 @@ attend un site réellement prêt.
 
 Reste à faire : la simulation du rollback suppose la répétition du
 déplacement d'Odoo, elle est donc intégrée à l'étape 4.
+
+## Monitoring — étape 3
+
+`scripts/platform-monitor.sh <racine>`, à lancer par cron toutes les
+5 minutes (référence : [SCRIPTS.md](../SCRIPTS.md#platform-monitorsh)).
+Alerte Telegram **uniquement au changement d'état** (🔴 apparition,
+✅ résolution) ; les problèmes en cours sont affichés à chaque passage. Code
+de sortie 1 tant qu'un problème est en cours.
+
+| Contrôle | Problème signalé |
+|---|---|
+| Disque de la racine (`df -P`), RAM et charge CPU (Linux, `/proc`) | au-delà des seuils |
+| Conteneurs : Caddy, Odoo + PostgreSQL, MariaDB (s'il y a des sites), chaque site | absent, arrêté, ou healthcheck en échec |
+| Odoo direct `/web/health?db_server_status=1` (`MONITOR_ODOO_URL`) | pas de réponse 200 (500 si PostgreSQL ne répond plus) |
+| Odoo public `MONITOR_PUBLIC_URL/web/health` (facultatif) | idem, y compris DNS, HTTPS et certificat |
+| Chaque site WordPress : `WP_HEALTH_URL` du `site.env`, sinon `<premier domaine>/wp-login.php` | pas de réponse 200 (500 si MariaDB ne répond plus) |
+| Dernier ensemble complet de `backups/` | absent ou plus vieux que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) |
+| Dernière ligne de `backups/restore-tests.log` | absente, en échec, ou plus vieille que `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 j) |
+
+Secrets Telegram en fichiers : `<racine>/secrets/monitor/telegram_bot_token`
+et `telegram_chat_id` (création du bot : README principal, « Obtenir le bot
+Telegram et le chat ID »). Le jeton est passé à `curl` par sa configuration,
+jamais en argument. Sans ces fichiers, rien n'est envoyé : affichage
+seulement. Comme pour l'installation historique, une panne complète du
+serveur ne peut pas être détectée depuis lui-même : prévoir un contrôle
+externe (UptimeRobot ou équivalent) sur les URL publiques.
+
+Tests : 3 tests statiques (alerte unique puis « en cours », contrôles de
+sauvegarde et de restauration, résolution). Intégration locale : plateforme
+complète, alertes « aucune sauvegarde / aucun test » résolues après
+`platform-backup.sh` et `platform-restore-test.sh` ; arrêt de WordPress et de
+MariaDB détecté (conteneurs et HTTP 502), sans nouvelle alerte au passage
+suivant, puis résolutions au redémarrage. Ce test a révélé que `wordpress.sh up`
+lancé juste après un redémarrage de MariaDB échouait : `wordpress.sh` et
+`platform-backup.sh` attendent désormais que MariaDB soit saine (60 s au plus).
 
 ## Migration WordPress et DNS
 

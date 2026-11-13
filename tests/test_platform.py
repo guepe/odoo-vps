@@ -375,5 +375,42 @@ class BackupTest(PlatformCase):
         self.assertFalse((self.root / "backups/restore-tests.log").exists())
 
 
+class MonitorTest(PlatformCase):
+    """Monitoring : alertes au changement d'état, sans moteur Docker."""
+
+    def setUp(self):
+        super().setUp()
+        self.provide_fixtures()
+        self.state = Path(self.temp.name) / "monitor.state"
+        with (self.root / ".env").open("a") as stream:
+            # Port fermé et délai court : contrôles HTTP rapides et en échec.
+            stream.write(f"MONITOR_STATE_FILE={self.state}\nMONITOR_ODOO_URL=http://127.0.0.1:9\n"
+                         "MONITOR_HTTP_TIMEOUT=1\nMONITOR_DISK_THRESHOLD=101\n")
+
+    def test_reports_new_problems_once_then_as_ongoing(self):
+        first = self.run_script("platform-monitor.sh", success=False)
+        self.assertIn("🔴 odoo-vps : Caddy : conteneur caddy absent ou arrêté", first.stdout)
+        self.assertIn("🔴 odoo-vps : aucune sauvegarde complète", first.stdout)
+        self.assertIn("🔴 odoo-vps : Odoo (direct) ne répond pas correctement", first.stdout)
+        self.assertIn("backup:none", self.state.read_text())
+        second = self.run_script("platform-monitor.sh", success=False)
+        self.assertNotIn("🔴", second.stdout)
+        self.assertIn("en cours : aucune sauvegarde complète", second.stdout)
+
+    def test_backup_and_restore_checks(self):
+        (self.root / "backups/20200101T000000Z").mkdir()
+        log = self.root / "backups/restore-tests.log"
+        log.write_text("2026-11-13T07:52:17Z\tensemble=x\tsource=y\tresultat=ÉCHEC\tduree=1s\t\n")
+        out = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertIn("dernière sauvegarde complète il y a", out)
+        self.assertIn("dernier test de restauration en échec", out)
+        self.assertNotIn("aucune sauvegarde complète", out)
+
+    def test_resolution_is_announced(self):
+        self.state.write_text("disk\n")
+        out = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertIn("✅ odoo-vps : problème résolu (disk)", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
