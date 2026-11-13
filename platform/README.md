@@ -365,6 +365,45 @@ reproduit fidèlement cet état, comme elle le doit. Sur le VPS, le corriger
 /mnt/extra-addons,/mnt/extra-addons/*` et le dépôt pro cloné (README
 principal, « Migration du VPS existant »).
 
+## Construire l'image Odoo et gérer les modules — étape 4
+
+Le Compose Odoo de la plateforme n'a volontairement ni build, ni
+initialisation, ni `-u`. Ces opérations passent par
+[`scripts/platform-odoo.sh`](../scripts/platform-odoo.sh) (référence :
+[SCRIPTS.md](../SCRIPTS.md#platform-odoosh)) :
+
+```bash
+R=/srv/docker
+scripts/platform-odoo.sh build "$R"                    # image depuis le Dockerfile du dépôt
+scripts/platform-odoo.sh init "$R"                     # nouvelle base (premier démarrage)
+scripts/platform-odoo.sh update "$R"                   # modules par défaut (ODOO_UPDATE_MODULES)
+scripts/platform-odoo.sh update "$R" comic_shop,comic_ai
+```
+
+- `build` construit `odoo-vps-odoo:<version>-<date>` (dépendances Python de
+  `addons-requirements.txt`). Il écrit l'ID dans `ODOO_IMAGE` **seulement si
+  elle est vide** (nouveau serveur) ; sinon il l'affiche sans rien changer :
+  remplacer l'image d'un Odoo en service est une mise à niveau, à faire après
+  `platform-backup.sh` et `platform-restore-test.sh`. Une migration ne
+  construit rien (phase `inventory`).
+- `init` crée `ODOO_DB` (module `base`, sans démo) et affiche un mot de passe
+  admin temporaire, transmis à Odoo par l'entrée standard. Sans effet si la
+  base existe : contrairement à l'ancien `init-db.sh`, il ne réinitialise
+  jamais le mot de passe d'une base en service.
+- `update` vérifie d'abord que chaque module demandé est **installé** (Odoo
+  ignore sans erreur un module inconnu ou absent : une faute de frappe
+  passerait pour un succès), puis arrête Odoo, lance `-u` avec l'image en
+  service et relance Odoo, même en cas d'échec. Coupure le temps de la mise
+  à jour. Pour installer un nouveau module : depuis l'interface Odoo
+  (Applications), puis `update` aux mises à jour suivantes.
+
+Tests : refus statiques (commande inconnue, PostgreSQL absent). Intégration
+sur une racine neuve : `build` (ODOO_IMAGE vide puis renseignée), `init`
+(base créée, connexion admin par l'API avec le mot de passe temporaire
+acceptée, mauvais mot de passe refusé), second `init` sans effet, `update`
+de modules installés (Odoo relancé, `/web/health` à 200), module inexistant
+et nom invalide refusés **sans arrêter Odoo**.
+
 ## Point de retour et restauration des données
 
 Pour Odoo, la phase `rollback` de `platform-migrate-odoo.sh` applique ce

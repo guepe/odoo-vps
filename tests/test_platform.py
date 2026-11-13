@@ -467,5 +467,21 @@ class MigrateOdooTest(PlatformCase):
         self.assertNotIn("ODOO_IMAGE=sha256", (self.root / ".env").read_text())
 
 
+class PlatformOdooTest(PlatformCase):
+    """Opérations Odoo : refus vérifiés sans moteur Docker."""
+
+    def test_rejects_unknown_command_and_needs_postgres(self):
+        result = subprocess.run(["bash", str(REPO / "scripts/platform-odoo.sh"), "tout", str(self.root)],
+                                env=self.env, text=True, capture_output=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("commande inconnue", result.stderr)
+        for command in ["init", "update"]:
+            with self.subTest(command=command):
+                result = subprocess.run(["bash", str(REPO / "scripts/platform-odoo.sh"), command, str(self.root)],
+                                        env=self.env, text=True, capture_output=True, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("PostgreSQL d'Odoo n'est pas démarré", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

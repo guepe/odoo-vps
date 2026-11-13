@@ -14,8 +14,9 @@ Pour la nouvelle cible `/srv/docker`, voir
 [`platform-fetch.sh`](#platform-fetchsh),
 [`platform-restore-test.sh`](#platform-restore-testsh),
 [`platform-monitor.sh`](#platform-monitorsh),
-[`platform-image.sh`](#platform-imagesh) et
-[`platform-migrate-odoo.sh`](#platform-migrate-odoosh). Ils partagent
+[`platform-image.sh`](#platform-imagesh),
+[`platform-migrate-odoo.sh`](#platform-migrate-odoosh) et
+[`platform-odoo.sh`](#platform-odoosh). Ils partagent
 [`scripts/lib/platform.sh`](scripts/lib/platform.sh) (lecture du `.env` sans
 l'exécuter, validation de la racine, appels Compose par projet). Les autres
 scripts administrent toujours l'installation historique.
@@ -281,6 +282,29 @@ scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback <ancien> <
 `odoo.conf` de la source, ancien Caddyfile de la cible). La source n'est
 jamais modifiée. Chaque phase vérifie le moteur Docker et ses préconditions,
 et s'arrête avec un message explicite en cas de problème.
+
+## `platform-odoo.sh`
+
+Construit l'image Odoo, crée la base, met à jour des modules sur la
+plateforme. Contexte :
+[platform/README.md](platform/README.md#construire-limage-odoo-et-gérer-les-modules--étape-4).
+
+```bash
+scripts/platform-odoo.sh build <racine>
+scripts/platform-odoo.sh init <racine>
+scripts/platform-odoo.sh update <racine> [modules|all]
+```
+
+| Commande | Effet | Idempotent |
+|---|---|---|
+| `build` | `docker build` du Dockerfile du dépôt ; écrit `ODOO_IMAGE` seulement si vide | oui (n'écrase jamais l'image en service) |
+| `init` | crée `ODOO_DB` (`base`, sans démo), mot de passe admin temporaire | oui (sans effet si la base existe) |
+| `update` | vérifie que les modules sont installés, arrête Odoo, `-u`, relance Odoo (même en cas d'échec) | oui |
+
+Paramètres (`.env` commun) : `ODOO_DB` (`odoo`), `ODOO_VERSION` (`19.0`),
+`ODOO_UPDATE_MODULES` (`comics_collections,comic_datasource,comic_shop`),
+`POSTGRES_USER`. Prérequis : projet `odoo-vps-odoo` démarré (PostgreSQL sain)
+pour `init` et `update`.
 
 ---
 
