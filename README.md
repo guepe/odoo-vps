@@ -9,6 +9,8 @@ les secrets séparés, les projets/réseaux explicites et les procédures de
 migration, sauvegarde et rollback. Dimensionnement cible : **8 Go minimum,
 16 Go souhaitables**. Les instructions ci-dessous décrivent l'installation
 Odoo historique ; la cible n'est pas encore déployée.
+Commandes du quotidien de la plateforme :
+[platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md).
 
 Le détail du projet (objectif, architecture, roadmap) est décrit dans
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md).
