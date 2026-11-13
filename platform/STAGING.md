@@ -259,6 +259,17 @@ les alertes, et ajouter la ligne cron indiquée dans SCRIPTS.md.
 
 - [ ] Détection et résolution vues.
 
+## 8 bis. Planification
+
+Installer les tâches automatiques décrites dans
+[README.md](README.md#planification--tâches-automatiques) (cron et
+rotation des journaux), puis vérifier le lendemain : compte rendu quotidien
+reçu à 7 h 30, nouvel ensemble dans `$R/backups/`, journal
+`~/platform-backup.log` sans erreur. `scripts/platform-monitor.sh "$R"
+--details` liste à tout moment ce qui est surveillé.
+
+- [ ] Tâches installées, compte rendu et sauvegarde nocturne constatés.
+
 ## 9. Retour à l'état historique (fin de test)
 
 Pour remettre le staging comme avant :

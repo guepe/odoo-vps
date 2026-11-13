@@ -201,6 +201,7 @@ Restaure un ensemble dans un environnement jetable et isolé, et vérifie qu'il
 est utilisable.
 
 ```bash
+scripts/platform-restore-test.sh <racine> latest             # dernier ensemble local complet (cron)
 scripts/platform-restore-test.sh <racine> <identifiant>      # ensemble local
 scripts/platform-restore-test.sh <racine> <chemin absolu>    # ensemble récupéré
 ```
@@ -222,6 +223,7 @@ des contrôles : [platform/README.md](platform/README.md#monitoring--étape-3).
 
 ```bash
 scripts/platform-monitor.sh <racine>
+scripts/platform-monitor.sh <racine> --details   # liste chaque contrôle, sans alerte ni état
 # cron : */5 * * * * /srv/docker/odoo-vps/scripts/platform-monitor.sh /srv/docker >> ~/platform-monitor.log 2>&1
 ```
 
@@ -233,6 +235,8 @@ scripts/platform-monitor.sh <racine>
 | `MONITOR_PUBLIC_URL` | vide | Odoo public, via Caddy |
 | `MONITOR_BACKUP_MAX_AGE_HOURS` | `26` | Âge maximal du dernier ensemble |
 | `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` | `35` | Âge maximal du dernier test de restauration |
+| `MONITOR_DAILY_REPORT` | `07:30` | Heure du compte rendu quotidien (`off` : désactivé) |
+| `MONITOR_TIMEZONE` | `Europe/Brussels` | Fuseau de cette heure (pas celui du serveur) |
 | `MONITOR_STATE_FILE` | `~/.odoo-vps-platform-monitor.state` | Problèmes connus au passage précédent |
 
 Secrets facultatifs : `secrets/monitor/telegram_bot_token`,

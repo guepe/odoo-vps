@@ -579,6 +579,9 @@ déplacement d'Odoo, elle est donc intégrée à l'étape 4.
 
 `scripts/platform-monitor.sh <racine>`, à lancer par cron toutes les
 5 minutes (référence : [SCRIPTS.md](../SCRIPTS.md#platform-monitorsh)).
+**Savoir ce qui est surveillé** : `scripts/platform-monitor.sh <racine>
+--details` liste chaque contrôle avec sa valeur (✓ / ✗), les contrôles non
+actifs (·) et l'état de Telegram, sans envoyer d'alerte ni modifier l'état.
 Alerte Telegram **uniquement au changement d'état** (🔴 apparition,
 ✅ résolution) ; les problèmes en cours sont affichés à chaque passage. Code
 de sortie 1 tant qu'un problème est en cours.
@@ -592,6 +595,14 @@ de sortie 1 tant qu'un problème est en cours.
 | Chaque site WordPress : `WP_HEALTH_URL` du `site.env`, sinon `<premier domaine>/wp-login.php` | pas de réponse 200 (500 si MariaDB ne répond plus) |
 | Dernier ensemble complet de `backups/` | absent ou plus vieux que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) |
 | Dernière ligne de `backups/restore-tests.log` | absente, en échec, ou plus vieille que `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 j) |
+
+**Compte rendu quotidien** (`MONITOR_DAILY_REPORT`, défaut 07:30, heure de
+`MONITOR_TIMEZONE`, défaut Europe/Brussels, indépendante du fuseau du
+serveur ; `off` pour désactiver) : au premier passage après cette heure, un
+message « ✅ N contrôles OK » ou la liste des problèmes en cours. **Son
+absence un matin signale que le monitoring lui-même ne tourne plus.** Une
+adresse injoignable (nom inconnu, connexion refusée, délai, certificat) est
+signalée comme telle plutôt que par « HTTP 000 ».
 
 Secrets Telegram en fichiers : `<racine>/secrets/monitor/telegram_bot_token`
 et `telegram_chat_id` (création du bot : README principal, « Obtenir le bot
@@ -609,6 +620,44 @@ MariaDB détecté (conteneurs et HTTP 502), sans nouvelle alerte au passage
 suivant, puis résolutions au redémarrage. Ce test a révélé que `wordpress.sh up`
 lancé juste après un redémarrage de MariaDB échouait : `wordpress.sh` et
 `platform-backup.sh` attendent désormais que MariaDB soit saine (60 s au plus).
+
+## Planification — tâches automatiques
+
+Rien ne tourne tout seul tant que ces tâches ne sont pas installées, par
+`crontab -e` de l'utilisateur du groupe `docker` (jamais root) :
+
+```
+# Monitoring toutes les 5 minutes (compte rendu quotidien à 7 h 30)
+*/5 * * * * /srv/docker/odoo-vps/scripts/platform-monitor.sh /srv/docker >> /home/odoo/platform-monitor.log 2>&1
+# Sauvegarde complète + copie S3 chaque nuit à 2 h 30 (heure du serveur)
+30 2 * * * /srv/docker/odoo-vps/scripts/platform-backup.sh /srv/docker >> /home/odoo/platform-backup.log 2>&1
+# Test de restauration de la dernière sauvegarde, chaque dimanche à 4 h
+0 4 * * 0 /srv/docker/odoo-vps/scripts/platform-restore-test.sh /srv/docker latest >> /home/odoo/platform-restore-test.log 2>&1
+```
+
+Les heures de cron sont celles du serveur (souvent UTC : `timedatectl`).
+Les tâches se surveillent mutuellement : une sauvegarde manquante depuis
+26 h, un test de restauration en échec ou plus vieux que 35 jours, et
+l'absence du compte rendu quotidien signalent une tâche arrêtée.
+
+Rotation des journaux, une fois (`sudo`), dans
+`/etc/logrotate.d/odoo-vps-platform` :
+
+```
+/home/odoo/platform-*.log {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+}
+```
+
+Pendant la sauvegarde, les services restent en ligne ; la charge du serveur
+augmente le temps de la copie. Sur le staging (ensemble de 431 Mo), le test
+de restauration prend 56 s ; mesurer la durée de la sauvegarde elle-même
+(`time scripts/platform-backup.sh`) avant de fixer l'heure en production.
 
 ## Mettre à jour une image — étape 3
 

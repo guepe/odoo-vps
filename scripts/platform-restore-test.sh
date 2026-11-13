@@ -15,7 +15,8 @@ set -euo pipefail
 # utilisateur et ses seuls droits, options présentes, réponse HTTP de
 # wp-login.php). Odoo démarre sans tâches planifiées, WordPress sans WP-Cron.
 #
-# Usage : scripts/platform-restore-test.sh <racine> <identifiant | chemin d'un ensemble>
+# Usage : scripts/platform-restore-test.sh <racine> <latest | identifiant | chemin d'un ensemble>
+#   latest      : dernier ensemble local complet (pour une tâche planifiée)
 #   identifiant : ensemble local <racine>/backups/<id>
 #   chemin      : ensemble récupéré par scripts/platform-fetch.sh
 #
@@ -27,9 +28,14 @@ LOG_PREFIX="restore-test"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
-[[ $# -eq 2 ]] || die "usage : scripts/platform-restore-test.sh <racine> <identifiant|chemin>"
+[[ $# -eq 2 ]] || die "usage : scripts/platform-restore-test.sh <racine> <latest|identifiant|chemin>"
 platform_init "$1"
-if [[ "$2" == /* ]]; then
+if [[ "$2" == "latest" ]]; then
+	# Dernier ensemble local complet (les .partial et s3-* sont exclus).
+	SET="$(find "${ROOT}/backups" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*T[0-9]*Z' \
+		| grep -E '/[0-9]{8}T[0-9]{6}Z$' | sort | tail -n 1 || true)"
+	[[ -n "${SET}" ]] || die "aucun ensemble complet dans ${ROOT}/backups"
+elif [[ "$2" == /* ]]; then
 	SET="$2"
 else
 	SET="${ROOT}/backups/$2"

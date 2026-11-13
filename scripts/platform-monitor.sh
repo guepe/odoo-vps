@@ -16,22 +16,35 @@ set -euo pipefail
 #   - sauvegardes : âge du dernier ensemble complet ; résultat et âge du
 #     dernier test de restauration.
 #
-# Usage : scripts/platform-monitor.sh <racine>      (cron : toutes les 5 min)
+# Compte rendu quotidien (MONITOR_DAILY_REPORT, heure de MONITOR_TIMEZONE) :
+# au premier passage après cette heure, un message résume le nombre de
+# contrôles et les problèmes en cours. Son absence signale que le monitoring
+# lui-même ne tourne plus.
+#
+# Usage :
+#   scripts/platform-monitor.sh <racine>              (cron : toutes les 5 min)
+#   scripts/platform-monitor.sh <racine> --details    liste chaque contrôle
 # Secrets (facultatifs) : <racine>/secrets/monitor/telegram_bot_token et
 # telegram_chat_id. Sans eux, rien n'est envoyé (affichage seulement).
 # Paramètres (.env commun), défauts entre parenthèses : MONITOR_DISK_THRESHOLD
 # (85), MONITOR_RAM_THRESHOLD (90), MONITOR_HTTP_TIMEOUT (10),
 # MONITOR_ODOO_URL (http://127.0.0.1:8069), MONITOR_PUBLIC_URL (vide),
 # MONITOR_BACKUP_MAX_AGE_HOURS (26), MONITOR_RESTORE_TEST_MAX_AGE_DAYS (35),
-# MONITOR_STATE_FILE (~/.odoo-vps-platform-monitor.state).
+# MONITOR_DAILY_REPORT (07:30 ; « off » pour désactiver), MONITOR_TIMEZONE
+# (Europe/Brussels), MONITOR_STATE_FILE (~/.odoo-vps-platform-monitor.state).
 # Code de sortie : 0 sans problème, 1 si au moins un problème est en cours.
 
 LOG_PREFIX="platform-monitor"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
-[[ $# -eq 1 ]] || die "usage : scripts/platform-monitor.sh <racine>"
+[[ $# -ge 1 && $# -le 2 ]] || die "usage : scripts/platform-monitor.sh <racine> [--details]"
 platform_init "$1"
+DETAILS=0
+if [[ $# -eq 2 ]]; then
+	[[ "$2" == "--details" ]] || die "option inconnue : $2"
+	DETAILS=1
+fi
 
 setting() {
 	local value
@@ -45,18 +58,25 @@ ODOO_URL="$(setting MONITOR_ODOO_URL http://127.0.0.1:8069)"
 PUBLIC_URL="$(setting MONITOR_PUBLIC_URL "")"
 BACKUP_MAX_AGE_HOURS="$(setting MONITOR_BACKUP_MAX_AGE_HOURS 26)"
 RESTORE_MAX_AGE_DAYS="$(setting MONITOR_RESTORE_TEST_MAX_AGE_DAYS 35)"
+DAILY_REPORT="$(setting MONITOR_DAILY_REPORT 07:30)"
+TIMEZONE="$(setting MONITOR_TIMEZONE Europe/Brussels)"
 STATE_FILE="$(setting MONITOR_STATE_FILE "${HOME}/.odoo-vps-platform-monitor.state")"
+REPORT_FILE="${STATE_FILE}.report"
 
 TOKEN_FILE="${ROOT}/secrets/monitor/telegram_bot_token"
 CHAT_FILE="${ROOT}/secrets/monitor/telegram_chat_id"
+TELEGRAM=0
+[[ -s "${TOKEN_FILE}" && -s "${CHAT_FILE}" ]] && TELEGRAM=1
 
 touch "${STATE_FILE}"
 PREVIOUS="$(cat "${STATE_FILE}")"
 CURRENT=""
+CHECKS=0
+PROBLEMS=""
 
 notify() {
 	echo "$1"
-	if [[ -s "${TOKEN_FILE}" && -s "${CHAT_FILE}" ]]; then
+	if [[ "${TELEGRAM}" -eq 1 ]]; then
 		# Jeton passé par un fichier de configuration curl (-K) : jamais sur la
 		# ligne de commande, donc invisible dans la liste des processus.
 		printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$(tr -d '[:space:]' < "${TOKEN_FILE}")" \
@@ -66,10 +86,19 @@ notify() {
 	fi
 }
 
+ok() {
+	CHECKS=$((CHECKS + 1))
+	[[ "${DETAILS}" -eq 0 ]] || echo "✓ $1"
+}
+
 problem() {
 	local key="$1" message="$2"
+	CHECKS=$((CHECKS + 1))
 	CURRENT="${CURRENT}${key}"$'\n'
-	if grep -qxF "${key}" <<< "${PREVIOUS}"; then
+	PROBLEMS="${PROBLEMS}- ${message}"$'\n'
+	if [[ "${DETAILS}" -eq 1 ]]; then
+		echo "✗ ${message}"
+	elif grep -qxF "${key}" <<< "${PREVIOUS}"; then
 		echo "en cours : ${message}"
 	else
 		notify "🔴 odoo-vps : ${message}"
@@ -78,16 +107,26 @@ problem() {
 
 # --- Système ---
 disk="$(df -P "${ROOT}" | awk 'NR == 2 { gsub("%", "", $5); print $5 }')"
-[[ "${disk}" -lt "${DISK_THRESHOLD}" ]] || problem "disk" "disque de ${ROOT} à ${disk}% (seuil ${DISK_THRESHOLD}%)"
+if [[ "${disk}" -lt "${DISK_THRESHOLD}" ]]; then
+	ok "disque ${ROOT} : ${disk} % (seuil ${DISK_THRESHOLD} %)"
+else
+	problem "disk" "disque de ${ROOT} à ${disk}% (seuil ${DISK_THRESHOLD}%)"
+fi
 if [[ -r /proc/meminfo ]]; then
 	ram="$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "%d", (t-a)*100/t}' /proc/meminfo)"
-	[[ "${ram}" -lt "${RAM_THRESHOLD}" ]] || problem "ram" "RAM utilisée à ${ram}% (seuil ${RAM_THRESHOLD}%)"
+	if [[ "${ram}" -lt "${RAM_THRESHOLD}" ]]; then
+		ok "RAM : ${ram} % (seuil ${RAM_THRESHOLD} %)"
+	else
+		problem "ram" "RAM utilisée à ${ram}% (seuil ${RAM_THRESHOLD}%)"
+	fi
 fi
 if [[ -r /proc/loadavg ]]; then
 	load="$(cut -d' ' -f1 /proc/loadavg)"
 	cpus="$(nproc)"
 	if awk -v l="${load}" -v c="${cpus}" 'BEGIN { exit !(l > c) }'; then
 		problem "cpu" "charge CPU à ${load} pour ${cpus} cœur(s)"
+	else
+		ok "charge CPU : ${load} pour ${cpus} cœur(s)"
 	fi
 fi
 
@@ -106,6 +145,10 @@ check_services() {
 			problem "container:${project}/${service}" "${label} : conteneur ${service} absent ou arrêté"
 		elif [[ "${line}" == *"(unhealthy)"* ]]; then
 			problem "health:${project}/${service}" "${label} : conteneur ${service} en mauvaise santé"
+		elif [[ "${line}" == *"(healthy)"* ]]; then
+			ok "${label} : ${service} en marche, sain"
+		else
+			ok "${label} : ${service} en marche"
 		fi
 	done
 }
@@ -124,11 +167,19 @@ check_http() {
 	local key="$1" label="$2" url="$3"
 	local code
 	code="$(curl -s -o /dev/null -w '%{http_code}' --max-time "${HTTP_TIMEOUT}" "${url}" || true)"
-	[[ "${code}" == "200" ]] || problem "${key}" "${label} ne répond pas correctement (HTTP ${code}, ${url})"
+	if [[ "${code}" == "200" ]]; then
+		ok "${label} : HTTP 200 ${url}"
+	elif [[ "${code}" == "000" || -z "${code}" ]]; then
+		problem "${key}" "${label} injoignable : nom inconnu, connexion refusée, délai dépassé ou certificat invalide (${url})"
+	else
+		problem "${key}" "${label} ne répond pas correctement (HTTP ${code}, ${url})"
+	fi
 }
 check_http "http:odoo" "Odoo (direct)" "${ODOO_URL%/}/web/health?db_server_status=1"
 if [[ -n "${PUBLIC_URL}" ]]; then
 	check_http "http:odoo-public" "Odoo (public)" "${PUBLIC_URL%/}/web/health"
+elif [[ "${DETAILS}" -eq 1 ]]; then
+	echo "· Odoo (public) : non contrôlé (MONITOR_PUBLIC_URL vide)"
 fi
 for site in ${SITES}; do
 	url="$(get_var "$(site_env "${site}")" WP_HEALTH_URL)"
@@ -155,20 +206,39 @@ if [[ -z "${latest_set}" ]]; then
 	problem "backup:none" "aucune sauvegarde complète dans ${ROOT}/backups"
 else
 	hours="$(age_hours "$(basename "${latest_set}")")"
-	[[ "${hours}" -le "${BACKUP_MAX_AGE_HOURS}" ]] \
-		|| problem "backup:age" "dernière sauvegarde complète il y a ${hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
+	if [[ "${hours}" -le "${BACKUP_MAX_AGE_HOURS}" ]]; then
+		ok "sauvegarde : dernière il y a ${hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
+	else
+		problem "backup:age" "dernière sauvegarde complète il y a ${hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
+	fi
 fi
 RESTORE_LOG="${ROOT}/backups/restore-tests.log"
 if [[ ! -s "${RESTORE_LOG}" ]]; then
 	problem "restore:none" "aucun test de restauration enregistré (scripts/platform-restore-test.sh)"
 else
 	last="$(tail -n 1 "${RESTORE_LOG}")"
-	[[ "${last}" == *$'\tresultat=SUCCÈS\t'* ]] \
-		|| problem "restore:failed" "dernier test de restauration en échec (${RESTORE_LOG})"
 	tested="$(cut -f1 <<< "${last}" | tr -d ':-')"
 	days=$(($(age_hours "${tested:0:15}Z") / 24))
-	[[ "${days}" -le "${RESTORE_MAX_AGE_DAYS}" ]] \
-		|| problem "restore:age" "dernier test de restauration il y a ${days} jours (seuil ${RESTORE_MAX_AGE_DAYS})"
+	if [[ "${last}" != *$'\tresultat=SUCCÈS\t'* ]]; then
+		problem "restore:failed" "dernier test de restauration en échec (${RESTORE_LOG})"
+	elif [[ "${days}" -gt "${RESTORE_MAX_AGE_DAYS}" ]]; then
+		problem "restore:age" "dernier test de restauration il y a ${days} jours (seuil ${RESTORE_MAX_AGE_DAYS})"
+	else
+		ok "test de restauration : SUCCÈS il y a ${days} j (seuil ${RESTORE_MAX_AGE_DAYS} j)"
+	fi
+fi
+
+if [[ "${DETAILS}" -eq 1 ]]; then
+	if [[ "${TELEGRAM}" -eq 1 ]]; then
+		echo "· Telegram : configuré (alertes et compte rendu quotidien envoyés)"
+	else
+		echo "· Telegram : non configuré (${ROOT}/secrets/monitor/) : affichage seulement"
+	fi
+	echo "· compte rendu quotidien : ${DAILY_REPORT} (${TIMEZONE})"
+	echo "${CHECKS} contrôles, $(grep -c . <<< "${CURRENT}" || true) problème(s)"
+	# Consultation seulement : ni alerte, ni état modifié.
+	[[ -z "${CURRENT}" ]] || exit 1
+	exit 0
 fi
 
 # --- Résolutions ---
@@ -176,8 +246,29 @@ while read -r key; do
 	[[ -n "${key}" ]] || continue
 	grep -qxF "${key}" <<< "${CURRENT}" || notify "✅ odoo-vps : problème résolu (${key})"
 done <<< "${PREVIOUS}"
-
 printf '%s' "${CURRENT}" > "${STATE_FILE}"
+
+# --- Compte rendu quotidien ---
+# Une fois par jour, au premier passage après l'heure prévue (heure locale de
+# MONITOR_TIMEZONE, pas celle du serveur, souvent en UTC).
+if [[ "${DAILY_REPORT}" =~ ^([0-9]{2}):([0-9]{2})$ ]]; then
+	today="$(TZ="${TIMEZONE}" date +%F)"
+	now="$(TZ="${TIMEZONE}" date +%H%M)"
+	scheduled="${DAILY_REPORT/:/}"
+	# 10# : « 0730 » est un nombre décimal, pas octal.
+	if [[ "$(cat "${REPORT_FILE}" 2> /dev/null || true)" != "${today}" ]] \
+		&& ((10#${now} >= 10#${scheduled})); then
+		if [[ -z "${CURRENT}" ]]; then
+			notify "✅ odoo-vps : ${CHECKS} contrôles OK (compte rendu quotidien)"
+		else
+			notify "⚠️ odoo-vps : ${CHECKS} contrôles, problème(s) en cours :"$'\n'"${PROBLEMS%$'\n'}"
+		fi
+		echo "${today}" > "${REPORT_FILE}"
+	fi
+elif [[ "${DAILY_REPORT}" != "off" ]]; then
+	log "MONITOR_DAILY_REPORT invalide (« ${DAILY_REPORT} », attendu HH:MM ou off) : compte rendu ignoré"
+fi
+
 if [[ -n "${CURRENT}" ]]; then
 	exit 1
 fi

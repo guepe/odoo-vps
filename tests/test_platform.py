@@ -403,6 +403,17 @@ class BackupTest(PlatformCase):
         result = self.run_script("platform-fetch.sh", "20261113T020000Z", str(existing), success=False)
         self.assertIn("existe déjà", result.stderr)
 
+    def test_restore_test_latest_picks_newest_complete_set(self):
+        self.provide_fixtures()
+        result = self.run_script("platform-restore-test.sh", "latest", success=False)
+        self.assertIn("aucun ensemble complet", result.stderr)
+        for name in ["20261101T020000Z", "20261112T020000Z", "20261113T020000Z.partial", "s3-20261114T020000Z"]:
+            (self.root / "backups" / name).mkdir()
+        result = self.run_script("platform-restore-test.sh", "latest", success=False)
+        # Le plus récent complet est choisi (vide ici : refusé comme incomplet).
+        self.assertIn("20261112T020000Z", result.stderr)
+        self.assertIn("ensemble invalide ou incomplet", result.stderr)
+
     def test_restore_test_rejects_incomplete_set(self):
         self.provide_fixtures()
         (self.root / "backups/20261113T020000Z.partial").mkdir()
@@ -422,12 +433,14 @@ class MonitorTest(PlatformCase):
             # Port fermé et délai court : contrôles HTTP rapides et en échec.
             stream.write(f"MONITOR_STATE_FILE={self.state}\nMONITOR_ODOO_URL=http://127.0.0.1:9\n"
                          "MONITOR_HTTP_TIMEOUT=1\nMONITOR_DISK_THRESHOLD=101\n")
+            # Compte rendu quotidien testé à part (sinon il dépend de l'heure).
+            stream.write("MONITOR_DAILY_REPORT=off\n")
 
     def test_reports_new_problems_once_then_as_ongoing(self):
         first = self.run_script("platform-monitor.sh", success=False)
         self.assertIn("🔴 odoo-vps : Caddy : conteneur caddy absent ou arrêté", first.stdout)
         self.assertIn("🔴 odoo-vps : aucune sauvegarde complète", first.stdout)
-        self.assertIn("🔴 odoo-vps : Odoo (direct) ne répond pas correctement", first.stdout)
+        self.assertIn("🔴 odoo-vps : Odoo (direct) injoignable : nom inconnu", first.stdout)
         self.assertIn("backup:none", self.state.read_text())
         second = self.run_script("platform-monitor.sh", success=False)
         self.assertNotIn("🔴", second.stdout)
@@ -441,6 +454,34 @@ class MonitorTest(PlatformCase):
         self.assertIn("dernière sauvegarde complète il y a", out)
         self.assertIn("dernier test de restauration en échec", out)
         self.assertNotIn("aucune sauvegarde complète", out)
+
+    def set_report(self, value):
+        env = self.root / ".env"
+        env.write_text(env.read_text().replace("MONITOR_DAILY_REPORT=off", f"MONITOR_DAILY_REPORT={value}"))
+
+    def test_details_lists_every_check_without_changing_state(self):
+        out = self.run_script("platform-monitor.sh", "--details", success=False).stdout
+        self.assertIn("✓ disque", out)
+        self.assertIn("✗ Caddy : conteneur caddy absent ou arrêté", out)
+        self.assertIn("· Odoo (public) : non contrôlé", out)
+        self.assertIn("· Telegram : non configuré", out)
+        self.assertRegex(out, r"\d+ contrôles, \d+ problème\(s\)")
+        self.assertNotIn("🔴", out)
+        self.assertEqual(self.state.read_text() if self.state.exists() else "", "")
+
+    def test_daily_report_once_per_day(self):
+        self.set_report("00:00")
+        first = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertIn("⚠️ odoo-vps : ", first)
+        self.assertIn("problème(s) en cours", first)
+        second = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertNotIn("⚠️", second)
+
+    def test_daily_report_off_or_invalid(self):
+        self.assertNotIn("⚠️", self.run_script("platform-monitor.sh", success=False).stdout)
+        self.set_report("7h30")
+        result = self.run_script("platform-monitor.sh", success=False)
+        self.assertIn("MONITOR_DAILY_REPORT invalide", result.stderr)
 
     def test_resolution_is_announced(self):
         self.state.write_text("disk\n")
