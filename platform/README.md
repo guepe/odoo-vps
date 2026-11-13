@@ -311,13 +311,18 @@ scripts/platform-migrate-odoo.sh inventory   "$A" "$R"   # source en marche
 scripts/platform-migrate-odoo.sh freeze-copy "$A" "$R"   # début de la coupure
 scripts/platform-migrate-odoo.sh start       "$A" "$R"
 scripts/platform-migrate-odoo.sh rollback    "$A" "$R"   # seulement si besoin
+scripts/platform-migrate-odoo.sh reset-copy  "$A" "$R"   # après un échec de freeze-copy
 ```
+
+Toujours avec l'utilisateur du groupe `docker`, **jamais avec `sudo`** : le
+script le refuse, car des fichiers créés en root bloqueraient la suite.
 
 | Phase | Effet | Garde-fous |
 |---|---|---|
 | `inventory` | Relève projet, fichiers Compose, montages, **ID des images** Odoo/PostgreSQL/Caddy des conteneurs, `odoo --version`, `SHOW server_version`, `PG_VERSION`, **version de chaque module installé**, commits et modifications locales des addons → `backups/migration/inventory.txt`. Écrit `ODOO_IMAGE`/`POSTGRES_IMAGE` (IDs exacts), `POSTGRES_USER`/`POSTGRES_DB` dans le `.env` de la cible. | Exige Odoo 19 et PostgreSQL 16 ; refuse si la cible a déjà d'autres images. |
-| `freeze-copy` | Arrête Odoo et Caddy de la source, **dump de point de retour** (`pg_dumpall`, plus `.env` et `odoo.conf` de la source) dans `backups/migration/`, arrête PostgreSQL proprement, puis copie `postgres/`, `filestore/`, `addons/`, `caddy/data`, `caddy/config` par un conteneur root (propriétaires et modes conservés). Reprend le mot de passe PostgreSQL et `odoo.conf` existants comme secrets (jamais régénérés) et le Caddyfile (`odoo:8069` → `odoo-app:8069`, import des sites ajouté). | Refuse de copier tant qu'un conteneur de la source tourne ; ne remplit jamais une destination non vide ; compare entrées et volume de chaque copie. En cas d'échec : message explicite, source toujours arrêtée et intacte ; vider les dossiers de données de la cible et relancer (PostgreSQL de la source est redémarré seul pour le dump). |
+| `freeze-copy` | Arrête Odoo et Caddy de la source, **dump de point de retour** (`pg_dumpall`, plus `.env` et `odoo.conf` de la source) dans `backups/migration/`, arrête PostgreSQL proprement, puis copie `postgres/`, `filestore/`, `addons/`, `caddy/data`, `caddy/config` par un conteneur root (propriétaires et modes conservés). Reprend le mot de passe PostgreSQL et `odoo.conf` existants comme secrets (jamais régénérés) et le Caddyfile (`odoo:8069` → `odoo-app:8069`, import des sites ajouté). | Refuse de copier tant qu'un conteneur de la source tourne ; ne remplit jamais une destination non vide (vérifié en root : un dossier illisible n'est jamais pris pour vide) ; compare l'**empreinte** de chaque arbre (type, taille des fichiers, droits, propriétaire, chemin de chaque entrée ; pas `du`, qui mesure des blocs alloués différents pour un même contenu). En cas d'échec : message explicite, source toujours arrêtée et intacte ; `reset-copy` vide la cible, puis relancer `freeze-copy` (PostgreSQL de la source est redémarré seul pour le dump). |
 | `start` | Crée les réseaux si besoin, démarre Odoo (et Caddy) sur la plateforme, relève les mêmes faits que l'inventaire. | Refuse si la source tourne (jamais deux installations sur les mêmes données ou ports). **Arrêt si images, versions ou modules diffèrent de l'inventaire** ; `/web/health` doit répondre 200. |
+| `reset-copy` | Vide les dossiers de données de la cible (`odoo/*`, `caddy/data`, `caddy/config`) par un conteneur root, pour recommencer `freeze-copy`. | Refusé si la cible a déjà démarré (ses écritures seraient perdues) ou si son projet Odoo a des conteneurs. |
 | `rollback` | Arrête la cible sans rien supprimer, relance la source sur ses données intactes (sans build), vérifie `/web/health`. | Rappelle que les écritures faites sur la cible après réouverture ne sont pas reprises. |
 
 Entre `start` et la réouverture, tester à la main : connexion, pièces

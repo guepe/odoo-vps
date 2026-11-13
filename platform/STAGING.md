@@ -77,7 +77,10 @@ echo "CADDY_IMAGE=$(docker inspect --format '{{.Image}}' "$(cd "$A" && docker co
 
 ## 3. Migration d'Odoo
 
-Début de la coupure à `freeze-copy`.
+Début de la coupure à `freeze-copy`. Toujours sans `sudo` (refusé par le
+script). Si `freeze-copy` échoue : la source reste arrêtée et intacte ;
+`scripts/platform-migrate-odoo.sh reset-copy "$A" "$R"` vide la cible, puis
+relancer `freeze-copy`.
 
 ```bash
 scripts/platform-migrate-odoo.sh inventory   "$A" "$R"

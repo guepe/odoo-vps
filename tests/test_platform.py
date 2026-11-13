@@ -462,6 +462,9 @@ class MigrateOdooTest(PlatformCase):
         self.assertIn("lancer d'abord la phase inventory", self.migrate("freeze-copy").stderr)
         self.assertIn("lancer d'abord inventory et freeze-copy", self.migrate("start").stderr)
 
+    def test_reset_copy_requires_docker(self):
+        self.assertIn("moteur Docker injoignable", self.migrate("reset-copy").stderr)
+
     def test_inventory_requires_docker_and_writes_nothing_without_it(self):
         self.assertIn("moteur Docker injoignable", self.migrate("inventory").stderr)
         self.assertNotIn("ODOO_IMAGE=sha256", (self.root / ".env").read_text())

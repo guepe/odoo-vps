@@ -266,7 +266,7 @@ niveau, en quatre phases lancées explicitement. Procédure et résultats de la
 répétition : [platform/README.md](platform/README.md#déplacement-odoo-sans-mise-à-niveau--étape-4).
 
 ```bash
-scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback <ancien> <racine>
+scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback|reset-copy <ancien> <racine>
 ```
 
 | Phase | Prérequis | Effet |
@@ -275,13 +275,16 @@ scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback <ancien> <
 | `freeze-copy` | inventaire fait | arrêt de la source, dump de point de retour, copie des données, secrets et Caddy |
 | `start` | copie faite, source arrêtée | démarrage de la cible ; arrêt si images, versions ou modules diffèrent |
 | `rollback` | — | arrêt de la cible (données conservées), relance de la source |
+| `reset-copy` | cible jamais démarrée | vide les dossiers de données de la cible après un échec de `freeze-copy` |
 
 `<ancien>` : dossier historique (`compose.yaml`, `.env`, `config/odoo.conf`,
 `postgres/`, `filestore/`, `addons/`, `caddy/`). Fichiers produits :
 `<racine>/backups/migration/` (inventaires, dump `pg_dumpall`, `.env` et
 `odoo.conf` de la source, ancien Caddyfile de la cible). La source n'est
 jamais modifiée. Chaque phase vérifie le moteur Docker et ses préconditions,
-et s'arrête avec un message explicite en cas de problème.
+et s'arrête avec un message explicite en cas de problème. Refuse d'être lancé
+en root (`sudo`). Chaque copie est vérifiée par empreinte (type, taille,
+droits, propriétaire, chemin de chaque entrée).
 
 ## `platform-odoo.sh`
 

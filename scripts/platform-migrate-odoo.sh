@@ -19,6 +19,9 @@ set -euo pipefail
 #                                  images, versions et modules = inventaire
 #   rollback    <ancien> <racine>  arrête la cible (données conservées) et
 #                                  relance la source sur ses données intactes
+#   reset-copy  <ancien> <racine>  après un échec de freeze-copy : vide les
+#                                  dossiers de données de la cible (refusé si
+#                                  la cible a déjà démarré)
 #
 # <ancien> : dossier de l'installation historique (son compose.yaml, .env,
 # config/odoo.conf, postgres/, filestore/, addons/, caddy/).
@@ -29,7 +32,10 @@ LOG_PREFIX="migrate-odoo"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
-[[ $# -eq 3 ]] || die "usage : scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback <ancien> <racine>"
+[[ $# -eq 3 ]] || die "usage : scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback|reset-copy <ancien> <racine>"
+# En root, les fichiers produits (dump, inventaire, secrets) appartiendraient à
+# root et bloqueraient les phases suivantes : l'utilisateur du groupe docker suffit.
+[[ "$(id -u)" -ne 0 ]] || die "ne pas lancer avec sudo ni en root : utiliser l'utilisateur du groupe docker"
 PHASE="$1"
 [[ "$2" == /* && -f "$2/compose.yaml" && -f "$2/.env" ]] || die "ancien dossier invalide : '$2' (compose.yaml et .env attendus)"
 OLD="$(cd "$2" && pwd -P)"
@@ -70,22 +76,46 @@ facts() {
 
 # Copie d'un dossier par un conteneur root sans réseau : propriétaires, modes
 # et liens conservés (datadir PostgreSQL uid 999, filestore uid 100...).
+RESET_HINT="Source toujours arrêtée et intacte. Pour recommencer : scripts/platform-migrate-odoo.sh reset-copy <ancien> <racine>, puis freeze-copy."
+
+# Copie d'un dossier par un conteneur root sans réseau : propriétaires, modes
+# et liens conservés (datadir PostgreSQL uid 999, filestore uid 100...).
+# Dans le même conteneur : refus si la destination n'est pas vide (vérifié en
+# root : un dossier illisible pour l'utilisateur n'est jamais pris pour vide),
+# puis empreinte des deux arbres : type, taille des fichiers, droits,
+# propriétaire et chemin de chaque entrée. `du` ne convient pas : il mesure
+# les blocs alloués, qui diffèrent pour un contenu identique (dossiers
+# agrandis puis vidés côté source, compacts dans la copie).
 root_copy() {
 	local source="$1" target="$2"
 	[[ -d "${source}" ]] || { log "absent côté source, ignoré : ${source}"; return 0; }
 	mkdir -p "${target}"
-	[[ -z "$(ls -A "${target}")" ]] || die "destination non vide, jamais écrasée : ${target}"
-	local output counts
+	local output status=0
 	output="$(docker run --rm --pull never --network none --entrypoint sh \
-		-v "${source}:/source:ro" -v "${target}:/target" "$(env_var POSTGRES_IMAGE)" \
-		-c 'cp -a /source/. /target/ && echo "$(find /source | wc -l) $(du -sk /source | cut -f1)" && echo "$(find /target | wc -l) $(du -sk /target | cut -f1)"' 2>&1)" \
-		|| die "copie de ${source} en échec : ${output}
-    Source toujours arrêtée et intacte. Vider les dossiers de données de la cible
-    (${ROOT}/odoo/*, ${ROOT}/caddy/data, ${ROOT}/caddy/config), puis relancer freeze-copy."
-	# Contrôle : même nombre d'entrées et même volume des deux côtés.
-	counts="$(tail -n 2 <<< "${output}" | sort -u | wc -l | tr -d ' ')"
-	[[ "${counts}" == "1" ]] || die "copie incomplète de ${source} (fichiers et Ko, source puis cible) : $(tail -n 2 <<< "${output}" | tr '\n' ' ')"
-	log "copié : ${source} -> ${target} ($(tail -n 1 <<< "${output}" | awk '{print $1 " entrées, " $2 " Ko"}'))"
+		-v "${source}:/source:ro" -v "${target}:/target" "$(env_var POSTGRES_IMAGE)" -c '
+			[ -z "$(ls -A /target)" ] || { echo "DESTINATION_NON_VIDE"; exit 3; }
+			cp -a /source/. /target/ || exit 1
+			fingerprint() {
+				cd "$1" && find . \( -type d -printf "d - %m %U:%G %p\n" \) -o -printf "%y %s %m %U:%G %p\n" \
+					| LC_ALL=C sort | sha256sum | cut -d" " -f1
+			}
+			echo "ENTREES $(find /source | wc -l) $(find /target | wc -l)"
+			echo "EMPREINTES $(fingerprint /source) $(fingerprint /target)"' 2>&1)" || status=$?
+	if [[ "${status}" -eq 3 ]]; then
+		die "destination non vide, jamais écrasée : ${target}
+    ${RESET_HINT}"
+	elif [[ "${status}" -ne 0 ]]; then
+		die "copie de ${source} en échec : ${output}
+    ${RESET_HINT}"
+	fi
+	local entries prints
+	entries="$(sed -n 's/^ENTREES //p' <<< "${output}")"
+	prints="$(sed -n 's/^EMPREINTES //p' <<< "${output}")"
+	if [[ "${entries% *}" != "${entries#* }" || "${prints% *}" != "${prints#* }" ]]; then
+		die "copie de ${source} différente de la source (entrées : ${entries} ; empreintes : ${prints})
+    ${RESET_HINT}"
+	fi
+	log "copié : ${source} -> ${target} (${entries% *} entrées, contenu, droits et propriétaires identiques)"
 }
 
 phase_inventory() {
@@ -222,6 +252,26 @@ phase_start() {
 	log "tester ensuite connexion, pièces jointes, tâches planifiées et HTTPS avant de rouvrir"
 }
 
+# Vide les dossiers de données de la cible pour recommencer freeze-copy après
+# un échec. Refusé si la cible a déjà démarré (ses éventuelles écritures
+# seraient perdues) ou si son projet Odoo a des conteneurs.
+phase_reset_copy() {
+	require_docker
+	[[ ! -s "${MIG}/inventory-target.txt" ]] \
+		|| die "la cible a déjà démarré (${MIG}/inventory-target.txt) : reset refusé, ses données seraient perdues"
+	[[ -z "$(platform_compose odoo ps -aq 2> /dev/null)" ]] \
+		|| die "le projet Odoo de la cible a des conteneurs : les arrêter et les supprimer d'abord"
+	local dir
+	for dir in odoo/postgres odoo/filestore odoo/addons caddy/data caddy/config; do
+		[[ -d "${ROOT}/${dir}" ]] || continue
+		docker run --rm --pull never --network none --entrypoint sh \
+			-v "${ROOT}/${dir}:/d" "$(env_var POSTGRES_IMAGE)" -c 'find /d -mindepth 1 -delete' \
+			|| die "impossible de vider ${ROOT}/${dir}"
+		log "vidé : ${ROOT}/${dir}"
+	done
+	log "cible vidée ; source inchangée. Relancer freeze-copy."
+}
+
 phase_rollback() {
 	require_docker
 	log "rollback : arrêt de la cible (données conservées, rien n'est supprimé)"
@@ -241,6 +291,7 @@ case "${PHASE}" in
 	inventory) phase_inventory ;;
 	freeze-copy) phase_freeze_copy ;;
 	start) phase_start ;;
+	reset-copy) phase_reset_copy ;;
 	rollback) phase_rollback ;;
 	*) die "phase inconnue : ${PHASE}" ;;
 esac
