@@ -461,6 +461,14 @@ class MigrateOdooTest(PlatformCase):
     def test_phases_require_their_predecessors(self):
         self.assertIn("lancer d'abord la phase inventory", self.migrate("freeze-copy").stderr)
         self.assertIn("lancer d'abord inventory et freeze-copy", self.migrate("start").stderr)
+        # Inventaire présent mais copie non terminée : start toujours refusé.
+        migration = self.root / "backups/migration"
+        migration.mkdir(parents=True, exist_ok=True)
+        (migration / "inventory.txt").write_text("odoo_version=Odoo Server 19.0\n")
+        self.assertIn("copie complète", self.migrate("start").stderr)
+        # Témoin de copie : la phase passe ses préconditions (puis demande Docker).
+        (migration / "copy-done").write_text("2026-11-13T10:00:00Z\n")
+        self.assertIn("moteur Docker injoignable", self.migrate("start").stderr)
 
     def test_reset_copy_requires_docker(self):
         self.assertIn("moteur Docker injoignable", self.migrate("reset-copy").stderr)

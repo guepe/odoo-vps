@@ -42,6 +42,10 @@ OLD="$(cd "$2" && pwd -P)"
 platform_init "$3"
 MIG="${ROOT}/backups/migration"
 INVENTORY="${MIG}/inventory.txt"
+# Témoin de copie complète, écrit à la fin de freeze-copy. Les dossiers de
+# données copiés (PostgreSQL : uid 999, mode 700) ne sont pas lisibles par
+# l'utilisateur : rien n'est vérifié en les lisant depuis l'hôte.
+COPY_DONE="${MIG}/copy-done"
 (umask 077 && mkdir -p "${MIG}")
 
 old_compose() { (cd "${OLD}" && docker compose "$@"); }
@@ -181,6 +185,8 @@ phase_inventory() {
 phase_freeze_copy() {
 	[[ -s "${INVENTORY}" ]] || die "lancer d'abord la phase inventory"
 	require_docker
+	# Une copie interrompue ne doit jamais passer pour complète.
+	rm -f "${COPY_DONE}"
 	local pg
 	pg="$(old_container postgres)"
 	if [[ -z "${pg}" ]]; then
@@ -224,11 +230,12 @@ phase_freeze_copy() {
 		} > "${ROOT}/caddy/Caddyfile"
 		log "Caddyfile repris (odoo:8069 -> odoo-app:8069, import des sites ajouté)"
 	fi
+	date -u +%Y-%m-%dT%H:%M:%SZ > "${COPY_DONE}"
 	log "copie terminée. Source arrêtée et intacte. Suite : phase start"
 }
 
 phase_start() {
-	[[ -s "${INVENTORY}" && -s "${ROOT}/odoo/postgres/PG_VERSION" ]] || die "lancer d'abord inventory et freeze-copy"
+	[[ -s "${INVENTORY}" && -s "${COPY_DONE}" ]] || die "lancer d'abord inventory et freeze-copy (copie complète)"
 	require_docker
 	! old_running || die "la source tourne : les deux installations ne doivent jamais tourner ensemble"
 	"$(dirname "${BASH_SOURCE[0]}")/platform-networks.sh" > /dev/null
@@ -279,6 +286,7 @@ phase_reset_copy() {
 			|| die "impossible de vider ${ROOT}/${dir}"
 		log "vidé : ${ROOT}/${dir}"
 	done
+	rm -f "${COPY_DONE}"
 	log "cible vidée ; source inchangée. Relancer freeze-copy."
 }
 

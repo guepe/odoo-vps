@@ -85,8 +85,13 @@ manifest "repo_commit=$(git -C "${REPO_DIR}" rev-parse HEAD 2> /dev/null || echo
 manifest "mode=à chaud (dumps cohérents, fichiers copiés après les dumps)"
 
 # --- Odoo : PostgreSQL, filestore, addons ---
-PG_VERSION_FILE="${ROOT}/odoo/postgres/PG_VERSION"
-if [[ -f "${PG_VERSION_FILE}" ]] || is_running odoo postgres; then
+# Données PostgreSQL présentes ? Le datadir (uid 999, mode 700) est illisible
+# pour l'utilisateur : illisible veut dire initialisé, jamais « vide ».
+pg_has_data() {
+	local dir="${ROOT}/odoo/postgres"
+	[[ -f "${dir}/PG_VERSION" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
+}
+if pg_has_data || is_running odoo postgres; then
 	is_running odoo postgres || die "PostgreSQL d'Odoo a des données mais n'est pas démarré"
 	pg_user="$(env_var POSTGRES_USER)"
 	pg_user="${pg_user:-odoo}"
