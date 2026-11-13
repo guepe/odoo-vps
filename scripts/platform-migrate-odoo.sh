@@ -76,6 +76,19 @@ facts() {
 
 # Copie d'un dossier par un conteneur root sans réseau : propriétaires, modes
 # et liens conservés (datadir PostgreSQL uid 999, filestore uid 100...).
+# Met en place un secret (contenu sur l'entrée standard) : écrit à côté puis
+# renommé. Fonctionne même si l'ancien fichier est en lecture seule ou
+# appartient à root (seul le dossier, à l'utilisateur, doit être modifiable),
+# donc à chaque reprise de freeze-copy. Mode 444 : lisible par Odoo (uid 100)
+# et PostgreSQL dans les conteneurs ; protégé sur l'hôte par secrets/ (700).
+install_secret() {
+	local target="$1" temporary
+	temporary="$(mktemp "${target}.XXXXXX")"
+	cat > "${temporary}"
+	chmod 444 "${temporary}"
+	mv -f "${temporary}" "${target}"
+}
+
 RESET_HINT="Source toujours arrêtée et intacte. Pour recommencer : scripts/platform-migrate-odoo.sh reset-copy <ancien> <racine>, puis freeze-copy."
 
 # Copie d'un dossier par un conteneur root sans réseau : propriétaires, modes
@@ -198,11 +211,8 @@ phase_freeze_copy() {
 	local password
 	password="$(get_var "${OLD}/.env" POSTGRES_PASSWORD)"
 	[[ -n "${password}" ]] || die "POSTGRES_PASSWORD absent de ${OLD}/.env"
-	(umask 077 && printf '%s' "${password}" > "${ROOT}/secrets/odoo/postgres_password")
-	(umask 077 && cp "${OLD}/config/odoo.conf" "${ROOT}/secrets/odoo/odoo.conf")
-	# Lisibles par Odoo (uid 100) et PostgreSQL dans les conteneurs ; protégés
-	# sur l'hôte par secrets/ en mode 700.
-	chmod 444 "${ROOT}/secrets/odoo/postgres_password" "${ROOT}/secrets/odoo/odoo.conf"
+	printf '%s' "${password}" | install_secret "${ROOT}/secrets/odoo/postgres_password"
+	install_secret "${ROOT}/secrets/odoo/odoo.conf" < "${OLD}/config/odoo.conf"
 
 	# Caddyfile : même configuration, Odoo atteint par son alias réseau, sites
 	# WordPress importés. L'ancien fichier est gardé à côté pour comparaison.
