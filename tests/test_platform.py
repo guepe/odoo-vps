@@ -412,5 +412,25 @@ class MonitorTest(PlatformCase):
         self.assertIn("✅ odoo-vps : problème résolu (disk)", out)
 
 
+class ImageTest(PlatformCase):
+    """Mise à jour d'image : refus vérifiés avant tout appel à Docker."""
+
+    def test_refuses_data_bearing_images_and_mutable_references(self):
+        cases = [
+            (("ODOO_IMAGE", "odoo:19.0"), "changement refusé"),
+            (("POSTGRES_IMAGE", "postgres:16"), "changement refusé"),
+            (("AUTRE_IMAGE", "x:1"), "variable inconnue"),
+            (("CADDY_IMAGE", "caddy"), "tag explicite attendu"),
+            (("CADDY_IMAGE", "caddy@sha256:" + "3" * 64), "tag explicite attendu"),
+            (("CADDY_IMAGE", "caddy:2", "--site", "blog"), "ne s'applique qu'à WORDPRESS_IMAGE"),
+            (("WORDPRESS_IMAGE", "wordpress:6.8", "--site", "absent"), "site inconnu"),
+        ]
+        for args, message in cases:
+            with self.subTest(args=args):
+                result = self.run_script("platform-image.sh", *args, success=False)
+                self.assertIn(message, result.stderr)
+        self.assertFalse((self.root / "backups/image-changes.log").exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

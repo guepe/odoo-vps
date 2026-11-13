@@ -30,6 +30,8 @@ Les étapes suivantes sont distinctes de ce premier commit :
 3. Sauvegarde cohérente de la plateforme, copie S3 et restauration complète
    testée dans des données isolées. Livré : voir
    [Sauvegardes, S3 et test de restauration](#sauvegardes-s3-et-test-de-restauration--étape-3).
+   Avec le [monitoring](#monitoring--étape-3) et la
+   [mise à jour des images](#mettre-à-jour-une-image--étape-3).
    La simulation du rollback est faite avec l'étape 4.
 4. Préparation puis répétition locale du déplacement Odoo, avec les images
    exactes, les addons et les données d'origine, sans mise à niveau.
@@ -509,6 +511,37 @@ MariaDB détecté (conteneurs et HTTP 502), sans nouvelle alerte au passage
 suivant, puis résolutions au redémarrage. Ce test a révélé que `wordpress.sh up`
 lancé juste après un redémarrage de MariaDB échouait : `wordpress.sh` et
 `platform-backup.sh` attendent désormais que MariaDB soit saine (60 s au plus).
+
+## Mettre à jour une image — étape 3
+
+Les images sont figées par digest et jamais téléchargées par Compose
+(`pull_policy: never`). Pour appliquer un correctif de sécurité :
+
+```bash
+R=/srv/docker
+scripts/platform-image.sh "$R" CADDY_IMAGE caddy:2.10                 # .env commun
+scripts/platform-image.sh "$R" WORDPRESS_IMAGE wordpress:6.8-php8.4-apache --site ph-delaval
+```
+
+Le script télécharge le tag **explicite** demandé, résout son digest
+(`dépôt@sha256:...`), l'écrit dans le `.env` commun (ou dans le `site.env`
+d'un seul site, pour la version de PHP de ce site) et consigne l'ancienne
+valeur dans `<racine>/backups/image-changes.log`. Il ne redémarre rien et
+affiche la commande à lancer **après une sauvegarde**. Retour arrière :
+remettre l'ancienne valeur du journal et relancer la même commande.
+
+Images acceptées : `CADDY_IMAGE`, `MARIADB_IMAGE`, `WORDPRESS_IMAGE`,
+`WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE`. `ODOO_IMAGE` et `POSTGRES_IMAGE` sont
+refusées : leur changement touche aux données (mise à niveau d'Odoo ou de
+PostgreSQL) et suit une procédure planifiée, avec sauvegarde et test de
+restauration. Pour MariaDB, rester dans la même version majeure (ex. `11.4`)
+sauf mise à niveau préparée. Rythme conseillé : vérifier les nouvelles
+versions chaque mois, ou dès qu'un avis de sécurité concerne une image.
+
+Tests : refus vérifiés sans moteur Docker (images porteuses de données,
+variable inconnue, tag absent ou déjà figé, `--site` mal employé, site
+inconnu). Intégration locale : écriture du digest de `caddy:2`, deuxième
+passage sans changement, journal, référence acceptée par Compose.
 
 ## Migration WordPress et DNS
 

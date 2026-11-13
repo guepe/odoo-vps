@@ -12,8 +12,9 @@ Pour la nouvelle cible `/srv/docker`, voir
 [`wordpress.sh`](#wordpresssh),
 [`platform-backup.sh`](#platform-backupsh),
 [`platform-fetch.sh`](#platform-fetchsh),
-[`platform-restore-test.sh`](#platform-restore-testsh) et
-[`platform-monitor.sh`](#platform-monitorsh). Ils partagent
+[`platform-restore-test.sh`](#platform-restore-testsh),
+[`platform-monitor.sh`](#platform-monitorsh) et
+[`platform-image.sh`](#platform-imagesh). Ils partagent
 [`scripts/lib/platform.sh`](scripts/lib/platform.sh) (lecture du `.env` sans
 l'exécuter, validation de la racine, appels Compose par projet). Les autres
 scripts administrent toujours l'installation historique.
@@ -237,6 +238,24 @@ Secrets facultatifs : `secrets/monitor/telegram_bot_token`,
 système, conteneurs de chaque projet (marche et healthcheck), HTTP d'Odoo et
 de chaque site, âge des sauvegardes, résultat et âge du dernier test de
 restauration. Idempotent ; code de sortie 1 tant qu'un problème est en cours.
+
+## `platform-image.sh`
+
+Met à jour une image figée par digest. Contexte :
+[platform/README.md](platform/README.md#mettre-à-jour-une-image--étape-3).
+
+```bash
+scripts/platform-image.sh <racine> <VARIABLE> <image:tag>
+scripts/platform-image.sh <racine> WORDPRESS_IMAGE <image:tag> --site <site>
+```
+
+Télécharge le tag explicite, écrit son digest (`dépôt@sha256:...`) dans le
+`.env` commun ou le `site.env` du site, consigne l'ancienne valeur dans
+`backups/image-changes.log`, puis affiche la commande de redémarrage à lancer
+après une sauvegarde. Variables : `CADDY_IMAGE`, `MARIADB_IMAGE`,
+`WORDPRESS_IMAGE`, `WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE` ; `ODOO_IMAGE` et
+`POSTGRES_IMAGE` refusées. Idempotent : sans effet si le digest est déjà
+celui configuré. Ne redémarre aucun service.
 
 ---
 
