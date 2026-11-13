@@ -51,7 +51,8 @@ PROBE_IMAGE="$(image_of CADDY_IMAGE)"
 cleanup() {
 	local container
 	for container in $(docker ps -aq --filter "name=^${TAG}-"); do
-		docker rm -f "${container}" > /dev/null 2>&1 || true
+		# -v : supprime aussi les volumes anonymes (données PostgreSQL/MariaDB du test).
+		docker rm -f -v "${container}" > /dev/null 2>&1 || true
 	done
 	docker network rm "${NETWORK}" > /dev/null 2>&1 || true
 	# Fichiers écrits par les conteneurs : supprimés depuis un conteneur.
