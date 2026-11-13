@@ -22,12 +22,17 @@ set -euo pipefail
 #       lance WP-CLI sur le site (ex. : wp blog plugin list)
 #   list
 #       sites, domaines, base, état des conteneurs
+#   remove <site> [--confirm=<site>]
+#       supprime le site après l'avoir sauvegardé dans
+#       <racine>/backups/removed-<site>-<date>/ ; demande de retaper son nom
+#       (ou --confirm=<site> pour un usage non interactif)
 #
 # <racine> : chemin absolu préparé par scripts/prepare-platform.sh.
 # <site> : minuscules, chiffres, tirets (ex. ph-delaval) ; base et
 # utilisateur MariaDB : wp_<site> avec les tirets remplacés par « _ ».
 # Prérequis : réseaux (scripts/platform-networks.sh) et MariaDB démarrée.
-# add et up sont idempotents ; import écrase la base et les fichiers du site.
+# add et up sont idempotents ; import écrase la base et les fichiers du site ;
+# remove est irréversible hors de sa sauvegarde.
 
 LOG_PREFIX="wordpress"
 # shellcheck source=lib/platform.sh
@@ -306,6 +311,57 @@ cmd_list() {
 	[[ "${found}" -eq 1 ]] || echo "aucun site WordPress"
 }
 
+cmd_remove() {
+	[[ $# -ge 1 && $# -le 2 ]] || usage
+	local site="$1" answer=""
+	require_site "${site}"
+	if [[ $# -eq 2 ]]; then
+		[[ "$2" == --confirm=* ]] || usage
+		answer="${2#--confirm=}"
+	elif [[ -t 0 ]]; then
+		read -r -p "Supprimer définitivement le site ${site} ? Retaper son nom pour confirmer : " answer
+	else
+		die "confirmation requise : lancer dans un terminal, ou ajouter --confirm=${site}"
+	fi
+	[[ "${answer}" == "${site}" ]] || die "confirmation incorrecte : rien n'a été supprimé"
+	require_mariadb
+
+	# 1. Sauvegarde complète du site AVANT toute suppression (set -e : si elle
+	# échoue, rien n'est supprimé). Hors des ensembles de la plateforme : ni
+	# purgée par la rotation, ni prise par « latest ».
+	local db keep
+	db="$(db_identifier "${site}")"
+	keep="${ROOT}/backups/removed-${site}-$(date -u +%Y%m%dT%H%M%SZ)"
+	(umask 077 && mkdir -p "${keep}")
+	log "sauvegarde du site dans ${keep}"
+	mariadb_root_dump --single-transaction --quick --routines --events --triggers \
+		--default-character-set=utf8mb4 "${db}" > "${keep}/db.sql"
+	mariadb_root -N -e "SHOW CREATE USER '${db}'@'%'; SHOW GRANTS FOR '${db}'@'%'" \
+		| sed 's/$/;/' > "${keep}/grants.sql"
+	root_tar "$(site_dir "${site}")/html" "${keep}/html.tar"
+	cp "$(site_env "${site}")" "${keep}/site.env"
+	(umask 077 && cp "$(site_secret "${site}")" "${keep}/db_password")
+	[[ -s "${keep}/db.sql" && -s "${keep}/html.tar" ]] || die "sauvegarde incomplète : rien n'a été supprimé"
+
+	# 2. Suppression, dans l'ordre : conteneur, base et utilisateur, Caddy,
+	# fichiers, secret.
+	log "arrêt et suppression du conteneur"
+	wp_compose "${site}" down > /dev/null 2>&1
+	log "suppression de la base ${db} et de son utilisateur"
+	mariadb_root <<-EOF
+		DROP DATABASE IF EXISTS \`${db}\`;
+		DROP USER IF EXISTS '${db}'@'%';
+	EOF
+	rm -f "${ROOT}/caddy/sites/${site}.caddy"
+	reload_caddy
+	log "suppression des fichiers du site"
+	root_remove "$(site_dir "${site}")"
+	rm -rf "$(dirname "$(site_secret "${site}")")"
+	log "site ${site} supprimé. Sauvegarde conservée : ${keep}"
+	log "pour le restaurer : add ${site} <domaines>, puis import ${site} ${keep}/db.sql ${keep}/html.tar"
+	log "penser à retirer ses noms des fichiers hosts et, le cas échéant, son DNS"
+}
+
 command="$1"
 shift
 case "${command}" in
@@ -314,5 +370,6 @@ case "${command}" in
 	import) cmd_import "$@" ;;
 	wp) cmd_wp "$@" ;;
 	list) cmd_list ;;
+	remove) cmd_remove "$@" ;;
 	*) usage ;;
 esac

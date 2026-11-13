@@ -48,8 +48,7 @@ BACKUPS="${ROOT}/backups"
 WORK="${BACKUPS}/${ID}.partial"
 LOCK="${BACKUPS}/.backup.lock"
 read -ra SHA <<< "$(sha256_tool)"
-TOOL_IMAGE="$(env_var CADDY_IMAGE)"
-[[ -n "${TOOL_IMAGE}" ]] || die "CADDY_IMAGE vide : nécessaire pour archiver les fichiers"
+tool_image > /dev/null   # vérifie CADDY_IMAGE (outil d'archivage) avant de commencer
 
 umask 077
 mkdir "${LOCK}" 2> /dev/null || die "une sauvegarde est déjà en cours (${LOCK})"
@@ -70,13 +69,6 @@ manifest() {
 	printf '%s\n' "$*" >> "${WORK}/manifest.txt"
 }
 
-# Archive tar d'un dossier, créée dans un conteneur root sans réseau : lit
-# aussi les fichiers des conteneurs (uid 100, www-data, root) sans sudo.
-root_tar() {
-	local source="$1" output="$2"
-	docker run --rm --pull never --network none --entrypoint tar \
-		-v "${source}:/source:ro" "${TOOL_IMAGE}" -cf - -C /source . > "${output}"
-}
 
 manifest "id=${ID}"
 manifest "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

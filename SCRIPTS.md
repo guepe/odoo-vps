@@ -127,6 +127,7 @@ scripts/wordpress.sh <racine> up [<site>]
 scripts/wordpress.sh <racine> import <site> <dump.sql[.gz|.bz2|.xz]> <archive.tar[.gz|.bz2|.xz]>
 scripts/wordpress.sh <racine> wp <site> <commande wp-cli...>
 scripts/wordpress.sh <racine> list
+scripts/wordpress.sh <racine> remove <site> [--confirm=<site>]
 ```
 
 | Commande | Effet |
@@ -136,6 +137,7 @@ scripts/wordpress.sh <racine> list
 | `import` | Vérifie d'abord les formats (reconnus par leur contenu : SQL ou tar, bruts ou gzip/bzip2/xz ; zip refusé), détecte le préfixe des tables, recrée la base à vide (root) et charge le dump avec l'utilisateur du site (sans `CREATE DATABASE`/`USE`/`DEFINER`) ; reprend le site complet de l'archive sauf `wp-config.php`, ou `wp-content` seul ; signale les chemins de l'ancien hébergeur dans `.user.ini`/`.htaccess`. |
 | `wp` | WP-CLI ponctuel (profil `cli`, uid 33), même base et mêmes fichiers. |
 | `list` | Sites, base, domaines, état des conteneurs. |
+| `remove` | Demande de retaper le nom (ou `--confirm=<site>`), sauvegarde le site dans `backups/removed-<site>-<date>/` (base, droits, fichiers, `site.env`, secret), puis supprime conteneur, base et utilisateur, config Caddy (rechargé), fichiers et secret. Rien n'est supprimé si la sauvegarde échoue. |
 
 `<racine>` : chemin absolu préparé par `prepare-platform.sh` ; son
 `PLATFORM_ROOT` doit correspondre, et l'environnement ambiant

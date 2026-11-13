@@ -278,9 +278,15 @@ change : `wp <site> search-replace 'https://ancien' 'https://nouveau'
 - Sauvegarde, restauration et monitoring des sites : voir l'étape 3 ci-dessous.
 - Emails : `mail()` ne fonctionne pas dans le conteneur ; prévoir une
   extension SMTP par site.
-- Suppression d'un site non automatisée : arrêter son projet, supprimer
-  `wordpress/<site>/`, son secret, `caddy/sites/<site>.caddy`, puis la base et
-  l'utilisateur en root MariaDB. Faire une sauvegarde avant.
+- Suppression d'un site : `scripts/wordpress.sh <racine> remove <site>`. Le
+  nom du site est demandé une seconde fois (ou `--confirm=<site>`). Le site
+  est d'abord sauvegardé dans `backups/removed-<site>-<date>/` (base, droits,
+  fichiers, `site.env`, secret) ; rien n'est supprimé si cette sauvegarde
+  échoue. Puis conteneur, base et utilisateur, configuration Caddy (Caddy
+  rechargé), fichiers (sans `sudo`) et secret. Ce dossier n'est ni purgé par
+  la rotation ni pris par `latest` : le supprimer à la main quand il n'est
+  plus utile. Restauration : `add <site> <domaines>`, puis `import <site>
+  <dossier>/db.sql <dossier>/html.tar`.
 
 ### Tests
 

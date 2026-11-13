@@ -122,6 +122,38 @@ mariadb_root() {
 		'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb -uroot "$@"' sh "$@"
 }
 
+# Outils root sans réseau, dans l'image Caddy (Alpine, déjà présente et
+# figée) : lisent ou suppriment les fichiers des conteneurs (uid 100,
+# www-data, mysql, root) sans sudo.
+tool_image() {
+	local image
+	image="$(env_var CADDY_IMAGE)"
+	[[ -n "${image}" ]] || die "CADDY_IMAGE vide : nécessaire pour manipuler les fichiers des conteneurs"
+	echo "${image}"
+}
+
+# Archive tar d'un dossier (sur la sortie <fichier>).
+root_tar() {
+	local source="$1" output="$2"
+	docker run --rm --pull never --network none --entrypoint tar \
+		-v "${source}:/source:ro" "$(tool_image)" -cf - -C /source . > "${output}"
+}
+
+# Supprime un dossier et tout son contenu, quels qu'en soient les propriétaires.
+root_remove() {
+	local target="$1"
+	[[ -e "${target}" ]] || return 0
+	docker run --rm --pull never --network none --entrypoint rm \
+		-v "$(dirname "${target}"):/parent" "$(tool_image)" -rf "/parent/$(basename "${target}")"
+}
+
+# mariadb-dump en root, même principe que mariadb_root (sortie standard).
+# shellcheck disable=SC2016
+mariadb_root_dump() {
+	platform_compose mariadb exec -T mariadb sh -c \
+		'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb-dump -uroot "$@"' sh "$@"
+}
+
 # Empreinte SHA-256 (sha256sum sous Linux, shasum ailleurs), même format.
 sha256_tool() {
 	if command -v sha256sum > /dev/null 2>&1; then

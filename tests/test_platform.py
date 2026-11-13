@@ -326,6 +326,26 @@ class WordPressTest(PlatformCase):
                 self.assertIn("MariaDB n'est pas démarrée", result.stderr)
         self.assertIn("WP_TABLE_PREFIX=wp_", (self.root / "wordpress/ph-delaval/site.env").read_text())
 
+    def test_remove_requires_exact_confirmation(self):
+        self.add_site_fixture()
+        cases = [
+            ((), "confirmation requise"),                      # pas de terminal
+            (("--confirm=autre-site",), "confirmation incorrecte"),
+            (("--oui",), "Usage"),
+        ]
+        for extra, message in cases:
+            with self.subTest(extra=extra):
+                result = self.run_script("wordpress.sh", "remove", self.SITE, *extra, success=False)
+                self.assertIn(message, result.stderr)
+        self.assertIn("site inconnu", self.run_script("wordpress.sh", "remove", "absent",
+                                                      "--confirm=absent", success=False).stderr)
+        # Bonne confirmation : MariaDB est ensuite exigée ; rien n'a été touché.
+        result = self.run_script("wordpress.sh", "remove", self.SITE,
+                                 f"--confirm={self.SITE}", success=False)
+        self.assertIn("MariaDB n'est pas démarrée", result.stderr)
+        self.assertTrue((self.root / "wordpress/ph-delaval/site.env").exists())
+        self.assertFalse(any((self.root / "backups").glob("removed-*")))
+
     def test_add_prepares_site_and_keeps_its_secret(self):
         # Sans moteur Docker, add s'arrête après avoir préparé les fichiers.
         result = self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", success=False)
