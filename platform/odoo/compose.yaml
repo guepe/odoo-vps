@@ -56,7 +56,9 @@ services:
         bind:
           create_host_path: false
     ports:
-      - "127.0.0.1:8069:8069"
+      # Accès de diagnostic, sur l'hôte seulement. Adresse changeable si le port
+      # est déjà pris (ODOO_DIAGNOSTIC_ADDRESS dans le .env commun).
+      - "${ODOO_DIAGNOSTIC_ADDRESS:-127.0.0.1:8069}:8069"
     networks:
       database: {}
       proxy:

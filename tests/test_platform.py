@@ -432,5 +432,40 @@ class ImageTest(PlatformCase):
         self.assertFalse((self.root / "backups/image-changes.log").exists())
 
 
+class MigrateOdooTest(PlatformCase):
+    """Déplacement d'Odoo : arguments et préconditions, sans moteur Docker."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = Path(self.temp.name) / "ancien" / "odoo-vps"
+        self.old.mkdir(parents=True)
+        (self.old / "compose.yaml").write_text("services:\n  postgres:\n    image: postgres:16\n")
+        (self.old / ".env").write_text("POSTGRES_USER=odoo\nPOSTGRES_PASSWORD=fixture-only\n")
+
+    def migrate(self, phase, old=None, success=False):
+        result = subprocess.run(
+            ["bash", str(REPO / "scripts/platform-migrate-odoo.sh"), phase,
+             str(old or self.old), str(self.root)],
+            env=self.env, text=True, capture_output=True, check=False,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def test_rejects_unknown_phase_and_invalid_source(self):
+        self.assertIn("phase inconnue", self.migrate("tout").stderr)
+        self.assertIn("ancien dossier invalide", self.migrate("inventory", old=self.root / "absent").stderr)
+
+    def test_phases_require_their_predecessors(self):
+        self.assertIn("lancer d'abord la phase inventory", self.migrate("freeze-copy").stderr)
+        self.assertIn("lancer d'abord inventory et freeze-copy", self.migrate("start").stderr)
+
+    def test_inventory_requires_docker_and_writes_nothing_without_it(self):
+        self.assertIn("moteur Docker injoignable", self.migrate("inventory").stderr)
+        self.assertNotIn("ODOO_IMAGE=sha256", (self.root / ".env").read_text())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

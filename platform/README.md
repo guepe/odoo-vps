@@ -35,6 +35,8 @@ Les étapes suivantes sont distinctes de ce premier commit :
    La simulation du rollback est faite avec l'étape 4.
 4. Préparation puis répétition locale du déplacement Odoo, avec les images
    exactes, les addons et les données d'origine, sans mise à niveau.
+   Livré : voir [Déplacement Odoo](#déplacement-odoo-sans-mise-à-niveau--étape-4),
+   rollback répété.
 5. Migration réelle, puis bascule WordPress suivant la procédure ci-dessous.
 
 Le VPS n'est pas concerné par l'étape 1. Le résultat des tests et le commit
@@ -289,42 +291,86 @@ son propre `wp-config.php`, `.user.ini` à chemin absolu), import `wp-content`
 seul, changement de domaine, réponses HTTP via Caddy, idempotence de `add`
 et `up`.
 
-## Déplacement Odoo sans mise à niveau
+## Déplacement Odoo sans mise à niveau — étape 4
 
-Cette procédure sera répétée sur une copie locale avant toute exécution sur
-le VPS. Elle nécessite une fenêtre de maintenance et une sauvegarde restaurée
-avec succès. Les versions de production ne sont pas encore vérifiées : aucune
-connexion au VPS n'a été effectuée à cette étape.
+[`scripts/platform-migrate-odoo.sh`](../scripts/platform-migrate-odoo.sh)
+(référence : [SCRIPTS.md](../SCRIPTS.md#platform-migrate-odoosh)) déplace
+Odoo de l'installation historique vers la plateforme **sans aucune mise à
+niveau** : mêmes images (par ID, jamais un tag), mêmes données copiées à
+l'identique, aucun build, pull, initialisation, `-i` ou `-u`, aucun appel à
+l'ancien `deploy.sh`. La source n'est jamais modifiée : c'est une **copie**,
+la source arrêtée et intacte reste le point de retour.
 
-1. Relever le nom du projet source réel, ses fichiers Compose et overrides,
-   les montages effectifs, l'ID des images des conteneurs Odoo et PostgreSQL,
-   `odoo --version`, `SHOW server_version`, `PG_VERSION`, les commits des
-   addons et toute modification locale. Confirmer Odoo 19 et PostgreSQL 16.
-   Toute divergence impose de revoir le déplacement avant de le poursuivre.
-2. Sauvegarder les images exactes avec `docker image save` (nécessaire pour
-   l'image Odoo personnalisée), les fichiers de configuration et les addons.
-   Charger les mêmes images sur la cible et renseigner leurs IDs immuables.
-   Un tag `odoo:19.0` ou `postgres:16` seul ne garantit pas la même image.
-3. Geler les déploiements automatiques et les tâches externes, mettre le
-   frontal en maintenance, arrêter Odoo et vérifier qu'aucun autre processus
-   n'écrit dans sa base ou son filestore. Garder PostgreSQL actif le temps du
-   dump SQL. Produire le point de retour décrit ci-dessous.
-4. Arrêter PostgreSQL proprement ; copier son répertoire complet, le
-   filestore, les addons et les configurations vers de **nouveaux chemins**
-   sous `/srv/docker`, en préservant propriétaires et modes. Garder la source
-   arrêtée et intacte. Ne jamais copier un datadir PostgreSQL en écriture.
-5. Sur la cible isolée, vérifier les montages et démarrer PostgreSQL puis
-   Odoo avec ces mêmes images, sans build, pull, initialisation, `-i`, `-u`
-   ni script historique `deploy.sh`. Les anciens et nouveaux conteneurs ne
-   doivent jamais utiliser simultanément les mêmes données ou ports.
-6. Comparer images et versions avec l'inventaire, tester connexion,
-   pièces jointes, addons, tâches planifiées et HTTPS. Reprendre le Caddyfile
-   de production avec l'alias `odoo-app:8069` et conserver les certificats.
-   Après validation, adapter séparément les chemins cron/SSH et les workflows
-   des dépôts principal et addons ; ils ne doivent plus appeler l'ancien
-   `deploy.sh` ou `update-modules.sh` pour la cible. Réouvrir ensuite le service.
+```bash
+A=~/apps/odoo-vps        # installation historique
+R=/srv/docker            # racine préparée (prepare-platform.sh), CADDY_IMAGE renseignée
+scripts/platform-migrate-odoo.sh inventory   "$A" "$R"   # source en marche
+scripts/platform-migrate-odoo.sh freeze-copy "$A" "$R"   # début de la coupure
+scripts/platform-migrate-odoo.sh start       "$A" "$R"
+scripts/platform-migrate-odoo.sh rollback    "$A" "$R"   # seulement si besoin
+```
+
+| Phase | Effet | Garde-fous |
+|---|---|---|
+| `inventory` | Relève projet, fichiers Compose, montages, **ID des images** Odoo/PostgreSQL/Caddy des conteneurs, `odoo --version`, `SHOW server_version`, `PG_VERSION`, **version de chaque module installé**, commits et modifications locales des addons → `backups/migration/inventory.txt`. Écrit `ODOO_IMAGE`/`POSTGRES_IMAGE` (IDs exacts), `POSTGRES_USER`/`POSTGRES_DB` dans le `.env` de la cible. | Exige Odoo 19 et PostgreSQL 16 ; refuse si la cible a déjà d'autres images. |
+| `freeze-copy` | Arrête Odoo et Caddy de la source, **dump de point de retour** (`pg_dumpall`, plus `.env` et `odoo.conf` de la source) dans `backups/migration/`, arrête PostgreSQL proprement, puis copie `postgres/`, `filestore/`, `addons/`, `caddy/data`, `caddy/config` par un conteneur root (propriétaires et modes conservés). Reprend le mot de passe PostgreSQL et `odoo.conf` existants comme secrets (jamais régénérés) et le Caddyfile (`odoo:8069` → `odoo-app:8069`, import des sites ajouté). | Refuse de copier tant qu'un conteneur de la source tourne ; ne remplit jamais une destination non vide ; compare entrées et volume de chaque copie. En cas d'échec : message explicite, source toujours arrêtée et intacte ; vider les dossiers de données de la cible et relancer (PostgreSQL de la source est redémarré seul pour le dump). |
+| `start` | Crée les réseaux si besoin, démarre Odoo (et Caddy) sur la plateforme, relève les mêmes faits que l'inventaire. | Refuse si la source tourne (jamais deux installations sur les mêmes données ou ports). **Arrêt si images, versions ou modules diffèrent de l'inventaire** ; `/web/health` doit répondre 200. |
+| `rollback` | Arrête la cible sans rien supprimer, relance la source sur ses données intactes (sans build), vérifie `/web/health`. | Rappelle que les écritures faites sur la cible après réouverture ne sont pas reprises. |
+
+Entre `start` et la réouverture, tester à la main : connexion, pièces
+jointes, addons, tâches planifiées et HTTPS. Ensuite seulement, adapter les
+chemins cron/SSH et les workflows des dépôts principal et addons (ils ne
+doivent plus appeler l'ancien `deploy.sh` ou `update-modules.sh`), puis
+lancer une sauvegarde (`platform-backup.sh`) et son test de restauration.
+Pour un point de retour complet avant de toucher à la source, une sauvegarde
+`platform-backup.sh --images` de l'installation historique n'est pas
+possible (autre organisation) : le dump, l'inventaire et la source intacte
+en tiennent lieu ; un snapshot du serveur chez l'hébergeur les complète.
+
+`ODOO_DIAGNOSTIC_ADDRESS` (`.env` commun, défaut `127.0.0.1:8069`) change
+l'adresse de diagnostic d'Odoo si le port est déjà pris ; elle reste limitée
+à l'hôte.
+
+### Répétition locale réalisée
+
+Source : **copie** de l'installation historique locale (code versionné,
+`.env`, `odoo.conf`, base PostgreSQL 16 de 172 Mo, filestore, dépôts
+Comics-collections et Comics-collections-pro), dans un dossier `odoo-vps`
+comme sur le VPS, avec l'image historique construite par son Dockerfile
+(`odoo-vps-odoo:19.0`). Résultats :
+
+- `inventory` : Odoo `19.0-20261102`, PostgreSQL 16.15, 89 modules installés
+  et leurs versions, commits des deux dépôts ; images figées par ID.
+- `freeze-copy` : point de retour (dump de 22 Mo), copies contrôlées
+  (base 4 456 entrées / 176 Mo, filestore 894 / 16 Mo, addons 3 336 / 29 Mo).
+  Un premier essai a échoué sur un dossier en mode 0500 (particularité de
+  Docker Desktop sous macOS, sans effet sous Linux) : il a révélé un arrêt
+  sans message, corrigé (échec explicite), et validé la reprise.
+- `start` : images, versions et 89 modules **identiques** à l'inventaire,
+  aucune trace de mise à niveau dans les logs, `/web/login` à 200 en direct
+  et via Caddy, 537 pièces jointes.
+- `rollback` : source relancée saine sur ses données intactes ; une écriture
+  faite sur la cible n'y figure pas ; `start` refusé tant que la source
+  tourne ; retour vers la cible possible ensuite, ses données conservées.
+- Sauvegarde de la cible puis test de restauration **avec l'image et les
+  données réelles** : 89 modules, 461 fichiers joints tous présents, HTTP 200.
+  Point de retour `--images` : 2,8 Go, archive contenant bien l'image exacte
+  (ID vérifié), supprimé ensuite.
+
+Constat hors migration : la source locale journalise déjà « `comic_shop`
+n'est pas chargé », car son `odoo.conf` ne liste que `comics-collections`
+alors que `comic_shop` est passé dans Comics-collections-pro. La migration
+reproduit fidèlement cet état, comme elle le doit. Sur le VPS, le corriger
+**avant** ou **après** la migration, jamais pendant : `addons_path =
+/mnt/extra-addons,/mnt/extra-addons/*` et le dépôt pro cloné (README
+principal, « Migration du VPS existant »).
 
 ## Point de retour et restauration des données
+
+Pour Odoo, la phase `rollback` de `platform-migrate-odoo.sh` applique ce
+retour quand la source est restée arrêtée et intacte (cas normal, répété en
+local). Les étapes ci-dessous couvrent le cas général, y compris une source
+modifiée depuis le gel.
 
 Un `git revert` ne restaure pas une base ou un filestore. Avant migration,
 créer un ensemble identifié contenant : dump SQL, fichiers persistants,

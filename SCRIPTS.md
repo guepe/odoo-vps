@@ -13,8 +13,9 @@ Pour la nouvelle cible `/srv/docker`, voir
 [`platform-backup.sh`](#platform-backupsh),
 [`platform-fetch.sh`](#platform-fetchsh),
 [`platform-restore-test.sh`](#platform-restore-testsh),
-[`platform-monitor.sh`](#platform-monitorsh) et
-[`platform-image.sh`](#platform-imagesh). Ils partagent
+[`platform-monitor.sh`](#platform-monitorsh),
+[`platform-image.sh`](#platform-imagesh) et
+[`platform-migrate-odoo.sh`](#platform-migrate-odoosh). Ils partagent
 [`scripts/lib/platform.sh`](scripts/lib/platform.sh) (lecture du `.env` sans
 l'exécuter, validation de la racine, appels Compose par projet). Les autres
 scripts administrent toujours l'installation historique.
@@ -256,6 +257,30 @@ après une sauvegarde. Variables : `CADDY_IMAGE`, `MARIADB_IMAGE`,
 `WORDPRESS_IMAGE`, `WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE` ; `ODOO_IMAGE` et
 `POSTGRES_IMAGE` refusées. Idempotent : sans effet si le digest est déjà
 celui configuré. Ne redémarre aucun service.
+
+## `platform-migrate-odoo.sh`
+
+Déplace Odoo de l'installation historique vers la plateforme, sans mise à
+niveau, en quatre phases lancées explicitement. Procédure et résultats de la
+répétition : [platform/README.md](platform/README.md#déplacement-odoo-sans-mise-à-niveau--étape-4).
+
+```bash
+scripts/platform-migrate-odoo.sh inventory|freeze-copy|start|rollback <ancien> <racine>
+```
+
+| Phase | Prérequis | Effet |
+|---|---|---|
+| `inventory` | source en marche | inventaire (images par ID, versions, modules, addons) ; images figées dans la cible |
+| `freeze-copy` | inventaire fait | arrêt de la source, dump de point de retour, copie des données, secrets et Caddy |
+| `start` | copie faite, source arrêtée | démarrage de la cible ; arrêt si images, versions ou modules diffèrent |
+| `rollback` | — | arrêt de la cible (données conservées), relance de la source |
+
+`<ancien>` : dossier historique (`compose.yaml`, `.env`, `config/odoo.conf`,
+`postgres/`, `filestore/`, `addons/`, `caddy/`). Fichiers produits :
+`<racine>/backups/migration/` (inventaires, dump `pg_dumpall`, `.env` et
+`odoo.conf` de la source, ancien Caddyfile de la cible). La source n'est
+jamais modifiée. Chaque phase vérifie le moteur Docker et ses préconditions,
+et s'arrête avec un message explicite en cas de problème.
 
 ---
 
