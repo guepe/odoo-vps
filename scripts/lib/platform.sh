@@ -85,6 +85,25 @@ wait_healthy() {
 	return 1
 }
 
+# Données PostgreSQL d'Odoo présentes ? Le datadir (uid 999, mode 700) est
+# illisible pour l'utilisateur : illisible veut dire initialisé, jamais vide.
+pg_has_data() {
+	local dir="${ROOT}/odoo/postgres"
+	[[ -f "${dir}/PG_VERSION" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
+}
+
+# Date (secondes epoch) d'un identifiant d'ensemble AAAAMMJJTHHMMSSZ (UTC),
+# avec GNU date ou BSD date ; 0 si illisible.
+set_epoch() {
+	date -u -d "${1:0:4}-${1:4:2}-${1:6:2}T${1:9:2}:${1:11:2}:${1:13:2}Z" +%s 2> /dev/null \
+		|| date -u -j -f '%Y%m%dT%H%M%SZ' "$1" +%s 2> /dev/null || echo 0
+}
+
+# Date de dernière modification d'un fichier (GNU stat ou BSD stat).
+file_mtime() {
+	stat -c %Y "$1" 2> /dev/null || stat -f %m "$1"
+}
+
 # --- Sites WordPress ---
 
 site_env() { echo "${ROOT}/wordpress/$1/site.env"; }

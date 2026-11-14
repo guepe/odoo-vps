@@ -173,7 +173,8 @@ scripts/platform-backup.sh <racine> --images    # point de retour : images exact
 addons et commits ; pour chaque site, dump MariaDB (`--single-transaction`,
 ou `--lock-tables` si tables non InnoDB), utilisateur et droits, site complet,
 `site.env` ; Caddy (configuration, certificats) ; secrets, `.env` commun ;
-manifeste (versions, images du `.env` et des conteneurs) ; `SHA256SUMS` ;
+manifeste (éléments attendus, versions, images du `.env` et des conteneurs) ;
+`SHA256SUMS` ;
 renommage en `backups/<id>`. Puis, si `secrets/backup/restic_repository`
 existe : initialisation du dépôt si besoin, envoi en un snapshot (tag
 `set:<id>`), rotation, `restic check`. Enfin purge locale.
@@ -210,7 +211,9 @@ scripts/platform-restore-test.sh <racine> <chemin absolu>    # ensemble récupé
 
 Conteneurs, réseau Docker **interne** (aucun accès extérieur) et dossiers
 propres au test ; aucun port publié ; images de l'ensemble, sans
-téléchargement. Vérifie les empreintes ; Odoo : rôles et bases, modules
+téléchargement. Vérifie les empreintes, puis la **complétude** (éléments
+annoncés par le manifeste ; Odoo et sites WordPress présents sur la
+plateforme à la date de l'ensemble) avant toute restauration ; Odoo : rôles et bases, modules
 installés, chaque fichier joint référencé présent, Odoo démarré sans tâches
 planifiées, `/web/health` et `/web/login` à 200 ; chaque site WordPress :
 import avec les droits du site, `siteurl`, `wp-login.php` à 200 sans WP-Cron.

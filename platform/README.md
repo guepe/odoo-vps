@@ -496,7 +496,7 @@ Un identifiant unique (`AAAAMMJJTHHMMSSZ`, UTC) pour tout le contenu :
 | `caddy/caddy.tar` | Caddyfile, `sites/`, certificats et état ACME |
 | `secrets.tar`, `platform.env` | secrets de toutes les applications, `.env` commun |
 | `images/*.tar` | images exactes, seulement avec `--images` |
-| `manifest.txt` | versions (PostgreSQL, Odoo, MariaDB, WordPress), images du `.env` et images réellement utilisées par chaque conteneur, commits des addons et du dépôt |
+| `manifest.txt` | ce que l'ensemble doit contenir (`attendu=odoo`, `attendu=wordpress:<site>`, relevé sur la plateforme avant la sauvegarde), versions (PostgreSQL, Odoo, MariaDB, WordPress), images du `.env` et images réellement utilisées par chaque conteneur, commits des addons et du dépôt |
 | `SHA256SUMS` | empreinte de chaque fichier |
 
 Les archives de fichiers sont créées par un conteneur root sans réseau (image
@@ -551,12 +551,21 @@ port publié). Images : celles enregistrées dans l'ensemble, sans
 téléchargement. Vérifications :
 
 1. empreintes de tous les fichiers ;
-2. Odoo : import des rôles et des bases, modules installés, **chaque fichier
+2. **complétude**, avant toute restauration : chaque élément annoncé par le
+   manifeste (`attendu=`) est présent ; et, pour un ensemble de cette
+   plateforme, Odoo y figure si PostgreSQL a des données, ainsi que chaque
+   site WordPress qui existait déjà à la date de l'ensemble. Ce second
+   contrôle ne dépend pas de la sauvegarde : il attrape une sauvegarde qui
+   aurait sauté un élément sans erreur (cas réel corrigé : Odoo omis si
+   PostgreSQL était arrêté). Un ensemble vide est refusé. L'échec nomme
+   l'élément manquant, par exemple `ensemble incomplet, absent :
+   odoo(données présentes sur la plateforme)` ;
+3. Odoo : import des rôles et des bases, modules installés, **chaque fichier
    joint référencé en base présent dans le filestore**, puis Odoo démarré sur
    ces données avec la même image et la configuration de l'ensemble, sans
    tâches planifiées ni `-i`/`-u` : `/web/health?db_server_status=1` et
    `/web/login` doivent répondre 200 ;
-3. chaque site WordPress : base et utilisateur recréés, import **avec les
+4. chaque site WordPress : base et utilisateur recréés, import **avec les
    seuls droits du site**, option `siteurl` présente, site démarré sans
    WP-Cron : `wp-login.php` doit répondre 200 pour son domaine.
 

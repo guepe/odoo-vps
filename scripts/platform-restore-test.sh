@@ -103,6 +103,47 @@ wait_for() {
 log "ensemble ${SET_ID} : vérification des empreintes"
 (cd "${SET}" && "${SHA[@]}" -c --quiet SHA256SUMS) || fail "empreintes invalides"
 
+# --- Complétude : l'ensemble contient-il tout ce qu'il doit contenir ? ---
+# Un test qui ne restaure que ce qui est présent ne voit pas ce qui manque :
+# Odoo absent de l'ensemble donnait un SUCCÈS. Deux contrôles, avant toute
+# restauration : ce que la sauvegarde a annoncé, et ce qui existe réellement
+# sur la plateforme (indépendant de la sauvegarde, couvre aussi les anciens
+# ensembles sans annonce).
+has_component() {
+	case "$1" in
+		odoo) [[ -s "${SET}/odoo/globals.sql" && -s "${SET}/odoo/filestore.tar" ]] \
+			&& compgen -G "${SET}/odoo/db-*.sql" > /dev/null ;;
+		wordpress:*) [[ -s "${SET}/wordpress/${1#wordpress:}/db.sql" \
+			&& -s "${SET}/wordpress/${1#wordpress:}/html.tar" ]] ;;
+		*) return 1 ;;
+	esac
+}
+MISSING=""
+while read -r component; do
+	[[ -n "${component}" ]] || continue
+	has_component "${component}" || MISSING="${MISSING} ${component}(annoncé)"
+done < <(sed -n 's/^attendu=//p' "${SET}/manifest.txt")
+if [[ "$(get_var "${SET}/manifest.txt" platform_root)" == "${ROOT}" ]]; then
+	if pg_has_data && ! has_component odoo; then
+		MISSING="${MISSING} odoo(données présentes sur la plateforme)"
+	fi
+	set_time="$(set_epoch "${SET_ID}")"
+	for site in $(all_sites); do
+		# Site déjà là au moment de l'ensemble : il doit y figurer.
+		if [[ "$(file_mtime "$(site_env "${site}")")" -lt "${set_time}" ]] \
+			&& ! has_component "wordpress:${site}"; then
+			MISSING="${MISSING} wordpress:${site}(présent sur la plateforme)"
+		fi
+	done
+else
+	log "ensemble d'une autre racine : contrôle par rapport à la plateforme ignoré"
+fi
+[[ -z "${MISSING}" ]] || fail "ensemble incomplet, absent :${MISSING}"
+if ! has_component odoo && ! compgen -G "${SET}/wordpress/*/db.sql" > /dev/null; then
+	fail "ensemble vide : ni Odoo ni site WordPress"
+fi
+log "ensemble complet : $(sed -n 's/^attendu=//p' "${SET}/manifest.txt" | tr '\n' ' ')"
+
 mkdir -p "${TMP}"
 docker network create --internal "${NETWORK}" > /dev/null
 

@@ -605,5 +605,81 @@ class PlatformOdooTest(PlatformCase):
                 self.assertIn("PostgreSQL d'Odoo n'est pas démarré", result.stderr)
 
 
+class RestoreCompletenessTest(PlatformCase):
+    """Test de restauration : un ensemble incomplet doit échouer, sans Docker."""
+
+    def setUp(self):
+        super().setUp()
+        self.provide_fixtures()
+
+    def make_set(self, set_id, files, expected=(), root=None):
+        import hashlib
+        directory = self.root / "backups" / set_id
+        directory.mkdir(parents=True, exist_ok=True)
+        for relative, content in files.items():
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        manifest = [f"id={set_id}", f"platform_root={root or self.root}"]
+        manifest += [f"attendu={item}" for item in expected]
+        (directory / "manifest.txt").write_text("\n".join(manifest) + "\n")
+        sums = []
+        for path in sorted(directory.rglob("*")):
+            if path.is_file() and path.name != "SHA256SUMS":
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                sums.append(f"{digest}  ./{path.relative_to(directory)}")
+        (directory / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+        return set_id
+
+    ODOO = {"odoo/globals.sql": "roles", "odoo/db-odoo.sql": "dump", "odoo/filestore.tar": "tar"}
+    SITE = {"wordpress/blog/db.sql": "dump", "wordpress/blog/html.tar": "tar",
+            "wordpress/blog/site.env": "WP_SITE=blog\n"}
+
+    def restore(self, set_id):
+        return self.run_script("platform-restore-test.sh", set_id, success=False)
+
+    def now_id(self, hours=1):
+        import datetime
+        moment = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)
+        return moment.strftime("%Y%m%dT%H%M%SZ")
+
+    def test_odoo_missing_while_platform_has_odoo_data(self):
+        (self.root / "odoo/postgres/PG_VERSION").write_text("16\n")
+        result = self.restore(self.make_set(self.now_id(), self.SITE))
+        self.assertIn("ensemble incomplet", result.stderr)
+        self.assertIn("odoo(données présentes sur la plateforme)", result.stderr)
+        self.assertIn("resultat=ÉCHEC", (self.root / "backups/restore-tests.log").read_text())
+
+    def test_component_announced_but_missing(self):
+        result = self.restore(self.make_set(self.now_id(), self.ODOO, expected=["odoo", "wordpress:blog"]))
+        self.assertIn("wordpress:blog(annoncé)", result.stderr)
+
+    def test_existing_site_missing_from_set(self):
+        site = self.root / "wordpress/blog"
+        site.mkdir(parents=True)
+        (site / "site.env").write_text("WP_SITE=blog\nWP_DOMAINS=blog.be\n")
+        result = self.restore(self.make_set(self.now_id(), self.ODOO))
+        self.assertIn("wordpress:blog(présent sur la plateforme)", result.stderr)
+
+    def test_empty_set(self):
+        self.assertIn("ensemble vide", self.restore(self.make_set(self.now_id(), {})).stderr)
+
+    def test_set_from_another_root_skips_live_comparison(self):
+        (self.root / "odoo/postgres/PG_VERSION").write_text("16\n")
+        result = self.restore(self.make_set(self.now_id(), self.SITE, root="/srv/ailleurs"))
+        self.assertIn("contrôle par rapport à la plateforme ignoré", result.stderr)
+        self.assertNotIn("ensemble incomplet", result.stderr)
+
+    def test_complete_set_passes_completeness(self):
+        (self.root / "odoo/postgres/PG_VERSION").write_text("16\n")
+        site = self.root / "wordpress/blog"
+        site.mkdir(parents=True)
+        (site / "site.env").write_text("WP_SITE=blog\n")
+        result = self.restore(self.make_set(self.now_id(), {**self.ODOO, **self.SITE},
+                                            expected=["odoo", "wordpress:blog"]))
+        self.assertIn("ensemble complet : odoo wordpress:blog", result.stderr)
+        self.assertNotIn("ensemble incomplet", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -76,14 +76,20 @@ manifest "platform_root=${ROOT}"
 manifest "repo_commit=$(git -C "${REPO_DIR}" rev-parse HEAD 2> /dev/null || echo inconnu)"
 manifest "mode=à chaud (dumps cohérents, fichiers copiés après les dumps)"
 
-# --- Odoo : PostgreSQL, filestore, addons ---
-# Données PostgreSQL présentes ? Le datadir (uid 999, mode 700) est illisible
-# pour l'utilisateur : illisible veut dire initialisé, jamais « vide ».
-pg_has_data() {
-	local dir="${ROOT}/odoo/postgres"
-	[[ -f "${dir}/PG_VERSION" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
-}
+# Ce que cet ensemble DOIT contenir, relevé sur la plateforme avant de
+# commencer : le test de restauration vérifie que rien n'y manque.
+EXPECT_ODOO=0
 if pg_has_data || is_running odoo postgres; then
+	EXPECT_ODOO=1
+	manifest "attendu=odoo"
+fi
+SITES="$(all_sites)"
+for site in ${SITES}; do
+	manifest "attendu=wordpress:${site}"
+done
+
+# --- Odoo : PostgreSQL, filestore, addons ---
+if [[ "${EXPECT_ODOO}" -eq 1 ]]; then
 	is_running odoo postgres || die "PostgreSQL d'Odoo a des données mais n'est pas démarré"
 	pg_user="$(env_var POSTGRES_USER)"
 	pg_user="${pg_user:-odoo}"
@@ -119,7 +125,6 @@ else
 fi
 
 # --- WordPress : une base et un site complet par site ---
-SITES="$(all_sites)"
 if [[ -n "${SITES}" ]]; then
 	is_running mariadb mariadb || die "des sites WordPress existent mais MariaDB n'est pas démarrée"
 	wait_healthy mariadb mariadb || die "MariaDB démarrée mais pas prête après 60 s"
