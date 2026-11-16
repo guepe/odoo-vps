@@ -127,5 +127,6 @@ un conteneur arrêté à la main reste arrêté.
 | Odoo ne répond plus | `pc odoo logs --tail 100 odoo`, puis `pc odoo restart odoo` |
 | « Error establishing a database connection » sur un site | `pc mariadb ps` et `pc mariadb logs --tail 50 mariadb` |
 | Pas de compte rendu Telegram le matin | `crontab -l`, `tail ~/platform-monitor.log`, `scripts/platform-monitor.sh "$R" --details` (ligne Telegram) |
-| La sauvegarde de nuit a échoué | `tail -50 ~/platform-backup.log` (rien n'est purgé en cas d'échec) |
+| La sauvegarde de nuit a échoué | `tail -3 "$R/backups/backup-status.log"` (étape et état S3), puis `tail -50 ~/platform-backup.log` (rien n'est purgé en cas d'échec) |
+| « image … absente de ce serveur » | `docker pull <dépôt>@sha256:…` (la référence est dans le message). Ne jamais lancer `docker image prune -a` ni `docker system prune -a` ici |
 | Disque presque plein | `du -sh "$R"/backups/*` ; les `removed-*` et `s3-*` se suppriment à la main |

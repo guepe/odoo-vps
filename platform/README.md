@@ -504,6 +504,22 @@ Caddy déjà présente) : elles lisent les fichiers des conteneurs (uid 100,
 `www-data`, root) sans `sudo`. Les dumps ne sont pas compressés : restic
 compresse et déduplique. L'ensemble et son dossier sont privés (mode 700).
 
+**Vérifications de départ.** Avant tout travail, la sauvegarde contrôle le
+moteur Docker et la présence des images nécessaires (outil d'archivage, et
+restic si S3 est configuré). La plateforme ne télécharge jamais rien
+(`pull_policy: never`) : une image supprimée par un nettoyage Docker
+(`docker image prune -a`, `docker system prune -a`) cassait la copie S3 en
+cours de route, après la sauvegarde locale. L'arrêt est maintenant immédiat,
+avec l'image en cause et la commande pour la récupérer (`docker pull
+<dépôt>@sha256:…`, identique par construction ; une image locale `sha256:…`
+se recharge depuis une sauvegarde `--images`). **Ne jamais nettoyer les
+images avec `-a` sur ce serveur.**
+
+**Résultat de chaque exécution.** `backups/backup-status.log` reçoit une
+ligne par exécution, y compris un échec survenu dès les vérifications :
+date, ensemble, `SUCCÈS` ou `ÉCHEC`, étape en cours, état de la copie S3
+(`envoyé`, `échec`, `non tenté`, `non configuré`).
+
 **Atomicité.** L'ensemble est construit dans `<id>.partial` et renommé
 seulement s'il est complet ; en cas d'échec il est supprimé, rien n'est purgé
 et le code de sortie est non nul. Un verrou empêche deux sauvegardes
@@ -610,6 +626,9 @@ de sortie 1 tant qu'un problème est en cours.
 | Odoo direct `/web/health?db_server_status=1` (`MONITOR_ODOO_URL`) | pas de réponse 200 (500 si PostgreSQL ne répond plus) |
 | Odoo public `MONITOR_PUBLIC_URL/web/health` (facultatif) | idem, y compris DNS, HTTPS et certificat |
 | Chaque site WordPress : `WP_HEALTH_URL` du `site.env`, sinon `<premier domaine>/wp-login.php` | pas de réponse 200 (500 si MariaDB ne répond plus) |
+| Moteur Docker et images (Odoo, PostgreSQL, Caddy, MariaDB, WordPress, WP-CLI, restic) | moteur injoignable (un seul problème), image absente du serveur, avec la commande pour la récupérer |
+| Dernière exécution de la sauvegarde (`backup-status.log`) | en échec, avec l'étape |
+| Dernière copie S3 réussie | aucune, ou plus vieille que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) : une sauvegarde locale récente ne dit pas que la copie hors du serveur est partie |
 | Dernier ensemble complet de `backups/` | absent ou plus vieux que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) |
 | Dernière ligne de `backups/restore-tests.log` | absente, en échec, ou plus vieille que `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 j) |
 

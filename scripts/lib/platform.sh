@@ -67,6 +67,32 @@ platform_compose() {
 		--file "${REPO_DIR}/platform/${project}/compose.yaml" "$@"
 }
 
+require_docker() {
+	docker info > /dev/null 2>&1 || die "moteur Docker injoignable"
+}
+
+# Image présente sur ce serveur ? La plateforme ne télécharge jamais rien
+# (pull_policy: never) : une image supprimée par un nettoyage Docker
+# (`docker image prune -a`, `docker system prune -a`) casse la tâche qui
+# l'utilise, typiquement restic ou WP-CLI, qui ne tournent pas en permanence.
+image_present() {
+	docker image inspect "$1" > /dev/null 2>&1
+}
+
+# Comment récupérer une image absente, à l'identique.
+image_fix_hint() {
+	if [[ "$1" == sha256:* ]]; then
+		echo "image locale (non téléchargeable) : la recharger depuis une sauvegarde --images (docker image load) ou la reconstruire"
+	else
+		echo "la récupérer à l'identique : docker pull $1"
+	fi
+}
+
+# Copie S3 configurée ?
+s3_configured() {
+	[[ -s "${ROOT}/secrets/backup/restic_repository" ]]
+}
+
 is_running() {
 	platform_compose "$1" ps --status running --services 2> /dev/null | grep -qx "$2"
 }

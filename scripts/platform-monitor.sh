@@ -152,15 +152,48 @@ check_services() {
 		fi
 	done
 }
-check_services odoo-vps-caddy "Caddy" caddy
-check_services odoo-vps-odoo "Odoo" postgres odoo
+# Images : la plateforme ne télécharge jamais rien. Une image supprimée par
+# un nettoyage Docker (prune -a) n'empêche pas les services en marche, mais
+# casse la tâche suivante qui en a besoin (sauvegarde, WP-CLI, redémarrage).
+check_image() {
+	local var="$1" ref="$2" label="$3"
+	[[ -n "${ref}" ]] || return 0
+	if image_present "${ref}"; then
+		ok "image ${label} présente"
+	else
+		problem "image:${label}" "image ${label} absente de ce serveur (${ref}) : $(image_fix_hint "${ref}")"
+	fi
+}
+
 SITES="$(all_sites)"
-if [[ -n "${SITES}" ]]; then
-	check_services odoo-vps-mariadb "MariaDB" mariadb
+if docker info > /dev/null 2>&1; then
+	check_services odoo-vps-caddy "Caddy" caddy
+	check_services odoo-vps-odoo "Odoo" postgres odoo
+	if [[ -n "${SITES}" ]]; then
+		check_services odoo-vps-mariadb "MariaDB" mariadb
+	fi
+	for site in ${SITES}; do
+		check_services "odoo-vps-wp-${site}" "WordPress ${site}" wordpress
+	done
+
+	for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE; do
+		check_image "${var}" "$(env_var "${var}")" "${var}"
+	done
+	if [[ -n "${SITES}" ]]; then
+		for var in MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE; do
+			check_image "${var}" "$(env_var "${var}")" "${var}"
+		done
+		for site in ${SITES}; do
+			check_image WORDPRESS_IMAGE "$(get_var "$(site_env "${site}")" WORDPRESS_IMAGE)" "WORDPRESS_IMAGE (site ${site})"
+		done
+	fi
+	if s3_configured; then
+		check_image RESTIC_IMAGE "$(env_var RESTIC_IMAGE)" RESTIC_IMAGE
+	fi
+else
+	# Un seul problème plutôt qu'une alerte par conteneur et par image.
+	problem "docker" "moteur Docker injoignable : conteneurs et images non vérifiables"
 fi
-for site in ${SITES}; do
-	check_services "odoo-vps-wp-${site}" "WordPress ${site}" wordpress
-done
 
 # --- HTTP ---
 check_http() {
@@ -212,6 +245,36 @@ else
 		problem "backup:age" "dernière sauvegarde complète il y a ${hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
 	fi
 fi
+# Résultat de la dernière exécution de la sauvegarde, et dernière copie S3
+# réussie : une sauvegarde locale récente ne dit pas que la copie hors du
+# serveur est partie (cas réel : image restic supprimée, S3 en échec).
+STATUS_LOG="${ROOT}/backups/backup-status.log"
+if [[ -s "${STATUS_LOG}" ]]; then
+	last_run="$(tail -n 1 "${STATUS_LOG}")"
+	if [[ "${last_run}" == *$'\tresultat=SUCCÈS\t'* ]]; then
+		ok "dernière exécution de la sauvegarde : SUCCÈS"
+	else
+		step="$(tr '\t' '\n' <<< "${last_run}" | sed -n 's/^etape=//p')"
+		problem "backup:failed" "dernière sauvegarde en échec (étape : ${step:-inconnue}) : voir son journal (~/platform-backup.log)"
+	fi
+fi
+if s3_configured; then
+	last_s3="$(grep -F $'\ts3=envoyé' "${STATUS_LOG}" 2> /dev/null | tail -n 1 || true)"
+	if [[ -z "${last_s3}" ]]; then
+		problem "backup:s3" "copie S3 : aucune réussite enregistrée (${STATUS_LOG})"
+	else
+		s3_id="$(tr '\t' '\n' <<< "${last_s3}" | sed -n 's/^ensemble=//p')"
+		s3_hours="$(age_hours "${s3_id}")"
+		if [[ "${s3_hours}" -le "${BACKUP_MAX_AGE_HOURS}" ]]; then
+			ok "copie S3 : dernière réussie il y a ${s3_hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
+		else
+			problem "backup:s3" "copie S3 : dernière réussie il y a ${s3_hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
+		fi
+	fi
+elif [[ "${DETAILS}" -eq 1 ]]; then
+	echo "· copie S3 : non configurée (${ROOT}/secrets/backup/restic_repository)"
+fi
+
 RESTORE_LOG="${ROOT}/backups/restore-tests.log"
 if [[ ! -s "${RESTORE_LOG}" ]]; then
 	problem "restore:none" "aucun test de restauration enregistré (scripts/platform-restore-test.sh)"

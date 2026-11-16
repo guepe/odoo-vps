@@ -180,8 +180,11 @@ existe : initialisation du dépôt si besoin, envoi en un snapshot (tag
 `set:<id>`), rotation, `restic check`. Enfin purge locale.
 
 Prérequis : projets démarrés (PostgreSQL d'Odoo s'il a des données, MariaDB
-s'il y a des sites), `CADDY_IMAGE` présente (outil d'archivage), `RESTIC_IMAGE`
-si S3. Sauvegarde à chaud, sans arrêt de service. En cas d'échec : ensemble
+s'il y a des sites). Vérifiés avant tout travail : moteur Docker,
+`CADDY_IMAGE` (outil d'archivage) et, si S3 est configuré, `RESTIC_IMAGE`
+préalablement présentes ; sinon arrêt immédiat avec la commande de
+réparation. Chaque exécution, échec compris, ajoute une ligne à
+`backups/backup-status.log`. Sauvegarde à chaud, sans arrêt de service. En cas d'échec : ensemble
 partiel supprimé, snapshot S3 partiel retiré, **aucune purge**, code non nul.
 
 ## `platform-fetch.sh`
@@ -246,8 +249,10 @@ scripts/platform-monitor.sh <racine> --details   # liste chaque contrôle, sans 
 
 Secrets facultatifs : `secrets/monitor/telegram_bot_token`,
 `secrets/monitor/telegram_chat_id` (sinon affichage seulement). Contrôles :
-système, conteneurs de chaque projet (marche et healthcheck), HTTP d'Odoo et
-de chaque site, âge des sauvegardes, résultat et âge du dernier test de
+système, moteur Docker, conteneurs de chaque projet (marche et healthcheck),
+images présentes sur le serveur, HTTP d'Odoo et de chaque site, résultat de
+la dernière sauvegarde, âge de la dernière copie S3 réussie, âge des
+sauvegardes, résultat et âge du dernier test de
 restauration. Idempotent ; code de sortie 1 tant qu'un problème est en cours.
 
 ## `platform-image.sh`

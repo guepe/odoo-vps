@@ -56,10 +56,6 @@ OLD_USER="${OLD_USER:-odoo}"
 ODOO_DB_NAME="$(env_var ODOO_DB)"
 ODOO_DB_NAME="${ODOO_DB_NAME:-odoo}"
 
-require_docker() {
-	docker info > /dev/null 2>&1 || die "moteur Docker injoignable"
-}
-
 old_container() {
 	docker ps -q --filter "label=com.docker.compose.project=${OLD_PROJECT}" \
 		--filter "label=com.docker.compose.service=$1" | head -n 1

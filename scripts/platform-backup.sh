@@ -48,19 +48,52 @@ BACKUPS="${ROOT}/backups"
 WORK="${BACKUPS}/${ID}.partial"
 LOCK="${BACKUPS}/.backup.lock"
 read -ra SHA <<< "$(sha256_tool)"
-tool_image > /dev/null   # vérifie CADDY_IMAGE (outil d'archivage) avant de commencer
+
+# Journal de résultat, une ligne par exécution (lu par platform-monitor.sh) :
+# date, ensemble, SUCCÈS ou ÉCHEC, étape en cours, état de la copie S3. Un
+# échec y est écrit même s'il survient dès les vérifications de départ.
+STATUS_LOG="${BACKUPS}/backup-status.log"
+STEP="vérifications de départ"
+S3_STATE="non configuré"
+s3_configured && S3_STATE="non tenté"   # précisé à l'étape S3
+LOCKED=0
+record() {
+	printf '%s\tensemble=%s\tresultat=%s\tetape=%s\ts3=%s\n' \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ID}" "$1" "${STEP}" "${S3_STATE}" >> "${STATUS_LOG}"
+}
 
 umask 077
-mkdir "${LOCK}" 2> /dev/null || die "une sauvegarde est déjà en cours (${LOCK})"
 cleanup() {
 	local status=$?
-	if [[ "${status}" -ne 0 && -d "${WORK}" ]]; then
-		log "échec : ensemble incomplet supprimé (${WORK})"
-		rm -rf "${WORK}"
+	if [[ "${status}" -ne 0 ]]; then
+		if [[ -n "${WORK}" && -d "${WORK}" ]]; then
+			log "échec : ensemble incomplet supprimé (${WORK})"
+			rm -rf "${WORK}"
+		fi
+		record "ÉCHEC"
 	fi
-	rmdir "${LOCK}" 2> /dev/null || true
+	[[ "${LOCKED}" -eq 0 ]] || rmdir "${LOCK}" 2> /dev/null || true
 }
 trap cleanup EXIT
+
+# Vérifications avant tout travail : moteur Docker, images nécessaires
+# (l'outil d'archivage, et restic si la copie S3 est configurée).
+require_docker
+require_image() {
+	local var="$1" ref
+	ref="$(env_var "${var}")"
+	[[ -n "${ref}" ]] || die "${var} vide dans ${ROOT}/.env"
+	image_present "${ref}" \
+		|| die "image ${var} absente de ce serveur (${ref}), supprimée par un nettoyage Docker ? $(image_fix_hint "${ref}")"
+}
+require_image CADDY_IMAGE
+if s3_configured; then
+	require_image RESTIC_IMAGE
+fi
+
+STEP="verrou"
+mkdir "${LOCK}" 2> /dev/null || die "une sauvegarde est déjà en cours (${LOCK})"
+LOCKED=1
 # Restes d'une sauvegarde interrompue brutalement : jamais utilisables.
 rm -rf "${BACKUPS}"/*.partial
 mkdir -p "${WORK}"
@@ -89,6 +122,7 @@ for site in ${SITES}; do
 done
 
 # --- Odoo : PostgreSQL, filestore, addons ---
+STEP="Odoo"
 if [[ "${EXPECT_ODOO}" -eq 1 ]]; then
 	is_running odoo postgres || die "PostgreSQL d'Odoo a des données mais n'est pas démarré"
 	pg_user="$(env_var POSTGRES_USER)"
@@ -125,6 +159,7 @@ else
 fi
 
 # --- WordPress : une base et un site complet par site ---
+STEP="WordPress"
 if [[ -n "${SITES}" ]]; then
 	is_running mariadb mariadb || die "des sites WordPress existent mais MariaDB n'est pas démarrée"
 	wait_healthy mariadb mariadb || die "MariaDB démarrée mais pas prête après 60 s"
@@ -158,6 +193,7 @@ if [[ -n "${SITES}" ]]; then
 fi
 
 # --- Caddy, secrets, paramètres communs ---
+STEP="Caddy, secrets, empreintes"
 if [[ -f "${ROOT}/caddy/Caddyfile" ]]; then
 	log "Caddy : configuration et certificats"
 	mkdir -p "${WORK}/caddy"
@@ -196,7 +232,9 @@ log "ensemble local complet : ${BACKUPS}/${ID} ($(du -sh "${BACKUPS}/${ID}" | cu
 
 # --- Copie S3 (restic), facultative ---
 RESTIC_REPO_FILE="${ROOT}/secrets/backup/restic_repository"
-if [[ -s "${RESTIC_REPO_FILE}" ]]; then
+if s3_configured; then
+	STEP="copie S3"
+	S3_STATE="échec"
 	restic() { platform_compose backup run --rm -T restic "$@"; }
 	status=0
 	error="$(restic cat config 2>&1 > /dev/null)" || status=$?
@@ -224,16 +262,19 @@ if [[ -s "${RESTIC_REPO_FILE}" ]]; then
 		--keep-monthly "$(env_var BACKUP_S3_KEEP_MONTHLY | grep . || echo 12)" > /dev/null
 	log "S3 : vérification du dépôt"
 	restic check > /dev/null
+	S3_STATE="envoyé"
 	log "S3 : ensemble ${ID} envoyé"
 else
 	log "S3 non configuré (${RESTIC_REPO_FILE} absent) : copie locale uniquement"
 fi
 
 # Purge locale, seulement après réussite : garde les N ensembles les plus récents.
+STEP="purge locale"
 keep="$(env_var BACKUP_LOCAL_KEEP | grep . || echo 3)"
 find "${BACKUPS}" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*T[0-9]*Z' | sort -r \
 	| tail -n "+$((keep + 1))" | while read -r old; do
 		log "purge locale : $(basename "${old}")"
 		rm -rf "${old}"
 	done
+record "SUCCÈS"
 log "terminé : ${ID}"

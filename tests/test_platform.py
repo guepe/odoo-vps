@@ -425,6 +425,16 @@ class BackupTest(PlatformCase):
         result = self.run_script("platform-backup.sh", "--everything", success=False)
         self.assertIn("option inconnue", result.stderr)
 
+    def test_backup_failure_before_any_work_is_logged(self):
+        # Moteur Docker injoignable : arrêt immédiat, consigné pour le monitoring.
+        self.provide_fixtures()
+        result = self.run_script("platform-backup.sh", success=False)
+        self.assertIn("moteur Docker injoignable", result.stderr)
+        status = (self.root / "backups/backup-status.log").read_text()
+        self.assertIn("resultat=ÉCHEC\tetape=vérifications de départ", status)
+        self.assertFalse(list((self.root / "backups").glob("*.partial")))
+        self.assertFalse((self.root / "backups/.backup.lock").exists())
+
     def test_fetch_requires_configuration_and_a_set_identifier(self):
         self.provide_fixtures()
         result = self.run_script("platform-fetch.sh", "20261113T020000Z", success=False)
@@ -472,7 +482,9 @@ class MonitorTest(PlatformCase):
 
     def test_reports_new_problems_once_then_as_ongoing(self):
         first = self.run_script("platform-monitor.sh", success=False)
-        self.assertIn("🔴 odoo-vps : Caddy : conteneur caddy absent ou arrêté", first.stdout)
+        # Sans moteur Docker : un seul problème, pas une alerte par conteneur.
+        self.assertIn("🔴 odoo-vps : moteur Docker injoignable", first.stdout)
+        self.assertNotIn("conteneur caddy", first.stdout)
         self.assertIn("🔴 odoo-vps : aucune sauvegarde complète", first.stdout)
         self.assertIn("🔴 odoo-vps : Odoo (direct) injoignable : nom inconnu", first.stdout)
         self.assertIn("backup:none", self.state.read_text())
@@ -496,7 +508,8 @@ class MonitorTest(PlatformCase):
     def test_details_lists_every_check_without_changing_state(self):
         out = self.run_script("platform-monitor.sh", "--details", success=False).stdout
         self.assertIn("✓ disque", out)
-        self.assertIn("✗ Caddy : conteneur caddy absent ou arrêté", out)
+        self.assertIn("✗ moteur Docker injoignable", out)
+        self.assertIn("· copie S3 : non configurée", out)
         self.assertIn("· Odoo (public) : non contrôlé", out)
         self.assertIn("· Telegram : non configuré", out)
         self.assertRegex(out, r"\d+ contrôles, \d+ problème\(s\)")
@@ -516,6 +529,40 @@ class MonitorTest(PlatformCase):
         self.set_report("7h30")
         result = self.run_script("platform-monitor.sh", success=False)
         self.assertIn("MONITOR_DAILY_REPORT invalide", result.stderr)
+
+    def write_status(self, *lines):
+        (self.root / "backups/backup-status.log").write_text("".join(line + "\n" for line in lines))
+
+    def status_line(self, set_id, result, step, s3):
+        return f"2026-11-16T15:00:00Z\tensemble={set_id}\tresultat={result}\tetape={step}\ts3={s3}"
+
+    def recent_id(self, hours_ago=1):
+        import datetime
+        moment = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours_ago)
+        return moment.strftime("%Y%m%dT%H%M%SZ")
+
+    def test_last_backup_failure_is_reported(self):
+        self.write_status(self.status_line(self.recent_id(), "ÉCHEC", "copie S3", "échec"))
+        out = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertIn("dernière sauvegarde en échec (étape : copie S3)", out)
+
+    def test_s3_copy_age_is_checked_when_configured(self):
+        (self.root / "secrets/backup/restic_repository").write_text("s3:https://exemple/b/p")
+        # Sauvegardes locales réussies, mais aucune copie S3 : signalé.
+        self.write_status(self.status_line(self.recent_id(), "SUCCÈS", "purge locale", "non configuré"))
+        out = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertIn("copie S3 : aucune réussite enregistrée", out)
+        # Dernière copie S3 trop ancienne, même si la dernière exécution est réussie.
+        self.write_status(self.status_line(self.recent_id(50), "SUCCÈS", "purge locale", "envoyé"),
+                          self.status_line(self.recent_id(1), "ÉCHEC", "copie S3", "échec"))
+        out = self.run_script("platform-monitor.sh", success=False).stdout
+        self.assertIn("copie S3 : dernière réussie il y a 50 h", out)
+        self.assertIn("dernière sauvegarde en échec (étape : copie S3)", out)
+        # Copie récente : plus de problème S3.
+        self.write_status(self.status_line(self.recent_id(2), "SUCCÈS", "purge locale", "envoyé"))
+        out = self.run_script("platform-monitor.sh", "--details", success=False).stdout
+        self.assertIn("✓ copie S3 : dernière réussie il y a 2 h", out)
+        self.assertIn("✓ dernière exécution de la sauvegarde : SUCCÈS", out)
 
     def test_resolution_is_announced(self):
         self.state.write_text("disk\n")
