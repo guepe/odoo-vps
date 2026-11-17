@@ -513,7 +513,10 @@ cours de route, après la sauvegarde locale. L'arrêt est maintenant immédiat,
 avec l'image en cause et la commande pour la récupérer (`docker pull
 <dépôt>@sha256:…`, identique par construction ; une image locale `sha256:…`
 se recharge depuis une sauvegarde `--images`). **Ne jamais nettoyer les
-images avec `-a` sur ce serveur.**
+images avec `-a` sur ce serveur.** Cela vaut aussi pour les outils de gestion
+Docker : l'option *Auto Prune* de Komodo (élagage quotidien des images) a
+supprimé restic et wp-cli, utilisées seulement à la demande. La désactiver
+sur ce serveur (Komodo : Servers, Config).
 
 **Résultat de chaque exécution.** `backups/backup-status.log` reçoit une
 ligne par exécution, y compris un échec survenu dès les vérifications :
