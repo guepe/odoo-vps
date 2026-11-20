@@ -5,6 +5,14 @@ Les commandes du quotidien. Détails et procédures complètes :
 l'utilisateur `odoo` (groupe `docker`), **jamais avec `sudo`**, depuis
 `/srv/docker/odoo-vps`.
 
+**Pas de `docker compose` à la main dans `/srv/docker/odoo-vps` ni dans
+`~/apps/odoo-vps`** : le `compose.yaml` de ces dossiers est celui de
+l'ancienne installation (tags flottants, `pull` possible). Un
+`docker compose pull` ou `up` y casse l'accord avec les images figées de la
+plateforme. Pour la plateforme : les scripts, ou `pc <projet> …` ci-dessous.
+Mêmes règles pour Komodo : aucun Stack, Auto Update ni Auto Prune sur les
+projets `odoo-vps-*`.
+
 ## Mise en place (une fois, dans `~/.bashrc`)
 
 ```bash

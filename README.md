@@ -9,6 +9,15 @@ les secrets séparés, les projets/réseaux explicites et les procédures de
 migration, sauvegarde et rollback. Dimensionnement cible : **8 Go minimum,
 16 Go souhaitables**. Les instructions ci-dessous décrivent l'installation
 Odoo historique ; la cible n'est pas encore déployée.
+
+> **Attention : sur un serveur migré vers `/srv/docker`, le `compose.yaml` de
+> la racine de ce dépôt (et celui de `~/apps/odoo-vps`) appartient à
+> l'ancienne installation.** Ne jamais y lancer `docker compose pull`,
+> `up` ou `down`, ni le confier à un outil (Komodo : Stack, Auto Update) : il
+> utilise des tags flottants (`postgres:16`, `caddy:2`) et d'anciens noms de
+> conteneurs, sans rapport avec les images figées de la plateforme. Utiliser
+> les scripts `scripts/platform-*.sh` (voir
+> [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md)).
 Commandes du quotidien de la plateforme :
 [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md).
 
