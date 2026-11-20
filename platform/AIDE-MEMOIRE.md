@@ -12,6 +12,9 @@ l'ancienne installation (tags flottants, `pull` possible). Un
 plateforme. Pour la plateforme : les scripts, ou `pc <projet> …` ci-dessous.
 Mêmes règles pour Komodo : aucun Stack, Auto Update ni Auto Prune sur les
 projets `odoo-vps-*`.
+Ancienne installation mise en sommeil : `mv ~/apps/odoo-vps/compose.yaml{,.legacy}`.
+**Avant un rollback**, la remettre : `mv ~/apps/odoo-vps/compose.yaml{.legacy,}`
+(le script de migration refuse un dossier sans `compose.yaml`).
 
 ## Mise en place (une fois, dans `~/.bashrc`)
 

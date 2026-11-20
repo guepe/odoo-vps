@@ -327,6 +327,26 @@ scripts/platform-migrate-odoo.sh rollback    "$A" "$R"   # seulement si besoin
 scripts/platform-migrate-odoo.sh reset-copy  "$A" "$R"   # après un échec de freeze-copy
 ```
 
+**Ancienne installation mise en sommeil.** Une fois la migration validée,
+pour éviter qu'un `docker compose` (ou Komodo) la relance ou la mette à jour
+par erreur, renommer son fichier Compose :
+
+```bash
+mv "$A/compose.yaml" "$A/compose.yaml.legacy"      # mise en sommeil (le .env reste)
+```
+
+Le script refuse alors tout l'ancien dossier (« ancien dossier invalide :
+compose.yaml et .env attendus »), **y compris pour le rollback**. Pour revenir
+en arrière, remettre le fichier **avant** de lancer la phase :
+
+```bash
+mv "$A/compose.yaml.legacy" "$A/compose.yaml"      # puis seulement :
+scripts/platform-migrate-odoo.sh rollback "$A" "$R"
+```
+
+Après un rollback, laisser le fichier sous son nom d'origine : la source est
+de nouveau l'installation en service.
+
 Toujours avec l'utilisateur du groupe `docker`, **jamais avec `sudo`** : le
 script le refuse, car des fichiers créés en root bloqueraient la suite.
 
