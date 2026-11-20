@@ -37,7 +37,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 # root et bloqueraient les phases suivantes : l'utilisateur du groupe docker suffit.
 [[ "$(id -u)" -ne 0 ]] || die "ne pas lancer avec sudo ni en root : utiliser l'utilisateur du groupe docker"
 PHASE="$1"
-[[ "$2" == /* && -f "$2/compose.yaml" && -f "$2/.env" ]] || die "ancien dossier invalide : '$2' (compose.yaml et .env attendus)"
+[[ "$2" == /* && -f "$2/compose.yaml" && -f "$2/.env" ]] || {
+	[[ "$2" == /* && -f "$2/compose.yaml.legacy" ]] \
+		&& die "ancien dossier en sommeil : remettre son fichier Compose (mv '$2/compose.yaml.legacy' '$2/compose.yaml') puis relancer"
+	die "ancien dossier invalide : '$2' (compose.yaml et .env attendus)"
+}
 OLD="$(cd "$2" && pwd -P)"
 platform_init "$3"
 MIG="${ROOT}/backups/migration"

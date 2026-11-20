@@ -616,6 +616,13 @@ class MigrateOdooTest(PlatformCase):
         self.assertIn("phase inconnue", self.migrate("tout").stderr)
         self.assertIn("ancien dossier invalide", self.migrate("inventory", old=self.root / "absent").stderr)
 
+    def test_parked_legacy_install_is_explained(self):
+        sleeping = self.root / "sleeping"
+        sleeping.mkdir()
+        (sleeping / ".env").write_text("POSTGRES_USER=odoo\n")
+        (sleeping / "compose.yaml.legacy").write_text("services: {}\n")
+        self.assertIn("compose.yaml.legacy", self.migrate("rollback", old=sleeping).stderr)
+
     def test_phases_require_their_predecessors(self):
         self.assertIn("lancer d'abord la phase inventory", self.migrate("freeze-copy").stderr)
         self.assertIn("lancer d'abord inventory et freeze-copy", self.migrate("start").stderr)
