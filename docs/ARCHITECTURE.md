@@ -139,7 +139,7 @@ flowchart TB
   port publié sur l'hôte.
 - Le conteneur `odoo` est sur deux réseaux (proxy et base), de même que
   chaque site WordPress (proxy et MariaDB). Un site WordPress n'atteint jamais
-  PostgreSQL, ni Odoo MariaDB.
+  PostgreSQL, et Odoo n'atteint jamais MariaDB.
 - Le service `cli` (WP-CLI, profil `cli`) et le projet `backup` (restic) ne
   tournent qu'à la demande.
 - Chaque site a son propre utilisateur MariaDB, limité à sa base `wp_<site>`

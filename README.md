@@ -24,6 +24,7 @@ souhaitables**.
 .
 ├── platform/            # projets Compose (odoo, caddy, mariadb, wordpress, backup) et docs
 ├── scripts/             # scripts de la plateforme (platform-*.sh, wordpress.sh, ...)
+├── docs/                # architecture illustrée (schémas Mermaid)
 ├── tests/               # tests des scripts (python3 -m unittest tests.test_platform)
 ├── legacy/              # ancienne installation : scripts, docs, workflow désactivé
 ├── Dockerfile           # image Odoo (+ addons-requirements.txt), utilisée par la plateforme
