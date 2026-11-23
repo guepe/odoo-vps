@@ -6,6 +6,37 @@ automatique). Objectifs : simplicité, robustesse, reproductibilité,
 documentation complète. Dimensionnement : **8 Go de RAM minimum, 16 Go
 souhaitables**.
 
+## En un coup d'œil
+
+```mermaid
+flowchart LR
+    visiteur(["Visiteur"]) -- "HTTPS" --> caddy["Caddy<br/>seul point d'entrée"]
+    caddy --> odoo["Odoo 19"]
+    caddy --> wp["Sites WordPress"]
+    odoo --> pg[("PostgreSQL 16")]
+    wp --> maria[("MariaDB")]
+    scripts["scripts/ + cron"] -. "sauvegarde chiffrée" .-> s3[("Stockage S3")]
+    scripts -. "alertes" .-> tg["Telegram"]
+```
+
+Chaque brique est un projet Compose distinct, relié aux autres par des réseaux
+Docker explicites. Les bases n'exposent aucun port et ne sont joignables que
+par leurs applications.
+
+Le cycle d'exploitation, entièrement scripté :
+
+```mermaid
+flowchart LR
+    A["Surveillance<br/>toutes les 5 min"] --> B["Alerte Telegram<br/>au changement d'état"]
+    C["Sauvegarde<br/>chaque nuit"] --> D["Copie S3<br/>chiffrée"]
+    D --> E["Test de restauration<br/>chaque dimanche"]
+    E -- "résultat" --> A
+    C -- "statut" --> A
+```
+
+Schémas détaillés (réseaux, classes UML, séquences, états) :
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Où lire quoi
 
 | Besoin | Document |
