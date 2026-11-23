@@ -1,8 +1,8 @@
-# Installation sur un nouveau serveur
+# Installation sur un nouveau serveur (ancienne installation)
 
 Ce guide décrit l'installation Odoo historique. Pour le socle local de la
 future plateforme sous `/srv/docker` et les conditions de migration sans
-mise à niveau, voir [platform/README.md](platform/README.md). Aucun déplacement
+mise à niveau, voir [platform/README.md](../platform/README.md). Aucun déplacement
 n'est lancé par cette première étape ; ne pas appliquer ce guide à la cible
 comme s'il s'agissait d'une installation neuve.
 
@@ -113,7 +113,7 @@ mais ses modules restent introuvables.
 
 ## 4. Configurer Caddy
 
-**Production** : mets ton domaine dans [caddy/Caddyfile](caddy/Caddyfile)
+**Production** : mets ton domaine dans [caddy/Caddyfile](../caddy/Caddyfile)
 (`comics.belspace.net` actuellement). Caddy obtient et renouvelle le certificat
 tout seul, et redirige `http://` vers `https://`.
 

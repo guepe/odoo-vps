@@ -6,7 +6,7 @@ Mettre en place une plateforme Odoo Community moderne, reproductible et
 proche de l'expérience Odoo.sh, tout en restant totalement autonome.
 
 L'évolution acceptée vers une plateforme Odoo + WordPress est détaillée dans
-[platform/README.md](platform/README.md) : dépôt `odoo-vps` conservé,
+[platform/README.md](../platform/README.md) : dépôt `odoo-vps` conservé,
 configuration commune sans secrets, secrets par application, MariaDB partagée
 avec une base et un utilisateur par site, projets et réseaux explicites,
 sauvegarde cohérente et restauration testée avant migration. Son étape 1 est
