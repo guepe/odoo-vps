@@ -83,3 +83,11 @@ Detailed diagrams (networks, UML classes, sequences, states):
 shellcheck scripts/*.sh scripts/lib/*.sh legacy/scripts/*.sh
 python3 -m unittest tests.test_platform
 ```
+
+Secret detection before every commit (versioned hook, requires
+[gitleaks](https://github.com/gitleaks/gitleaks), `brew install gitleaks`),
+to enable once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```

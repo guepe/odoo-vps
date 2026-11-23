@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Hook pre-commit : bloque le commit si gitleaks détecte un secret dans les
+# fichiers indexés. Activation (une fois par clone) :
+#   git config core.hooksPath .githooks
+# Installation de gitleaks : brew install gitleaks (macOS) ou
+# https://github.com/gitleaks/gitleaks#installing
+set -euo pipefail
+
+if ! command -v gitleaks > /dev/null 2>&1; then
+	echo "[pre-commit] gitleaks introuvable : analyse des secrets IGNORÉE (brew install gitleaks)" >&2
+	exit 0
+fi
+
+exec gitleaks git --pre-commit --staged --redact --no-banner

@@ -80,3 +80,11 @@ Schémas détaillés (réseaux, classes UML, séquences, états) :
 shellcheck scripts/*.sh scripts/lib/*.sh legacy/scripts/*.sh
 python3 -m unittest tests.test_platform
 ```
+
+Détection de secrets avant chaque commit (hook versionné, nécessite
+[gitleaks](https://github.com/gitleaks/gitleaks), `brew install gitleaks`),
+à activer une fois par clone :
+
+```bash
+git config core.hooksPath .githooks
+```
