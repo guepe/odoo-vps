@@ -10,6 +10,7 @@ souhaitables**.
 
 | Besoin | Document |
 |---|---|
+| Vue d'ensemble illustrée (schémas, UML) | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Architecture, secrets, procédures (migration, sauvegarde, monitoring, WordPress) | [platform/README.md](platform/README.md) |
 | Commandes du quotidien | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) |
 | Répéter la migration sur un VPS de staging | [platform/STAGING.md](platform/STAGING.md) |
