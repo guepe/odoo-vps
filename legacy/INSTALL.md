@@ -1,5 +1,7 @@
 # Installation sur un nouveau serveur (ancienne installation)
 
+🇫🇷 Français · [🇬🇧 English](INSTALL.en.md)
+
 Ce guide décrit l'installation Odoo historique. Pour le socle local de la
 future plateforme sous `/srv/docker` et les conditions de migration sans
 mise à niveau, voir [platform/README.md](../platform/README.md). Aucun déplacement

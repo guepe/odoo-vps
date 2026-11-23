@@ -8,10 +8,10 @@ An illustrated overview of the **Odoo Community 19 + WordPress** platform under
 are reviewed and fixed like code.
 
 This document gives the big picture. Details, commands and safeguards are in
-[platform/README.md](../platform/README.md); day-to-day commands in
-[platform/AIDE-MEMOIRE.md](../platform/AIDE-MEMOIRE.md); the scripts in
-[SCRIPTS.md](../SCRIPTS.md). Those documents are in French, which is the
-reference; this page is its English translation.
+[platform/README.en.md](../platform/README.en.md); day-to-day commands in
+[platform/AIDE-MEMOIRE.en.md](../platform/AIDE-MEMOIRE.en.md); the scripts in
+[SCRIPTS.en.md](../SCRIPTS.en.md). The French documents are the reference; this page and
+those documents are translated (`*.en.md`).
 
 ## Contents
 
@@ -361,7 +361,7 @@ sequenceDiagram
 ```
 
 Contents of a set: see
-[platform/README.md](../platform/README.md#ensemble-de-sauvegarde) (French).
+[platform/README.en.md](../platform/README.en.md#backup-set).
 Safeguards: a lock prevents two simultaneous backups, the set is built in a
 `.partial` folder deleted on failure, nothing is purged until the S3 copy has
 succeeded.
@@ -530,7 +530,7 @@ flowchart TD
 ```
 
 The legacy install scripts (`legacy/scripts/`) are independent of these: see
-[legacy/README.md](../legacy/README.md).
+[legacy/README.en.md](../legacy/README.en.md).
 
 ---
 

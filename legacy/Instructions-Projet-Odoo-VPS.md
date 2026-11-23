@@ -1,5 +1,7 @@
 # Projet : Hébergement d'un Odoo personnel sur VPS (Docker)
 
+🇫🇷 Français · [🇬🇧 English](Instructions-Projet-Odoo-VPS.en.md)
+
 ## Objectif
 
 Mettre en place une plateforme Odoo Community moderne, reproductible et

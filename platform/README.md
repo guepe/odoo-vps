@@ -1,5 +1,7 @@
 # Socle de la plateforme sous /srv/docker
 
+🇫🇷 Français · [🇬🇧 English](README.en.md)
+
 Cette évolution conserve le dépôt **odoo-vps**. Elle vise Ubuntu 24.04,
 Docker Compose, Odoo 19 Community, PostgreSQL 16, Caddy et une MariaDB partagée
 pour WordPress. Dimensionnement : **8 Go de RAM minimum, 16 Go souhaitables**.

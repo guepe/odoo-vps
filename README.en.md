@@ -7,9 +7,8 @@ Docker Compose, PostgreSQL 16, shared MariaDB, Caddy (automatic HTTPS).
 Goals: simplicity, robustness, reproducibility, complete documentation.
 Sizing: **8 GB of RAM minimum, 16 GB recommended**.
 
-> The French documentation is the reference. This page and the
-> [architecture overview](docs/ARCHITECTURE.en.md) are translated; the detailed
-> procedures linked below are in French.
+> The French documentation is the reference; every document has an English
+> translation next to it (`*.en.md`), linked from its header.
 
 ## At a glance
 
@@ -40,18 +39,18 @@ flowchart LR
 ```
 
 Detailed diagrams (networks, UML classes, sequences, states):
-[docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md).
+[docs/ARCHITECTURE.en.en.md](docs/ARCHITECTURE.en.md).
 
 ## Where to read what
 
 | Need | Document |
 |---|---|
-| Illustrated overview (diagrams, UML) | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) ([FR](docs/ARCHITECTURE.md)) |
-| Architecture, secrets, procedures (migration, backup, monitoring, WordPress) | [platform/README.md](platform/README.md) (French) |
-| Day-to-day commands | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) (French) |
-| Rehearsing the migration on a staging VPS | [platform/STAGING.md](platform/STAGING.md) (French) |
-| Reference of the `scripts/` | [SCRIPTS.md](SCRIPTS.md) (French) |
-| Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) (French) |
+| Illustrated overview (diagrams, UML) | [docs/ARCHITECTURE.en.en.md](docs/ARCHITECTURE.en.md) ([FR](docs/ARCHITECTURE.md)) |
+| Architecture, secrets, procedures (migration, backup, monitoring, WordPress) | [platform/README.en.md](platform/README.en.md) |
+| Day-to-day commands | [platform/AIDE-MEMOIRE.en.md](platform/AIDE-MEMOIRE.en.md) |
+| Rehearsing the migration on a staging VPS | [platform/STAGING.en.md](platform/STAGING.en.md) |
+| Reference of the `scripts/` | [SCRIPTS.en.md](SCRIPTS.en.md) |
+| Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.en.md](legacy/README.en.md), [legacy/INSTALL.en.md](legacy/INSTALL.en.md), [legacy/SCRIPTS.en.md](legacy/SCRIPTS.en.md) |
 | Working rules of the repository | [AGENTS.md](AGENTS.md) |
 
 ## Layout
@@ -75,7 +74,7 @@ Detailed diagrams (networks, UML classes, sequences, states):
 > hand it to a tool (Komodo: Stack, Auto Update): it uses floating tags
 > (`postgres:16`, `caddy:2`) and old container names, unrelated to the
 > platform's pinned images. Use the `scripts/platform-*.sh` scripts (see
-> [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md)).
+> [platform/AIDE-MEMOIRE.en.md](platform/AIDE-MEMOIRE.en.md)).
 
 ## Checks
 

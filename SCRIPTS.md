@@ -1,5 +1,7 @@
 # Référence des scripts
 
+🇫🇷 Français · [🇬🇧 English](SCRIPTS.en.md)
+
 Scripts de la plateforme `/srv/docker` (Odoo + WordPress), dans
 [`scripts/`](scripts/) : ce qu'ils font, leurs paramètres, leurs prérequis et
 leurs effets. Architecture et procédures : [platform/README.md](platform/README.md) ;

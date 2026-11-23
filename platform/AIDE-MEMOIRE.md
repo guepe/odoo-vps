@@ -1,5 +1,7 @@
 # Aide-mémoire de la plateforme
 
+🇫🇷 Français · [🇬🇧 English](AIDE-MEMOIRE.en.md)
+
 Les commandes du quotidien. Détails et procédures complètes :
 [README.md](README.md) et [SCRIPTS.md](../SCRIPTS.md). Toujours avec
 l'utilisateur `odoo` (groupe `docker`), **jamais avec `sudo`**, depuis

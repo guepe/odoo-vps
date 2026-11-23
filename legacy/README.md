@@ -1,5 +1,7 @@
 # odoo-vps : ancienne installation (legacy)
 
+🇫🇷 Français · [🇬🇧 English](README.en.md)
+
 > Ce dossier regroupe l'ancienne installation Odoo seul (Compose à la racine
 > du dépôt, scripts dans `legacy/scripts/`). Pour la plateforme actuelle
 > `/srv/docker`, voir le [README racine](../README.md). Les commandes

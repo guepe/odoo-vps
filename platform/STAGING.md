@@ -1,5 +1,7 @@
 # Test de la plateforme sur le staging
 
+🇫🇷 Français · [🇬🇧 English](STAGING.en.md)
+
 Répétition générale, sur le VPS de staging, de tout ce qui a été testé en
 local : migration d'Odoo sans mise à niveau et rollback, opérations Odoo,
 WordPress, sauvegardes S3 et test de restauration, monitoring. Elle suit

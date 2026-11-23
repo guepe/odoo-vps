@@ -1,5 +1,7 @@
 # Référence des scripts de l'installation historique
 
+🇫🇷 Français · [🇬🇧 English](SCRIPTS.en.md)
+
 Scripts de [`legacy/scripts/`](scripts/), qui administrent l'installation Odoo
 historique (`compose.yaml` à la racine du dépôt). Pour la plateforme
 `/srv/docker`, voir [../SCRIPTS.md](../SCRIPTS.md).
