@@ -238,6 +238,7 @@ scripts/platform-monitor.sh <racine> --details   # liste chaque contrôle, sans 
 | Paramètre (`.env` commun) | Défaut | Rôle |
 |---|---|---|
 | `MONITOR_DISK_THRESHOLD` / `MONITOR_RAM_THRESHOLD` | `85` / `90` | Seuils (%) |
+| `MONITOR_LOAD_FACTOR` | `1.0` | Alerte si la charge à 1 min dépasse cœurs × facteur |
 | `MONITOR_HTTP_TIMEOUT` | `10` | Délai d'une requête HTTP (s) |
 | `MONITOR_ODOO_URL` | `http://127.0.0.1:8069` | Odoo en direct |
 | `MONITOR_PUBLIC_URL` | vide | Odoo public, via Caddy |

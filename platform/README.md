@@ -644,7 +644,7 @@ de sortie 1 tant qu'un problème est en cours.
 
 | Contrôle | Problème signalé |
 |---|---|
-| Disque de la racine (`df -P`), RAM et charge CPU (Linux, `/proc`) | au-delà des seuils |
+| Disque de la racine (`df -P`), RAM et charge CPU (Linux, `/proc`) | au-delà des seuils (`MONITOR_DISK_THRESHOLD`, `MONITOR_RAM_THRESHOLD`, charge à 1 min > cœurs × `MONITOR_LOAD_FACTOR`, défaut 1.0) |
 | Conteneurs : Caddy, Odoo + PostgreSQL, MariaDB (s'il y a des sites), chaque site | absent, arrêté, ou healthcheck en échec |
 | Odoo direct `/web/health?db_server_status=1` (`MONITOR_ODOO_URL`) | pas de réponse 200 (500 si PostgreSQL ne répond plus) |
 | Odoo public `MONITOR_PUBLIC_URL/web/health` (facultatif) | idem, y compris DNS, HTTPS et certificat |

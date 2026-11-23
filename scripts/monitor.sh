@@ -12,7 +12,8 @@ set -euo pipefail
 # Usage : scripts/monitor.sh
 # Variables (.env) : TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (obligatoires).
 # Optionnelles : MONITOR_DISK_THRESHOLD (défaut 85), MONITOR_RAM_THRESHOLD
-# (défaut 90), MONITOR_STATE_FILE (défaut ~/.odoo-vps-monitor.state),
+# (défaut 90), MONITOR_LOAD_FACTOR (défaut 1.0 : alerte si la charge à 1 min
+# dépasse nb de coeurs × facteur), MONITOR_STATE_FILE (défaut ~/.odoo-vps-monitor.state),
 # MONITOR_PUBLIC_URL (ex. https://comics.belspace.net ; vide = pas de
 # contrôle via Caddy), MONITOR_HTTP_TIMEOUT (secondes, défaut 10).
 
@@ -26,6 +27,7 @@ set +a
 STATE_FILE="${MONITOR_STATE_FILE:-$HOME/.odoo-vps-monitor.state}"
 DISK_THRESHOLD="${MONITOR_DISK_THRESHOLD:-85}"
 RAM_THRESHOLD="${MONITOR_RAM_THRESHOLD:-90}"
+LOAD_FACTOR="${MONITOR_LOAD_FACTOR:-1.0}"
 HTTP_TIMEOUT="${MONITOR_HTTP_TIMEOUT:-10}"
 
 touch "${STATE_FILE}"
@@ -64,8 +66,8 @@ fi
 # --- Charge CPU (load average 1 min vs nombre de coeurs) ---
 CPU_COUNT="$(nproc)"
 LOAD1="$(cut -d' ' -f1 /proc/loadavg)"
-if awk -v l="${LOAD1}" -v c="${CPU_COUNT}" 'BEGIN { exit !(l > c) }'; then
-	add_problem "cpu" "charge CPU à ${LOAD1} pour ${CPU_COUNT} coeur(s)"
+if awk -v l="${LOAD1}" -v c="${CPU_COUNT}" -v f="${LOAD_FACTOR}" 'BEGIN { exit !(l > c * f) }'; then
+	add_problem "cpu" "charge CPU à ${LOAD1} pour ${CPU_COUNT} coeur(s) (seuil ×${LOAD_FACTOR})"
 fi
 
 # --- Conteneurs Docker Compose ---

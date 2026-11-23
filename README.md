@@ -376,7 +376,8 @@ Tourne via cron toutes les 5 minutes sur le VPS :
 
 Variables (`.env`) : `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (voir
 ci-dessous). Optionnelles : `MONITOR_DISK_THRESHOLD` (défaut 85%),
-`MONITOR_RAM_THRESHOLD` (défaut 90%), `MONITOR_PUBLIC_URL` (vide par défaut),
+`MONITOR_RAM_THRESHOLD` (défaut 90%), `MONITOR_LOAD_FACTOR` (défaut 1.0 : alerte
+si la charge à 1 min dépasse cœurs × facteur), `MONITOR_PUBLIC_URL` (vide par défaut),
 `MONITOR_HTTP_TIMEOUT` (défaut 10 s).
 
 Pendant `scripts/update-modules.sh`, Odoo est arrêté volontairement : une

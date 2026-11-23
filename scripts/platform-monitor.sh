@@ -27,7 +27,8 @@ set -euo pipefail
 # Secrets (facultatifs) : <racine>/secrets/monitor/telegram_bot_token et
 # telegram_chat_id. Sans eux, rien n'est envoyé (affichage seulement).
 # Paramètres (.env commun), défauts entre parenthèses : MONITOR_DISK_THRESHOLD
-# (85), MONITOR_RAM_THRESHOLD (90), MONITOR_HTTP_TIMEOUT (10),
+# (85), MONITOR_RAM_THRESHOLD (90), MONITOR_LOAD_FACTOR (1.0 : alerte si la charge
+# à 1 min dépasse cœurs × facteur), MONITOR_HTTP_TIMEOUT (10),
 # MONITOR_ODOO_URL (http://127.0.0.1:8069), MONITOR_PUBLIC_URL (vide),
 # MONITOR_BACKUP_MAX_AGE_HOURS (26), MONITOR_RESTORE_TEST_MAX_AGE_DAYS (35),
 # MONITOR_DAILY_REPORT (07:30 ; « off » pour désactiver), MONITOR_TIMEZONE
@@ -53,6 +54,7 @@ setting() {
 }
 DISK_THRESHOLD="$(setting MONITOR_DISK_THRESHOLD 85)"
 RAM_THRESHOLD="$(setting MONITOR_RAM_THRESHOLD 90)"
+LOAD_FACTOR="$(setting MONITOR_LOAD_FACTOR 1.0)"
 HTTP_TIMEOUT="$(setting MONITOR_HTTP_TIMEOUT 10)"
 ODOO_URL="$(setting MONITOR_ODOO_URL http://127.0.0.1:8069)"
 PUBLIC_URL="$(setting MONITOR_PUBLIC_URL "")"
@@ -123,10 +125,10 @@ fi
 if [[ -r /proc/loadavg ]]; then
 	load="$(cut -d' ' -f1 /proc/loadavg)"
 	cpus="$(nproc)"
-	if awk -v l="${load}" -v c="${cpus}" 'BEGIN { exit !(l > c) }'; then
-		problem "cpu" "charge CPU à ${load} pour ${cpus} cœur(s)"
+	if awk -v l="${load}" -v c="${cpus}" -v f="${LOAD_FACTOR}" 'BEGIN { exit !(l > c * f) }'; then
+		problem "cpu" "charge CPU à ${load} pour ${cpus} cœur(s) (seuil ×${LOAD_FACTOR})"
 	else
-		ok "charge CPU : ${load} pour ${cpus} cœur(s)"
+		ok "charge CPU : ${load} pour ${cpus} cœur(s) (seuil ×${LOAD_FACTOR})"
 	fi
 fi
 
