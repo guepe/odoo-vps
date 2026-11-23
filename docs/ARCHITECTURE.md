@@ -1,5 +1,7 @@
 # Architecture de la plateforme
 
+🇫🇷 Français · [🇬🇧 English](ARCHITECTURE.en.md)
+
 Vue d'ensemble illustrée de la plateforme **Odoo Community 19 + WordPress**
 sous `/srv/docker`. Les schémas sont écrits en [Mermaid](https://mermaid.js.org/)
 (rendus directement par GitHub et par VS Code) : ils vivent dans le dépôt,

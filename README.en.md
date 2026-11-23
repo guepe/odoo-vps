@@ -1,0 +1,85 @@
+# odoo-vps
+
+🇫🇷 [Français](README.md) · 🇬🇧 English
+
+Self-hosted **Odoo Community 19 + WordPress** platform on an Ubuntu 24.04 VPS:
+Docker Compose, PostgreSQL 16, shared MariaDB, Caddy (automatic HTTPS).
+Goals: simplicity, robustness, reproducibility, complete documentation.
+Sizing: **8 GB of RAM minimum, 16 GB recommended**.
+
+> The French documentation is the reference. This page and the
+> [architecture overview](docs/ARCHITECTURE.en.md) are translated; the detailed
+> procedures linked below are in French.
+
+## At a glance
+
+```mermaid
+flowchart LR
+    visitor(["Visitor"]) -- "HTTPS" --> caddy["Caddy<br/>single entry point"]
+    caddy --> odoo["Odoo 19"]
+    caddy --> wp["WordPress sites"]
+    odoo --> pg[("PostgreSQL 16")]
+    wp --> maria[("MariaDB")]
+    scripts["scripts/ + cron"] -. "encrypted backup" .-> s3[("S3 storage")]
+    scripts -. "alerts" .-> tg["Telegram"]
+```
+
+Each building block is a separate Compose project, linked to the others by
+explicit Docker networks. The databases expose no port and are reachable only
+by their own applications.
+
+The operating cycle, fully scripted:
+
+```mermaid
+flowchart LR
+    A["Monitoring<br/>every 5 min"] --> B["Telegram alert<br/>on state change"]
+    C["Backup<br/>every night"] --> D["Encrypted<br/>S3 copy"]
+    D --> E["Restore test<br/>every Sunday"]
+    E -- "result" --> A
+    C -- "status" --> A
+```
+
+Detailed diagrams (networks, UML classes, sequences, states):
+[docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md).
+
+## Where to read what
+
+| Need | Document |
+|---|---|
+| Illustrated overview (diagrams, UML) | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) ([FR](docs/ARCHITECTURE.md)) |
+| Architecture, secrets, procedures (migration, backup, monitoring, WordPress) | [platform/README.md](platform/README.md) (French) |
+| Day-to-day commands | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) (French) |
+| Rehearsing the migration on a staging VPS | [platform/STAGING.md](platform/STAGING.md) (French) |
+| Reference of the `scripts/` | [SCRIPTS.md](SCRIPTS.md) (French) |
+| Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) (French) |
+| Working rules of the repository | [AGENTS.md](AGENTS.md) |
+
+## Layout
+
+```text
+.
+├── platform/            # Compose projects (odoo, caddy, mariadb, wordpress, backup) and docs
+├── scripts/             # platform scripts (platform-*.sh, wordpress.sh, ...)
+├── docs/                # illustrated architecture (Mermaid diagrams)
+├── tests/               # script tests (python3 -m unittest tests.test_platform)
+├── legacy/              # legacy install: scripts, docs, disabled workflow
+├── Dockerfile           # Odoo image (+ addons-requirements.txt), used by the platform
+├── compose.yaml         # legacy install Compose, do not use it on a migrated server
+├── caddy/, config/      # legacy install configuration
+└── addons/              # custom addons, not in Git (separate clones)
+```
+
+> **Warning: on a server migrated to `/srv/docker`, the `compose.yaml` at the
+> repository root (and the one in `~/apps/odoo-vps`) belongs to the legacy
+> install.** Never run `docker compose pull`, `up` or `down` there, and never
+> hand it to a tool (Komodo: Stack, Auto Update): it uses floating tags
+> (`postgres:16`, `caddy:2`) and old container names, unrelated to the
+> platform's pinned images. Use the `scripts/platform-*.sh` scripts (see
+> [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md)).
+
+## Checks
+
+```bash
+shellcheck scripts/*.sh scripts/lib/*.sh legacy/scripts/*.sh
+python3 -m unittest tests.test_platform
+```

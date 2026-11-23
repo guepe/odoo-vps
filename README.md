@@ -1,5 +1,7 @@
 # odoo-vps
 
+🇫🇷 Français · [🇬🇧 English](README.en.md)
+
 Plateforme auto-hébergée **Odoo Community 19 + WordPress** sur un VPS Ubuntu
 24.04 : Docker Compose, PostgreSQL 16, MariaDB partagée, Caddy (HTTPS
 automatique). Objectifs : simplicité, robustesse, reproductibilité,
