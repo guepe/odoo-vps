@@ -7,7 +7,7 @@ set -euo pipefail
 # stockage S3 via restic (service `backup-s3` de compose.yaml), puis applique
 # la rotation distante (quotidiennes / hebdomadaires / mensuelles).
 #
-# Usage : scripts/backup.sh
+# Usage : legacy/scripts/backup.sh
 # Prérequis : la stack (compose.yaml) doit être démarrée (service postgres up).
 #
 # Variables optionnelles (.env) :
@@ -22,7 +22,7 @@ set -euo pipefail
 # Prévu pour être appelé depuis une tâche planifiée sur le VPS. Code de sortie
 # non nul si une étape échoue (locale ou distante).
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 if [[ -f .env ]]; then
 	set -a

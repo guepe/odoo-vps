@@ -76,7 +76,7 @@ Docker Compose
 Le service `odoo` construit sa propre image (`Dockerfile`) au lieu d'utiliser
 l'image officielle telle quelle, pour pouvoir installer les dépendances
 Python requises par les addons personnalisés (`addons-requirements.txt`).
-`docker compose up --build` (déjà dans `scripts/deploy.sh`) reconstruit
+`docker compose up --build` (déjà dans `legacy/scripts/deploy.sh`) reconstruit
 l'image automatiquement si besoin — rapide grâce au cache Docker quand rien
 n'a changé.
 
@@ -121,7 +121,7 @@ celui-ci), qui se connecte en SSH au VPS et lance :
 
 ```bash
 cd addons/comics-collections && git pull
-cd ~/apps/odoo-vps && scripts/update-modules.sh
+cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh
 ```
 
 ### Comics-collections-pro
@@ -156,14 +156,14 @@ même temps :
 
 ```bash
 cd ~/apps/odoo-vps
-git pull && scripts/deploy.sh          # addons_path -> /mnt/extra-addons/*
+git pull && legacy/scripts/deploy.sh          # addons_path -> /mnt/extra-addons/*
 # deploy key comics-collections-pro : voir INSTALL.md, étape 2
 git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git addons/comics-collections-pro
 git -C addons/comics-collections pull  # retire l'ancienne copie de comic_shop
-scripts/update-modules.sh              # recharge comic_shop depuis le dépôt pro
+legacy/scripts/update-modules.sh              # recharge comic_shop depuis le dépôt pro
 ```
 
-### Mettre à jour des modules (`scripts/update-modules.sh`)
+### Mettre à jour des modules (`legacy/scripts/update-modules.sh`)
 
 `compose.yaml` contient un service ponctuel `odoo-update` (profil `update`,
 jamais lancé par `docker compose up`) qui exécute
@@ -172,9 +172,9 @@ service `odoo` (même image, mêmes volumes, connexion Postgres via
 l'entrypoint) : aucun identifiant à passer sur la ligne de commande.
 
 ```bash
-scripts/update-modules.sh                 # comics_collections,comic_datasource,comic_shop
-scripts/update-modules.sh mon_module      # autre(s) module(s), séparés par des virgules
-scripts/update-modules.sh all             # tous les modules installés
+legacy/scripts/update-modules.sh                 # comics_collections,comic_datasource,comic_shop
+legacy/scripts/update-modules.sh mon_module      # autre(s) module(s), séparés par des virgules
+legacy/scripts/update-modules.sh all             # tous les modules installés
 ```
 
 Le script arrête le service `odoo` (`docker compose stop odoo`), lance
@@ -202,19 +202,19 @@ Piège rencontré et corrigé : `docker compose exec` sur le conteneur déjà
 lancé contourne l'entrypoint de l'image Odoo (qui traduit les variables
 d'environnement `HOST`/`USER`/`PASSWORD` en connexion Postgres) — la
 commande de mise à jour doit utiliser `docker compose run --rm`, comme
-`scripts/init-db.sh` et `scripts/update-modules.sh`, pas `exec`.
+`legacy/scripts/init-db.sh` et `legacy/scripts/update-modules.sh`, pas `exec`.
 
 ## Démarrage (local / test)
 
 ```bash
-scripts/deploy.sh
+legacy/scripts/deploy.sh
 ```
 
 Une seule commande : génère `.env` et `config/odoo.conf` avec des secrets
 aléatoires s'ils n'existent pas encore, prépare les permissions de
 `filestore/`, démarre Docker Compose, puis initialise la base au tout premier
 lancement (voir "Initialisation de la base" ci-dessous). Idempotent —
-relançable après un `git pull` sans rien casser (voir `scripts/deploy.sh`).
+relançable après un `git pull` sans rien casser (voir `legacy/scripts/deploy.sh`).
 
 Odoo est accessible :
 - via Caddy (flux normal) : `http://localhost` (port 80)
@@ -232,8 +232,8 @@ aléatoirement.
 
 ## Initialisation de la base
 
-Faite automatiquement par `scripts/deploy.sh` au tout premier lancement (peut
-aussi être lancée seule : `scripts/init-db.sh`). Crée et installe la base
+Faite automatiquement par `legacy/scripts/deploy.sh` au tout premier lancement (peut
+aussi être lancée seule : `legacy/scripts/init-db.sh`). Crée et installe la base
 unique `odoo` (module `base`, sans données de démo), puis affiche un mot de
 passe admin **temporaire** — à changer immédiatement après la première
 connexion (`Réglages > Mon profil > Changer le mot de passe`).
@@ -270,7 +270,7 @@ permissions de son volume au démarrage.
 ## Sauvegardes
 
 ```bash
-scripts/backup.sh
+legacy/scripts/backup.sh
 ```
 
 Dump PostgreSQL (`pg_dumpall`, compressé) + archive du filestore, dans
@@ -306,7 +306,7 @@ sauvegarde locale uniquement.
 Mise en place : créer un bucket et une clé d'accès chez le fournisseur,
 renseigner `RESTIC_REPOSITORY`, `AWS_DEFAULT_REGION`, `RESTIC_PASSWORD` (ex.
 `openssl rand -base64 32`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` dans
-`.env` (voir `.env.example`), puis lancer `scripts/backup.sh`.
+`.env` (voir `.env.example`), puis lancer `legacy/scripts/backup.sh`.
 
 Compatible avec tout stockage S3. Le fournisseur se choisit uniquement par
 l'endpoint et la région, sans changer de code :
@@ -330,14 +330,14 @@ Commandes utiles :
 ```bash
 docker compose --profile backup run --rm backup-s3 snapshots   # lister
 docker compose --profile backup run --rm backup-s3 stats       # volume
-scripts/fetch-s3-backup.sh                                     # récupérer la dernière
+legacy/scripts/fetch-s3-backup.sh                                     # récupérer la dernière
 ```
 
 `fetch-s3-backup.sh` reconstruit `backups/<horodatage>-s3/` au même format
 qu'une sauvegarde locale (`db.sql.gz` + `filestore.tar.gz`), sans toucher à
 la base ni au filestore en service. On restaure ensuite avec la procédure
 d'[INSTALL.md](INSTALL.md#migrer-les-données-dun-ancien-serveur). Pour un
-snapshot précis : `scripts/fetch-s3-backup.sh <id_db> <id_filestore>`.
+snapshot précis : `legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore>`.
 
 Limite : sur macOS (Docker Desktop), restic peut échouer à lire le filestore
 monté (`input/output error`), un problème propre au partage de fichiers de
@@ -350,7 +350,7 @@ probablement évoluer vers un dump par base.
 ## Monitoring
 
 ```bash
-scripts/monitor.sh
+legacy/scripts/monitor.sh
 ```
 
 Vérifie disque (partition racine), RAM, charge CPU, état des conteneurs
@@ -371,7 +371,7 @@ Envoie une alerte Telegram **uniquement au changement d'état**
 Tourne via cron toutes les 5 minutes sur le VPS :
 
 ```
-*/5 * * * * /home/odoo/apps/odoo-vps/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
+*/5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
 Variables (`.env`) : `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (voir
@@ -380,7 +380,7 @@ ci-dessous). Optionnelles : `MONITOR_DISK_THRESHOLD` (défaut 85%),
 si la charge à 1 min dépasse cœurs × facteur), `MONITOR_PUBLIC_URL` (vide par défaut),
 `MONITOR_HTTP_TIMEOUT` (défaut 10 s).
 
-Pendant `scripts/update-modules.sh`, Odoo est arrêté volontairement : une
+Pendant `legacy/scripts/update-modules.sh`, Odoo est arrêté volontairement : une
 alerte, puis sa résolution, sont donc normales si le cron tombe pendant la
 mise à jour.
 
@@ -427,7 +427,7 @@ dans le dépôt. S'il fuit, BotFather permet de le régénérer (`/revoke`).
 ## Provisioning du VPS (Phase 1)
 
 ```bash
-ssh root@<ip> 'bash -s' -- <nom_utilisateur> < scripts/bootstrap.sh
+ssh root@<ip> 'bash -s' -- <nom_utilisateur> < legacy/scripts/bootstrap.sh
 ```
 
 A exécuter une seule fois, en root, sur un VPS Ubuntu 24.04 neuf. Met à jour
@@ -452,17 +452,17 @@ serveur), sous l'alias SSH `github.com-odoo-vps` dans `~/.ssh/config`.
 # sur le VPS, première fois seulement
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
-scripts/deploy.sh   # génère les secrets, démarre la stack, initialise la base
+legacy/scripts/deploy.sh   # génère les secrets, démarre la stack, initialise la base
 ```
 
 ## Déploiement automatique (CI/CD)
 
 Chaque push sur `main` déclenche [.github/workflows/deploy.yml](.github/workflows/deploy.yml) :
-GitHub Actions se connecte en SSH au VPS et lance `git pull && scripts/deploy.sh`.
+GitHub Actions se connecte en SSH au VPS et lance `git pull && legacy/scripts/deploy.sh`.
 
 Sécurité : la clé SSH utilisée par l'Action est dédiée et restreinte côté VPS.
 Dans `~/.ssh/authorized_keys` de l'utilisateur `odoo`, l'option `command=`
-force l'exécution de `git pull && scripts/deploy.sh` **quelle que soit la
+force l'exécution de `git pull && legacy/scripts/deploy.sh` **quelle que soit la
 commande demandée par le client** (`no-pty`, `no-port-forwarding`,
 `no-X11-forwarding`, `no-agent-forwarding` en plus) : même si le secret GitHub
 `VPS_SSH_KEY` fuitait, il ne donnerait accès à rien d'autre qu'à relancer ce
@@ -486,7 +486,7 @@ de bases. Chaque push sur `main` déploie automatiquement (GitHub Actions).
 Provisioning (Phase 1) validé en conditions réelles. Dépôt GitHub privé en
 place avec deploy key.
 
-Sauvegardes : le script (`scripts/backup.sh`) existe et est testé (copie S3
+Sauvegardes : le script (`legacy/scripts/backup.sh`) existe et est testé (copie S3
 via restic testée contre un serveur S3 local, pas encore contre un vrai
 fournisseur), mais sa
 planification (cron sur le VPS) est volontairement mise en pause — à

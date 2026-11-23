@@ -4,16 +4,16 @@ set -euo pipefail
 # Déploie et démarre la stack sur un environnement déjà cloné (VPS ou local) :
 # génère .env et config/odoo.conf si absents (secrets aléatoires), corrige les
 # permissions de filestore/, démarre Docker Compose, puis initialise la base
-# Odoo au tout premier lancement (voir scripts/init-db.sh).
+# Odoo au tout premier lancement (voir legacy/scripts/init-db.sh).
 #
 # Prérequis : dépôt déjà cloné, Docker + Docker Compose installés (voir
-# scripts/bootstrap.sh sur un VPS neuf).
+# legacy/scripts/bootstrap.sh sur un VPS neuf).
 #
-# Usage : scripts/deploy.sh
+# Usage : legacy/scripts/deploy.sh
 # Idempotent : relançable (après un `git pull`) sans régénérer les secrets ni
 # ré-initialiser une base déjà existante.
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 if [[ -f .env ]]; then
 	echo "[deploy] .env déjà présent, conservé tel quel"
@@ -75,7 +75,7 @@ if [[ "${DB_EXISTS}" == "1" ]]; then
 	echo "[deploy] base 'odoo' déjà initialisée, init-db.sh non relancé"
 else
 	echo "[deploy] première initialisation de la base"
-	scripts/init-db.sh
+	legacy/scripts/init-db.sh
 fi
 
 echo "[deploy] terminé."

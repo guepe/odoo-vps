@@ -9,10 +9,10 @@ set -euo pipefail
 # effet de bord si une étape a déjà été faite.
 #
 # Usage (depuis la machine locale, sans copier le script sur le VPS) :
-#   ssh root@<ip> 'bash -s' -- <nom_utilisateur> < scripts/bootstrap.sh
+#   ssh root@<ip> 'bash -s' -- <nom_utilisateur> < legacy/scripts/bootstrap.sh
 #
 # Usage (script déjà copié sur le VPS) :
-#   sudo scripts/bootstrap.sh <nom_utilisateur>
+#   sudo legacy/scripts/bootstrap.sh <nom_utilisateur>
 
 ADMIN_USER="${1:-odoo}"
 

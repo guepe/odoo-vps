@@ -6,13 +6,13 @@ set -euo pipefail
 # environnement (local ou VPS), après un premier `docker compose up -d` et
 # avec config/odoo.conf déjà en place (list_db = False, dbfilter = ^odoo$).
 #
-# Usage : scripts/init-db.sh
+# Usage : legacy/scripts/init-db.sh
 #
 # Affiche un mot de passe admin temporaire à la fin : à changer immédiatement
 # après la première connexion (Réglages > Mon profil > Changer le mot de
 # passe).
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 DB_NAME="odoo"
 ADMIN_LOGIN="admin"

@@ -37,7 +37,7 @@ lancer une seule fois. Il est idempotent.
 **Cas A : accès `root` par clé (VPS neuf)**, depuis ta machine locale :
 
 ```bash
-ssh root@<ip> 'bash -s' -- odoo < scripts/bootstrap.sh
+ssh root@<ip> 'bash -s' -- odoo < legacy/scripts/bootstrap.sh
 ```
 
 **Cas B : utilisateur sudo avec mot de passe (machine maison)**. Le script ne
@@ -45,7 +45,7 @@ peut pas être envoyé par `stdin`, parce que `sudo` a besoin d'un terminal pour
 demander le mot de passe. Il faut le copier puis le lancer avec `ssh -t` :
 
 ```bash
-scp scripts/bootstrap.sh <user>@<ip>:/tmp/bootstrap.sh
+scp legacy/scripts/bootstrap.sh <user>@<ip>:/tmp/bootstrap.sh
 ssh -t <user>@<ip> 'sudo bash /tmp/bootstrap.sh odoo'
 ```
 
@@ -150,7 +150,7 @@ Pour avoir du HTTPS avec un certificat auto-signé (avertissement du navigateur
 ## 5. Déployer
 
 ```bash
-scripts/deploy.sh
+legacy/scripts/deploy.sh
 ```
 
 Le script :
@@ -200,7 +200,7 @@ Les étapes suivantes ne servent à rien sur une machine de test.
 2. Ajoute la tâche cron avec `crontab -e` :
 
 ```
-*/5 * * * * /home/odoo/apps/odoo-vps/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
+*/5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
 ### Déploiement automatique (GitHub Actions)
@@ -219,9 +219,9 @@ Sur le serveur, ajoute les clés publiques dans `~/.ssh/authorized_keys`.
 Chacune est restreinte par `command=` à une seule commande :
 
 ```
-command="cd ~/apps/odoo-vps && git pull && scripts/deploy.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha odoo-vps
-command="cd ~/apps/odoo-vps/addons/comics-collections && git pull && cd ~/apps/odoo-vps && scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections
-command="cd ~/apps/odoo-vps/addons/comics-collections-pro && git pull && cd ~/apps/odoo-vps && scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections-pro
+command="cd ~/apps/odoo-vps && git pull && legacy/scripts/deploy.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha odoo-vps
+command="cd ~/apps/odoo-vps/addons/comics-collections && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections
+command="cd ~/apps/odoo-vps/addons/comics-collections-pro && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections-pro
 ```
 
 Le dépôt `Comics-collections-pro` n'a pas encore de workflow `deploy.yml`.
@@ -250,13 +250,13 @@ serveur existant, remplace l'étape 5 par la procédure ci-dessous.
 
 ```bash
 cd ~/apps/odoo-vps
-scripts/backup.sh          # crée backups/<horodatage>/db.sql.gz + filestore.tar.gz
+legacy/scripts/backup.sh          # crée backups/<horodatage>/db.sql.gz + filestore.tar.gz
 ```
 
 Si l'ancien serveur est perdu mais que la copie S3 était active, récupère la
 sauvegarde depuis S3 sur le nouveau serveur à la place : remets l'ancien
 `.env` (il contient `RESTIC_PASSWORD` et les accès S3), puis lance
-`scripts/fetch-s3-backup.sh`. Il crée `backups/<horodatage>-s3/` au même
+`legacy/scripts/fetch-s3-backup.sh`. Il crée `backups/<horodatage>-s3/` au même
 format, et la suite de la procédure est identique.
 
 Copie sur le nouveau serveur, dans `~/apps/odoo-vps/` :
@@ -284,7 +284,7 @@ docker compose up -d --wait postgres
 gunzip -c "$B/db.sql.gz" | docker compose exec -T postgres psql -U odoo -d postgres
 
 # reste de la stack : deploy.sh voit que la base existe et ne la réinitialise pas
-scripts/deploy.sh
+legacy/scripts/deploy.sh
 ```
 
 Pendant la restauration, une erreur `role "odoo" already exists` peut
@@ -292,7 +292,7 @@ apparaître. Elle est normale et sans conséquence.
 
 Termine par les étapes 6 et 7. Pour l'étape 6, une mise à jour suffit à la
 place de `-i`, puisque les modules sont déjà installés dans la base restaurée :
-`scripts/update-modules.sh`.
+`legacy/scripts/update-modules.sh`.
 
 ## Dépannage
 
@@ -336,7 +336,7 @@ Solutions, de la plus propre à la plus rapide :
    sudo systemctl restart docker
    ```
 
-Relance ensuite `scripts/deploy.sh`.
+Relance ensuite `legacy/scripts/deploy.sh`.
 
 ### Erreur HTTP 500 juste après l'installation
 

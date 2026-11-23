@@ -8,8 +8,8 @@ set -euo pipefail
 # Ne touche ni à la base ni au filestore en service.
 #
 # Usage :
-#   scripts/fetch-s3-backup.sh                       # dernières sauvegardes
-#   scripts/fetch-s3-backup.sh <id_db> <id_filestore> # snapshots précis
+#   legacy/scripts/fetch-s3-backup.sh                       # dernières sauvegardes
+#   legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore> # snapshots précis
 #
 # Lister les snapshots disponibles :
 #   docker compose --profile backup run --rm backup-s3 snapshots
@@ -18,7 +18,7 @@ set -euo pipefail
 # AWS_SECRET_ACCESS_KEY (et AWS_DEFAULT_REGION si le fournisseur l'exige).
 # Ne nécessite pas que la stack soit démarrée.
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 if [[ -f .env ]]; then
 	set -a

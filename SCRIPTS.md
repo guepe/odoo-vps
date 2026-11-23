@@ -333,10 +333,10 @@ d'administration, Docker, firewall et Fail2ban.
 
 ```bash
 # depuis la machine locale, VPS neuf avec accès root par clé
-ssh root@<ip> 'bash -s' -- <utilisateur> < scripts/bootstrap.sh
+ssh root@<ip> 'bash -s' -- <utilisateur> < legacy/scripts/bootstrap.sh
 
 # script déjà présent sur la machine
-sudo scripts/bootstrap.sh <utilisateur>
+sudo legacy/scripts/bootstrap.sh <utilisateur>
 ```
 
 | Paramètre | Défaut | Rôle |
@@ -369,7 +369,7 @@ Déploie ou met à jour la stack sur une machine où le dépôt est déjà clon�
 C'est la commande lancée par la CI/CD à chaque push sur `main`.
 
 ```bash
-scripts/deploy.sh
+legacy/scripts/deploy.sh
 ```
 
 Étapes :
@@ -403,7 +403,7 @@ Crée la base Odoo unique `odoo` et définit le mot de passe de l'utilisateur
 `admin`.
 
 ```bash
-scripts/init-db.sh
+legacy/scripts/init-db.sh
 ```
 
 Étapes :
@@ -428,9 +428,9 @@ mot de passe admin**. `deploy.sh` ne l'appelle que si la base n'existe pas.
 Met à jour des modules Odoo dans la base (`-u`), puis redémarre Odoo.
 
 ```bash
-scripts/update-modules.sh                  # modules par défaut
-scripts/update-modules.sh mod_a,mod_b      # liste explicite
-scripts/update-modules.sh all              # tous les modules installés
+legacy/scripts/update-modules.sh                  # modules par défaut
+legacy/scripts/update-modules.sh mod_a,mod_b      # liste explicite
+legacy/scripts/update-modules.sh all              # tous les modules installés
 ```
 
 | Variable (`.env`) | Défaut | Rôle |
@@ -460,7 +460,7 @@ Sauvegarde la base et le filestore en local. Si S3 est configuré, envoie aussi
 une copie chiffrée vers un stockage S3 (restic).
 
 ```bash
-scripts/backup.sh
+legacy/scripts/backup.sh
 ```
 
 | Variable (`.env`) | Défaut | Rôle |
@@ -505,8 +505,8 @@ format d'une sauvegarde locale**. Ne touche ni à la base ni au filestore en
 service.
 
 ```bash
-scripts/fetch-s3-backup.sh                         # dernières sauvegardes
-scripts/fetch-s3-backup.sh <id_db> <id_filestore>  # snapshots précis
+legacy/scripts/fetch-s3-backup.sh                         # dernières sauvegardes
+legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore>  # snapshots précis
 
 # lister les snapshots disponibles (et leurs id)
 docker compose --profile backup run --rm backup-s3 snapshots
@@ -535,8 +535,8 @@ Surveille le serveur et envoie une alerte Telegram **seulement quand l'état
 change** : quand un problème apparaît, puis quand il est résolu.
 
 ```bash
-scripts/monitor.sh
-# cron : */5 * * * * /home/odoo/apps/odoo-vps/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
+legacy/scripts/monitor.sh
+# cron : */5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
 | Variable (`.env`) | Défaut | Rôle |

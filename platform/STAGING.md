@@ -44,7 +44,7 @@ représentatives. Espace libre conseillé : au moins 3 fois la taille de
 ## 1. Sauvegarde de sécurité de l'existant
 
 ```bash
-cd "$A" && scripts/backup.sh && cd -
+cd "$A" && legacy/scripts/backup.sh && cd -
 ```
 
 Attendu : `backups/<horodatage>/db.sql.gz` et `filestore.tar.gz` dans `$A`.

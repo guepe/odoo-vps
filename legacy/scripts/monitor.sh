@@ -9,7 +9,7 @@ set -euo pipefail
 # Linux/VPS uniquement (utilise df --output, /proc/loadavg). Prévu pour
 # tourner via cron toutes les 5 minutes.
 #
-# Usage : scripts/monitor.sh
+# Usage : legacy/scripts/monitor.sh
 # Variables (.env) : TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (obligatoires).
 # Optionnelles : MONITOR_DISK_THRESHOLD (défaut 85), MONITOR_RAM_THRESHOLD
 # (défaut 90), MONITOR_LOAD_FACTOR (défaut 1.0 : alerte si la charge à 1 min
@@ -17,7 +17,7 @@ set -euo pipefail
 # MONITOR_PUBLIC_URL (ex. https://comics.belspace.net ; vide = pas de
 # contrôle via Caddy), MONITOR_HTTP_TIMEOUT (secondes, défaut 10).
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 set -a
 # shellcheck disable=SC1091

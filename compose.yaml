@@ -43,7 +43,7 @@ services:
   # (image, variables HOST/USER/PASSWORD traduites par l'entrypoint, volumes,
   # y compris ceux de compose.override.yaml) : pas d'identifiants à passer à
   # la main, contrairement à un `docker exec ... --db_host -r -w`.
-  # Usage : scripts/update-modules.sh (lance ce service puis redémarre odoo).
+  # Usage : legacy/scripts/update-modules.sh (lance ce service puis redémarre odoo).
   odoo-update:
     extends:
       service: odoo
@@ -63,7 +63,7 @@ services:
 
   # Sauvegarde distante chiffrée (restic -> stockage S3) : conteneur ponctuel,
   # jamais démarré par `docker compose up` (profil "backup"). Utilisé par
-  # scripts/backup.sh (envoi) et scripts/fetch-s3-backup.sh (récupération).
+  # legacy/scripts/backup.sh (envoi) et legacy/scripts/fetch-s3-backup.sh (récupération).
   # Inactif tant que RESTIC_REPOSITORY n'est pas renseigné dans .env.
   # Les valeurs par défaut vides (`:-`) évitent les avertissements de
   # `docker compose` sur les variables absentes quand S3 n'est pas utilisé.

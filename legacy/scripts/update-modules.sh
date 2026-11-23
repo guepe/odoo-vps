@@ -17,14 +17,14 @@ set -euo pipefail
 # `docker exec` sur le conteneur odoo : l'entrypoint est contourné.
 #
 # Usage :
-#   scripts/update-modules.sh                  # modules par défaut (Comics-collections)
-#   scripts/update-modules.sh mod_a,mod_b      # liste explicite
-#   scripts/update-modules.sh all              # tous les modules installés
+#   legacy/scripts/update-modules.sh                  # modules par défaut (Comics-collections)
+#   legacy/scripts/update-modules.sh mod_a,mod_b      # liste explicite
+#   legacy/scripts/update-modules.sh all              # tous les modules installés
 #
 # Défauts surchargeables via .env : ODOO_DB (odoo), ODOO_UPDATE_MODULES.
 # Idempotent : relancer une mise à jour déjà appliquée ne change rien.
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 if [[ $# -gt 0 ]]; then
 	export ODOO_UPDATE_MODULES="$1"
