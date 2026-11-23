@@ -12,7 +12,7 @@ Prévoir aussi l'espace pour la source, la cible et une restauration complète.
 Compose, les chemins persistants et la séparation des secrets. Les scripts
 `prepare-platform.sh` et `check-platform.sh` ne démarrent aucun service.
 Le Compose racine, son `.env`, ses données, ses scripts de déploiement et le
-workflow GitHub restent ceux de l'installation historique. Ne pas les utiliser
+workflow GitHub (rangés dans `legacy/`) restent ceux de l'installation historique. Ne pas les utiliser
 pour administrer la cible. Le `.env` historique conserve temporairement ses
 secrets ; leur déplacement aura lieu lors de la migration, sans les régénérer.
 
