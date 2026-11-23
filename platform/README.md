@@ -16,10 +16,6 @@ workflow GitHub (rangés dans `legacy/`) restent ceux de l'installation historiq
 pour administrer la cible. Le `.env` historique conserve temporairement ses
 secrets ; leur déplacement aura lieu lors de la migration, sans les régénérer.
 
-Le travail WordPress antérieur est conservé dans la branche locale
-`wip/wordpress-per-site-v1`, commit `d22b610`. Elle sert de référence et ne doit
-pas être fusionnée telle quelle. Aucun de ses fichiers n'a été supprimé.
-
 Les étapes suivantes sont distinctes de ce premier commit :
 
 1. Socle local et validation statique : livré.
