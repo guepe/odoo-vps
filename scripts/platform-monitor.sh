@@ -177,6 +177,10 @@ if docker info > /dev/null 2>&1; then
 	for site in ${SITES}; do
 		check_services "odoo-vps-wp-${site}" "WordPress ${site}" wordpress
 	done
+	if [[ -n "$(env_var COUCHDB_IMAGE)" ]]; then
+		check_services odoo-vps-couchdb "CouchDB" couchdb
+		check_image COUCHDB_IMAGE "$(env_var COUCHDB_IMAGE)" COUCHDB_IMAGE
+	fi
 
 	for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE; do
 		check_image "${var}" "$(env_var "${var}")" "${var}"

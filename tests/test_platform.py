@@ -739,6 +739,22 @@ class RestoreCompletenessTest(PlatformCase):
         self.assertIn("contrôle par rapport à la plateforme ignoré", result.stderr)
         self.assertNotIn("ensemble incomplet", result.stderr)
 
+    COUCHDB = {"couchdb/data.tar": "tar", "couchdb/local.tar": "tar"}
+
+    def test_couchdb_announced_but_missing(self):
+        result = self.restore(self.make_set(self.now_id(), self.ODOO, expected=["odoo", "couchdb"]))
+        self.assertIn("couchdb(annoncé)", result.stderr)
+
+    def test_couchdb_data_on_platform_but_missing_from_set(self):
+        (self.root / "couchdb/data/_dbs.couch").write_text("x")
+        result = self.restore(self.make_set(self.now_id(), self.SITE))
+        self.assertIn("couchdb(données présentes sur la plateforme)", result.stderr)
+
+    def test_set_with_only_couchdb_is_not_empty(self):
+        result = self.restore(self.make_set(self.now_id(), self.COUCHDB, expected=["couchdb"]))
+        self.assertIn("ensemble complet : couchdb", result.stderr)
+        self.assertNotIn("ensemble vide", result.stderr)
+
     def test_complete_set_passes_completeness(self):
         (self.root / "odoo/postgres/PG_VERSION").write_text("16\n")
         site = self.root / "wordpress/blog"

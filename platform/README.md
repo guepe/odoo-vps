@@ -511,10 +511,11 @@ Un identifiant unique (`AAAAMMJJTHHMMSSZ`, UTC) pour tout le contenu :
 | `wordpress/<site>/db.sql` | `mariadb-dump --single-transaction --quick --routines --events --triggers` ; `--lock-tables` si le site a des tables non InnoDB |
 | `wordpress/<site>/grants.sql`, `site.env` | utilisateur et droits du site, paramètres |
 | `wordpress/<site>/html.tar` | site complet (cœur, extensions, médias, `wp-config.php`) |
+| `couchdb/data.tar`, `couchdb/local.tar` | CouchDB (Obsidian) : données et réglages (dont le compte administrateur), copie à chaud ; seulement si CouchDB est utilisé |
 | `caddy/caddy.tar` | Caddyfile, `sites/`, certificats et état ACME |
 | `secrets.tar`, `platform.env` | secrets de toutes les applications, `.env` commun |
 | `images/*.tar` | images exactes, seulement avec `--images` |
-| `manifest.txt` | ce que l'ensemble doit contenir (`attendu=odoo`, `attendu=wordpress:<site>`, relevé sur la plateforme avant la sauvegarde), versions (PostgreSQL, Odoo, MariaDB, WordPress), images du `.env` et images réellement utilisées par chaque conteneur, commits des addons et du dépôt |
+| `manifest.txt` | ce que l'ensemble doit contenir (`attendu=odoo`, `attendu=couchdb`, `attendu=wordpress:<site>`, relevé sur la plateforme avant la sauvegarde), versions (PostgreSQL, Odoo, MariaDB, WordPress), images du `.env` et images réellement utilisées par chaque conteneur, commits des addons et du dépôt |
 | `SHA256SUMS` | empreinte de chaque fichier |
 
 Les archives de fichiers sont créées par un conteneur root sans réseau (image
@@ -779,10 +780,17 @@ requête) se placent dans un autre fichier de `local.d/`. Exposition : ajouter
 un site au Caddyfile, par exemple
 `obsidian.exemple.be { reverse_proxy couchdb-app:5984 }`.
 
-Limites de cette étape : la sauvegarde (`platform-backup.sh`, copie S3 incluse),
-son test de restauration et le monitoring de CouchDB ne sont **pas encore**
-faits ; `couchdb/data` n'est donc pas protégé tant que l'étape suivante
-n'est pas réalisée.
+**Sauvegarde.** Sans configuration : si CouchDB a des données (ou tourne),
+`platform-backup.sh` ajoute `couchdb/data.tar` et `couchdb/local.tar` à
+l'ensemble, donc à la copie S3. Copie à chaud : les fichiers de CouchDB ne sont
+qu'ajoutés en fin de fichier, une copie interrompue se relit au dernier état
+cohérent. **Test de restauration.** `platform-restore-test.sh` démarre l'image
+enregistrée dans l'ensemble sur les données restaurées, réseau isolé, avec un
+administrateur propre au test (le mot de passe sauvegardé est haché), et exige
+`/_up` à 200 et des bases visibles si l'ensemble contient des fichiers de base.
+Un CouchDB annoncé ou présent sur la plateforme mais absent de l'ensemble fait
+échouer le test. **Monitoring.** Conteneur (en marche, sain) et image présente,
+si `COUCHDB_IMAGE` est renseigné.
 
 ## Migration WordPress et DNS
 

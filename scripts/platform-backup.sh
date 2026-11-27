@@ -10,6 +10,7 @@ set -euo pipefail
 #     wordpress/<site>/db.sql                dump cohérent de la base du site
 #     wordpress/<site>/grants.sql            utilisateur et droits du site
 #     wordpress/<site>/html.tar, site.env    site complet, paramètres
+#     couchdb/data.tar, couchdb/local.tar    CouchDB (Obsidian) : données, réglages
 #     caddy/caddy.tar                        Caddyfile, sites, certificats
 #     secrets.tar, platform.env              secrets et paramètres communs
 #     images/*.tar                           images exactes (option --images)
@@ -120,6 +121,11 @@ SITES="$(all_sites)"
 for site in ${SITES}; do
 	manifest "attendu=wordpress:${site}"
 done
+EXPECT_COUCHDB=0
+if couchdb_has_data || is_running couchdb couchdb; then
+	EXPECT_COUCHDB=1
+	manifest "attendu=couchdb"
+fi
 
 # --- Odoo : PostgreSQL, filestore, addons ---
 STEP="Odoo"
@@ -192,6 +198,23 @@ if [[ -n "${SITES}" ]]; then
 	done
 fi
 
+# --- CouchDB (Obsidian LiveSync) ---
+# Copie à chaud : les fichiers de CouchDB ne sont qu'ajoutés en fin de fichier,
+# une copie interrompue en cours d'écriture se relit au dernier état cohérent.
+STEP="CouchDB"
+if [[ "${EXPECT_COUCHDB}" -eq 1 ]]; then
+	# Jamais de montage d'une source absente : Docker la créerait en root.
+	[[ -d "${ROOT}/couchdb/data" && -d "${ROOT}/couchdb/local.d" ]] \
+		|| die "CouchDB est utilisé mais ${ROOT}/couchdb/data ou local.d est absent"
+	mkdir -p "${WORK}/couchdb"
+	log "CouchDB : données"
+	root_tar "${ROOT}/couchdb/data" "${WORK}/couchdb/data.tar"
+	log "CouchDB : réglages"
+	root_tar "${ROOT}/couchdb/local.d" "${WORK}/couchdb/local.tar"
+else
+	log "CouchDB : non utilisé, ignoré"
+fi
+
 # --- Caddy, secrets, paramètres communs ---
 STEP="Caddy, secrets, empreintes"
 if [[ -f "${ROOT}/caddy/Caddyfile" ]]; then
@@ -204,7 +227,7 @@ root_tar "${ROOT}/secrets" "${WORK}/secrets.tar"
 cp "${ROOT}/.env" "${WORK}/platform.env"
 
 # Images : références du .env et images réellement utilisées par les conteneurs.
-for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE RESTIC_IMAGE; do
+for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE MARIADB_IMAGE COUCHDB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE RESTIC_IMAGE; do
 	manifest "env_${var}=$(env_var "${var}")"
 done
 while read -r container; do
@@ -214,7 +237,7 @@ done < <(docker ps --filter "name=^odoo-vps-" --format '{{.Names}}' | sort)
 
 if [[ "${WITH_IMAGES}" -eq 1 ]]; then
 	mkdir -p "${WORK}/images"
-	for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE RESTIC_IMAGE; do
+	for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE MARIADB_IMAGE COUCHDB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE RESTIC_IMAGE; do
 		image="$(env_var "${var}")"
 		[[ -n "${image}" ]] || continue
 		log "image ${var}"

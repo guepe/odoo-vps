@@ -11,7 +11,8 @@ set -euo pipefail
 #
 # Vérifie : empreintes ; Odoo (rôles et bases importés, modules installés,
 # chaque fichier joint référencé présent dans le filestore, réponses HTTP
-# /web/health et /web/login) ; chaque site WordPress (import avec son propre
+# /web/health et /web/login) ; CouchDB (démarrage sur les données restaurées,
+# réponse à /_up, bases présentes) ; chaque site WordPress (import avec son propre
 # utilisateur et ses seuls droits, options présentes, réponse HTTP de
 # wp-login.php). Odoo démarre sans tâches planifiées, WordPress sans WP-Cron.
 #
@@ -115,6 +116,7 @@ has_component() {
 			&& compgen -G "${SET}/odoo/db-*.sql" > /dev/null ;;
 		wordpress:*) [[ -s "${SET}/wordpress/${1#wordpress:}/db.sql" \
 			&& -s "${SET}/wordpress/${1#wordpress:}/html.tar" ]] ;;
+		couchdb) [[ -s "${SET}/couchdb/data.tar" && -s "${SET}/couchdb/local.tar" ]] ;;
 		*) return 1 ;;
 	esac
 }
@@ -126,6 +128,9 @@ done < <(sed -n 's/^attendu=//p' "${SET}/manifest.txt")
 if [[ "$(get_var "${SET}/manifest.txt" platform_root)" == "${ROOT}" ]]; then
 	if pg_has_data && ! has_component odoo; then
 		MISSING="${MISSING} odoo(données présentes sur la plateforme)"
+	fi
+	if couchdb_has_data && ! has_component couchdb; then
+		MISSING="${MISSING} couchdb(données présentes sur la plateforme)"
 	fi
 	set_time="$(set_epoch "${SET_ID}")"
 	for site in $(all_sites); do
@@ -139,8 +144,8 @@ else
 	log "ensemble d'une autre racine : contrôle par rapport à la plateforme ignoré"
 fi
 [[ -z "${MISSING}" ]] || fail "ensemble incomplet, absent :${MISSING}"
-if ! has_component odoo && ! compgen -G "${SET}/wordpress/*/db.sql" > /dev/null; then
-	fail "ensemble vide : ni Odoo ni site WordPress"
+if ! has_component odoo && ! has_component couchdb && ! compgen -G "${SET}/wordpress/*/db.sql" > /dev/null; then
+	fail "ensemble vide : ni Odoo, ni CouchDB, ni site WordPress"
 fi
 log "ensemble complet : $(sed -n 's/^attendu=//p' "${SET}/manifest.txt" | tr '\n' ' ')"
 
@@ -269,6 +274,41 @@ if [[ -n "${SITES}" ]]; then
 		log "WordPress ${site} : ${tables} tables, siteurl ${siteurl}, wp-login.php répond 200"
 		DETAILS="${DETAILS}wp:${site}:tables=${tables} "
 	done
+fi
+
+# --- CouchDB ---
+if [[ -f "${SET}/couchdb/data.tar" ]]; then
+	couch_image="$(image_of COUCHDB_IMAGE)"
+	[[ -n "${couch_image}" ]] || fail "CouchDB : COUCHDB_IMAGE absente de platform.env"
+	mkdir -p "${TMP}/couchdb/data" "${TMP}/couchdb/local.d"
+	tar -xf "${SET}/couchdb/data.tar" -C "${TMP}/couchdb/data"
+	tar -xf "${SET}/couchdb/local.tar" -C "${TMP}/couchdb/local.d"
+	# Administrateur propre au test : le mot de passe de la sauvegarde est
+	# haché, il ne permet pas de se connecter. Copie jetable : rien n'est modifié
+	# dans l'ensemble.
+	couch_password="$(openssl rand -hex 16)"
+	printf '[admins]\nrestoretest = %s\n' "${couch_password}" > "${TMP}/couchdb/local.d/99-restoretest.ini"
+	# Copie de test : l'utilisateur du conteneur (couchdb) doit pouvoir y écrire.
+	chmod -R a+rwX "${TMP}/couchdb"
+	couch="${TAG}-couchdb"
+	log "CouchDB : démarrage sur les données restaurées (${couch_image})"
+	docker run -d --pull never --name "${couch}" --network "${NETWORK}" \
+		-v "${TMP}/couchdb/data:/opt/couchdb/data" \
+		-v "${TMP}/couchdb/local.d:/opt/couchdb/etc/local.d" \
+		"${couch_image}" > /dev/null
+	couch_auth="Authorization: Basic $(printf 'restoretest:%s' "${couch_password}" | base64 | tr -d '\n')"
+	up_ok() { [[ "$(http_status "http://${couch}:5984/_up" --header "${couch_auth}")" == 200 ]]; }
+	wait_for "CouchDB /_up" up_ok
+	databases="$(docker run --rm --pull never --network "${NETWORK}" --entrypoint wget "${PROBE_IMAGE}" \
+		-q -O - -T 10 --header "${couch_auth}" "http://${couch}:5984/_all_dbs")"
+	# Des fichiers de base d'utilisateur dans la sauvegarde, mais aucune base
+	# visible : les données n'ont pas été relues.
+	files="$(tar -tf "${SET}/couchdb/data.tar" | grep -c '^\./shards/.*\.couch$' || true)"
+	if [[ "${files}" -gt 0 && "${databases}" == "[]" ]]; then
+		fail "CouchDB : ${files} fichier(s) de base dans la sauvegarde mais _all_dbs est vide"
+	fi
+	log "CouchDB : /_up répond 200, bases : ${databases}"
+	DETAILS="${DETAILS}couchdb:fichiers=${files} "
 fi
 
 RESULT="SUCCÈS"

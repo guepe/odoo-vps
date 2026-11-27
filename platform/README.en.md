@@ -511,10 +511,11 @@ A unique identifier (`AAAAMMJJTHHMMSSZ`, UTC) for all the content:
 | `wordpress/<site>/db.sql` | `mariadb-dump --single-transaction --quick --routines --events --triggers`; `--lock-tables` if the site has non-InnoDB tables |
 | `wordpress/<site>/grants.sql`, `site.env` | the site's user and grants, settings |
 | `wordpress/<site>/html.tar` | complete site (core, plugins, media, `wp-config.php`) |
+| `couchdb/data.tar`, `couchdb/local.tar` | CouchDB (Obsidian): data and settings (including the administrator account), hot copy; only if CouchDB is used |
 | `caddy/caddy.tar` | Caddyfile, `sites/`, certificates and ACME state |
 | `secrets.tar`, `platform.env` | secrets of all applications, common `.env` |
 | `images/*.tar` | exact images, only with `--images` |
-| `manifest.txt` | what the set must contain (`attendu=odoo`, `attendu=wordpress:<site>`, recorded on the platform before the backup), versions (PostgreSQL, Odoo, MariaDB, WordPress), images from the `.env` and images actually used by each container, commits of the addons and the repository |
+| `manifest.txt` | what the set must contain (`attendu=odoo`, `attendu=couchdb`, `attendu=wordpress:<site>`, recorded on the platform before the backup), versions (PostgreSQL, Odoo, MariaDB, WordPress), images from the `.env` and images actually used by each container, commits of the addons and the repository |
 | `SHA256SUMS` | fingerprint of each file |
 
 The file archives are created by a root container without network (Caddy
@@ -778,9 +779,16 @@ settings recommended by LiveSync (CORS, `require_valid_user`, request sizes)
 go in another file of `local.d/`. Exposure: add a site to the Caddyfile, for
 example `obsidian.example.be { reverse_proxy couchdb-app:5984 }`.
 
-Limits of this step: backup (`platform-backup.sh`, S3 copy included), its
-restore test and CouchDB monitoring are **not done yet**; `couchdb/data` is
-therefore not protected until the next step is completed.
+**Backup.** No configuration needed: if CouchDB has data (or is running),
+`platform-backup.sh` adds `couchdb/data.tar` and `couchdb/local.tar` to the set,
+and so to the S3 copy. Hot copy: CouchDB files are only appended to, an
+interrupted copy is read back at the last consistent state. **Restore test.**
+`platform-restore-test.sh` starts the image recorded in the set on the restored
+data, on an isolated network, with a test-only administrator (the saved password
+is hashed), and requires `/_up` to return 200 and databases to be visible when
+the set contains database files. A CouchDB announced or present on the platform
+but missing from the set fails the test. **Monitoring.** Container (running,
+healthy) and image present, if `COUCHDB_IMAGE` is set.
 
 ## WordPress migration and DNS
 

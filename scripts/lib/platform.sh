@@ -118,6 +118,13 @@ pg_has_data() {
 	[[ -f "${dir}/PG_VERSION" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
 }
 
+# Données CouchDB (Obsidian) présentes ? Même règle que PostgreSQL : le dossier
+# appartient à l'utilisateur du conteneur, illisible veut dire initialisé.
+couchdb_has_data() {
+	local dir="${ROOT}/couchdb/data"
+	[[ -f "${dir}/_dbs.couch" || -f "${dir}/_nodes.couch" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
+}
+
 # Date (secondes epoch) d'un identifiant d'ensemble AAAAMMJJTHHMMSSZ (UTC),
 # avec GNU date ou BSD date ; 0 si illisible.
 set_epoch() {
