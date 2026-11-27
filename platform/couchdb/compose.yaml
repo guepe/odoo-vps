@@ -1,9 +1,10 @@
 # CouchDB (synchronisation Obsidian, plugin Self-hosted LiveSync).
 # Service facultatif : démarré seulement si COUCHDB_IMAGE est renseigné.
 #
-# Aucun port publié sur l'hôte : CouchDB n'est joignable que par Caddy, via le
-# réseau proxy (alias couchdb-app, port 5984). CouchDB a sa propre
-# authentification ; Caddy fournit le HTTPS exigé par LiveSync.
+# Joignable de deux façons, jamais publiquement : par Caddy, via le réseau
+# proxy (alias couchdb-app, port 5984), et sur l'hôte seulement
+# (127.0.0.1:5984), par exemple pour `tailscale serve`. CouchDB a sa propre
+# authentification ; Caddy ou Tailscale fournissent le HTTPS exigé par LiveSync.
 #
 # Compte administrateur : dans <racine>/couchdb/local.d/10-admin.ini (voir
 # platform/README.md). CouchDB 3 refuse de démarrer sans administrateur.
@@ -16,6 +17,10 @@ services:
     image: ${COUCHDB_IMAGE:?Renseigner l'image CouchDB validée dans le .env commun}
     pull_policy: never
     restart: unless-stopped
+    ports:
+      # Sur l'hôte seulement. Adresse changeable si le port est déjà pris
+      # (COUCHDB_LOCAL_ADDRESS dans le .env commun).
+      - "${COUCHDB_LOCAL_ADDRESS:-127.0.0.1:5984}:5984"
     volumes:
       - type: bind
         source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/couchdb/data

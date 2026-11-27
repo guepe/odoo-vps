@@ -195,7 +195,9 @@ class PlatformTest(PlatformCase):
         service = couch["services"]["couchdb"]
         self.assertEqual(service["image"], IMAGES["COUCHDB_IMAGE"])
         self.assertEqual(service["pull_policy"], "never")
-        self.assertNotIn("ports", service)
+        # Publié sur l'hôte seulement, jamais sur toutes les interfaces.
+        self.assertEqual([(port["host_ip"], port["target"]) for port in service["ports"]],
+                         [("127.0.0.1", 5984)])
         self.assertEqual(set(service["networks"]), {"proxy"})
         self.assertTrue(couch["networks"]["proxy"]["external"])
         self.assertEqual(couch["networks"]["proxy"], self.compose("caddy")["networks"]["proxy"])

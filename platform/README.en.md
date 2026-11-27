@@ -754,8 +754,10 @@ Optional service: `platform/couchdb/compose.yaml` (project `odoo-vps-couchdb`),
 for the Obsidian *Self-hosted LiveSync* plugin. It is only used when
 `COUCHDB_IMAGE` is set in the common `.env`.
 
-- No published port: CouchDB is only reachable through Caddy, on the `proxy`
-  network (alias `couchdb-app`, port 5984). LiveSync requires HTTPS, provided by Caddy.
+- Never publicly exposed: reachable through Caddy, on the `proxy` network (alias
+  `couchdb-app`, port 5984), and on the host only (`127.0.0.1:5984`, adjustable with
+  `COUCHDB_LOCAL_ADDRESS`), for example for `tailscale serve`. LiveSync requires
+  HTTPS, provided by Caddy or Tailscale.
 - Data in `<root>/couchdb/data`, settings in `<root>/couchdb/local.d/`
   (folders created by `prepare-platform.sh`).
 - Image pinned by digest, `pull_policy: never`, updated with
