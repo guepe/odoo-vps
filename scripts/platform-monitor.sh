@@ -8,8 +8,8 @@ set -euo pipefail
 # Contrôles :
 #   - disque de la racine, RAM et charge CPU (RAM/CPU : Linux, via /proc) ;
 #   - conteneurs de chaque projet en marche et, s'ils ont un healthcheck,
-#     sains : Caddy, Odoo + PostgreSQL, MariaDB (s'il y a des sites), chaque
-#     site WordPress ;
+#     sains : Caddy, Odoo + PostgreSQL, MariaDB (s'il y a des sites), CouchDB
+#     (si COUCHDB_IMAGE est renseigné), chaque site WordPress ;
 #   - HTTP : Odoo en direct (/web/health?db_server_status=1), Odoo public
 #     (MONITOR_PUBLIC_URL), chaque site WordPress (WP_HEALTH_URL de son
 #     site.env, sinon <premier domaine>/wp-login.php) ;

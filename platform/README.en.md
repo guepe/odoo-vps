@@ -644,7 +644,7 @@ code 1 as long as a problem is ongoing.
 | Check | Problem reported |
 |---|---|
 | Root disk (`df -P`), RAM and CPU load (Linux, `/proc`) | beyond the thresholds (`MONITOR_DISK_THRESHOLD`, `MONITOR_RAM_THRESHOLD`, 1-min load > cores × `MONITOR_LOAD_FACTOR`, default 1.0) |
-| Containers: Caddy, Odoo + PostgreSQL, MariaDB (if there are sites), each site | missing, stopped, or healthcheck failing |
+| Containers: Caddy, Odoo + PostgreSQL, MariaDB (if there are sites), CouchDB (if `COUCHDB_IMAGE` is set), each site | missing, stopped, or healthcheck failing |
 | Odoo direct `/web/health?db_server_status=1` (`MONITOR_ODOO_URL`) | no 200 response (500 if PostgreSQL no longer responds) |
 | Odoo public `MONITOR_PUBLIC_URL/web/health` (optional) | same, including DNS, HTTPS and certificate |
 | Each WordPress site: `WP_HEALTH_URL` from `site.env`, otherwise `<premier domaine>/wp-login.php` | no 200 response (500 if MariaDB no longer responds) |
