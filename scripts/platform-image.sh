@@ -11,7 +11,7 @@ set -euo pipefail
 #   scripts/platform-image.sh <racine> <VARIABLE> <image:tag>
 #   scripts/platform-image.sh <racine> WORDPRESS_IMAGE <image:tag> --site <site>
 #
-# VARIABLE : CADDY_IMAGE, MARIADB_IMAGE, WORDPRESS_IMAGE, WORDPRESS_CLI_IMAGE,
+# VARIABLE : CADDY_IMAGE, MARIADB_IMAGE, COUCHDB_IMAGE, WORDPRESS_IMAGE, WORDPRESS_CLI_IMAGE,
 # RESTIC_IMAGE. ODOO_IMAGE et POSTGRES_IMAGE sont refusées : leur changement
 # touche aux données (mise à niveau d'Odoo ou de PostgreSQL) et suit une
 # procédure planifiée (platform/README.md).
@@ -27,7 +27,7 @@ VAR="$2"
 TAG="$3"
 
 case "${VAR}" in
-	CADDY_IMAGE | MARIADB_IMAGE | WORDPRESS_IMAGE | WORDPRESS_CLI_IMAGE | RESTIC_IMAGE) ;;
+	CADDY_IMAGE | MARIADB_IMAGE | COUCHDB_IMAGE | WORDPRESS_IMAGE | WORDPRESS_CLI_IMAGE | RESTIC_IMAGE) ;;
 	ODOO_IMAGE | POSTGRES_IMAGE)
 		die "${VAR} : changement refusé ici (mise à niveau applicative ou de base, procédure planifiée)" ;;
 	*) die "variable inconnue : ${VAR}" ;;
@@ -65,6 +65,7 @@ log "retour arrière possible : ancienne valeur dans ${ROOT}/backups/image-chang
 case "${VAR}" in
 	CADDY_IMAGE) project="caddy" ;;
 	MARIADB_IMAGE) project="mariadb" ;;
+	COUCHDB_IMAGE) project="couchdb" ;;
 	*) project="" ;;
 esac
 log "à appliquer après une sauvegarde (scripts/platform-backup.sh ${ROOT}) :"

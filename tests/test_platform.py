@@ -16,6 +16,7 @@ IMAGES = {
     "POSTGRES_IMAGE": "sha256:" + "2" * 64,
     "CADDY_IMAGE": "caddy@sha256:" + "3" * 64,
     "MARIADB_IMAGE": "mariadb@sha256:" + "4" * 64,
+    "COUCHDB_IMAGE": "couchdb@sha256:" + "7" * 64,
     "WORDPRESS_IMAGE": "wordpress@sha256:" + "5" * 64,
     "WORDPRESS_CLI_IMAGE": "wordpress@sha256:" + "6" * 64,
 }
@@ -187,6 +188,20 @@ class PlatformTest(PlatformCase):
         self.assertNotEqual(odoo["networks"]["database"]["name"], maria["networks"]["database"]["name"])
         for model in [odoo, maria, caddy]:
             self.assertTrue(all(network["external"] for network in model["networks"].values()))
+
+    def test_couchdb_is_private_behind_proxy_with_pinned_image(self):
+        self.provide_fixtures()
+        couch = self.compose("couchdb")
+        service = couch["services"]["couchdb"]
+        self.assertEqual(service["image"], IMAGES["COUCHDB_IMAGE"])
+        self.assertEqual(service["pull_policy"], "never")
+        self.assertNotIn("ports", service)
+        self.assertEqual(set(service["networks"]), {"proxy"})
+        self.assertTrue(couch["networks"]["proxy"]["external"])
+        self.assertEqual(couch["networks"]["proxy"], self.compose("caddy")["networks"]["proxy"])
+        for mount in service["volumes"]:
+            self.assertTrue(Path(mount["source"]).is_relative_to(self.root))
+            self.assertTrue((Path(mount["source"])).is_dir())
 
     def test_compose_output_does_not_contain_secret_values(self):
         self.provide_fixtures()

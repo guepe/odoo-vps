@@ -39,6 +39,20 @@ for project in caddy odoo mariadb; do
 	echo "[check-platform] ${project} : configuration valide, images immuables"
 done
 
+# CouchDB (Obsidian) : facultatif, validé seulement si COUCHDB_IMAGE est renseigné.
+couchdb_image="$(sed -n 's/^COUCHDB_IMAGE=//p' "${PLATFORM_DIR}/.env" | tail -n 1 | tr -d "'\"")"
+if [[ -n "${couchdb_image}" ]]; then
+	compose=(docker compose --env-file "${PLATFORM_DIR}/.env"
+		--project-name odoo-vps-couchdb
+		--file "${REPO_DIR}/platform/couchdb/compose.yaml")
+	"${compose[@]}" config --quiet
+	if [[ ! "${couchdb_image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
+		echo "[check-platform] couchdb : une référence d'image immuable est obligatoire (sha256)" >&2
+		exit 1
+	fi
+	echo "[check-platform] couchdb : configuration valide, image immuable"
+fi
+
 # Copie S3 (platform/backup) : validée seulement si elle est configurée.
 if [[ -s "${PLATFORM_DIR}/secrets/backup/restic_repository" ]]; then
 	for required in restic_password aws_credentials; do

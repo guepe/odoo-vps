@@ -245,7 +245,7 @@ scripts/platform-image.sh <racine> WORDPRESS_IMAGE <image:tag> --site <site>
 Télécharge le tag explicite, écrit son digest (`dépôt@sha256:...`) dans le
 `.env` commun ou le `site.env` du site, consigne l'ancienne valeur dans
 `backups/image-changes.log`, puis affiche la commande de redémarrage à lancer
-après une sauvegarde. Variables : `CADDY_IMAGE`, `MARIADB_IMAGE`,
+après une sauvegarde. Variables : `CADDY_IMAGE`, `MARIADB_IMAGE`, `COUCHDB_IMAGE`,
 `WORDPRESS_IMAGE`, `WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE` ; `ODOO_IMAGE` et
 `POSTGRES_IMAGE` refusées. Idempotent : sans effet si le digest est déjà
 celui configuré. Ne redémarre aucun service.

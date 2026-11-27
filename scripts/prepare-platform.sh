@@ -30,7 +30,7 @@ fi
 for directory in \
 	caddy/data caddy/config caddy/sites \
 	odoo/addons odoo/filestore odoo/postgres \
-	mariadb/data wordpress backups \
+	mariadb/data couchdb/data couchdb/local.d wordpress backups \
 	secrets/odoo secrets/mariadb secrets/wordpress secrets/backup secrets/monitor; do
 	mkdir -p "${PLATFORM_DIR}/${directory}"
 done

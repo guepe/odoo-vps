@@ -734,7 +734,7 @@ valeur dans `<racine>/backups/image-changes.log`. Il ne redémarre rien et
 affiche la commande à lancer **après une sauvegarde**. Retour arrière :
 remettre l'ancienne valeur du journal et relancer la même commande.
 
-Images acceptées : `CADDY_IMAGE`, `MARIADB_IMAGE`, `WORDPRESS_IMAGE`,
+Images acceptées : `CADDY_IMAGE`, `MARIADB_IMAGE`, `COUCHDB_IMAGE`, `WORDPRESS_IMAGE`,
 `WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE`. `ODOO_IMAGE` et `POSTGRES_IMAGE` sont
 refusées : leur changement touche aux données (mise à niveau d'Odoo ou de
 PostgreSQL) et suit une procédure planifiée, avec sauvegarde et test de
@@ -746,6 +746,43 @@ Tests : refus vérifiés sans moteur Docker (images porteuses de données,
 variable inconnue, tag absent ou déjà figé, `--site` mal employé, site
 inconnu). Intégration locale : écriture du digest de `caddy:2`, deuxième
 passage sans changement, journal, référence acceptée par Compose.
+
+## CouchDB pour Obsidian (LiveSync)
+
+Service facultatif : `platform/couchdb/compose.yaml` (projet `odoo-vps-couchdb`),
+pour le plugin Obsidian *Self-hosted LiveSync*. Il n'est utilisé que si
+`COUCHDB_IMAGE` est renseigné dans le `.env` commun.
+
+- Aucun port publié : CouchDB n'est joignable que par Caddy, sur le réseau
+  `proxy` (alias `couchdb-app`, port 5984). LiveSync exige HTTPS, fourni par Caddy.
+- Données dans `<racine>/couchdb/data`, réglages dans `<racine>/couchdb/local.d/`
+  (dossiers créés par `prepare-platform.sh`).
+- Image figée par digest, `pull_policy: never`, mise à jour par
+  `scripts/platform-image.sh <racine> COUCHDB_IMAGE couchdb:3`.
+
+Mise en service :
+
+```bash
+R=/srv/docker
+scripts/platform-image.sh "$R" COUCHDB_IMAGE couchdb:3
+# Administrateur (obligatoire, CouchDB 3 refuse de démarrer sans) :
+printf '[admins]\nadmin = <mot-de-passe-fort>\n' > "$R/couchdb/local.d/10-admin.ini"
+chmod 600 "$R/couchdb/local.d/10-admin.ini"
+scripts/check-platform.sh "$R"
+docker compose --env-file "$R/.env" --project-name odoo-vps-couchdb \
+  --file platform/couchdb/compose.yaml up -d --wait
+```
+
+CouchDB remplace le mot de passe en clair par son haché au premier démarrage.
+Les réglages recommandés par LiveSync (CORS, `require_valid_user`, tailles de
+requête) se placent dans un autre fichier de `local.d/`. Exposition : ajouter
+un site au Caddyfile, par exemple
+`obsidian.exemple.be { reverse_proxy couchdb-app:5984 }`.
+
+Limites de cette étape : la sauvegarde (`platform-backup.sh`, copie S3 incluse),
+son test de restauration et le monitoring de CouchDB ne sont **pas encore**
+faits ; `couchdb/data` n'est donc pas protégé tant que l'étape suivante
+n'est pas réalisée.
 
 ## Migration WordPress et DNS
 

@@ -1,0 +1,46 @@
+# CouchDB (synchronisation Obsidian, plugin Self-hosted LiveSync).
+# Service facultatif : démarré seulement si COUCHDB_IMAGE est renseigné.
+#
+# Aucun port publié sur l'hôte : CouchDB n'est joignable que par Caddy, via le
+# réseau proxy (alias couchdb-app, port 5984). CouchDB a sa propre
+# authentification ; Caddy fournit le HTTPS exigé par LiveSync.
+#
+# Compte administrateur : dans <racine>/couchdb/local.d/10-admin.ini (voir
+# platform/README.md). CouchDB 3 refuse de démarrer sans administrateur.
+# Données : <racine>/couchdb/data, sauvegardées avec le reste de la plateforme.
+
+name: odoo-vps-couchdb
+
+services:
+  couchdb:
+    image: ${COUCHDB_IMAGE:?Renseigner l'image CouchDB validée dans le .env commun}
+    pull_policy: never
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/couchdb/data
+        target: /opt/couchdb/data
+        bind:
+          create_host_path: false
+      # Réglages locaux (administrateur, CORS) ; CouchDB réécrit le mot de
+      # passe haché dans ce dossier au premier démarrage : lecture-écriture.
+      - type: bind
+        source: ${PLATFORM_ROOT}/couchdb/local.d
+        target: /opt/couchdb/etc/local.d
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5984/_up"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      proxy:
+        aliases:
+          - couchdb-app
+
+networks:
+  proxy:
+    external: true
+    name: odoo-vps-proxy

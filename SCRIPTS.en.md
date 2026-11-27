@@ -241,7 +241,7 @@ scripts/platform-image.sh <racine> WORDPRESS_IMAGE <image:tag> --site <site>
 Pulls the explicit tag, writes its digest (`dépôt@sha256:...`) into the common
 `.env` or the site's `site.env`, records the old value in
 `backups/image-changes.log`, then displays the restart command to run after a
-backup. Variables: `CADDY_IMAGE`, `MARIADB_IMAGE`, `WORDPRESS_IMAGE`,
+backup. Variables: `CADDY_IMAGE`, `MARIADB_IMAGE`, `COUCHDB_IMAGE`, `WORDPRESS_IMAGE`,
 `WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE`; `ODOO_IMAGE` and `POSTGRES_IMAGE` are
 refused. Idempotent: no effect if the digest is already the configured one. Does
 not restart any service.

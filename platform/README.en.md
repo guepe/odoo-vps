@@ -734,7 +734,7 @@ value in `<racine>/backups/image-changes.log`. It restarts nothing and
 prints the command to run **after a backup**. Rollback:
 put the old value from the log back and rerun the same command.
 
-Accepted images: `CADDY_IMAGE`, `MARIADB_IMAGE`, `WORDPRESS_IMAGE`,
+Accepted images: `CADDY_IMAGE`, `MARIADB_IMAGE`, `COUCHDB_IMAGE`, `WORDPRESS_IMAGE`,
 `WORDPRESS_CLI_IMAGE`, `RESTIC_IMAGE`. `ODOO_IMAGE` and `POSTGRES_IMAGE` are
 refused: changing them affects data (Odoo or PostgreSQL upgrade)
 and follows a planned procedure, with backup and restore
@@ -746,6 +746,41 @@ Tests: refusals verified without Docker engine (data-bearing images,
 unknown variable, missing or already frozen tag, misused `--site`, unknown
 site). Local integration: writing the digest of `caddy:2`, second
 run with no change, log, reference accepted by Compose.
+
+## CouchDB for Obsidian (LiveSync)
+
+Optional service: `platform/couchdb/compose.yaml` (project `odoo-vps-couchdb`),
+for the Obsidian *Self-hosted LiveSync* plugin. It is only used when
+`COUCHDB_IMAGE` is set in the common `.env`.
+
+- No published port: CouchDB is only reachable through Caddy, on the `proxy`
+  network (alias `couchdb-app`, port 5984). LiveSync requires HTTPS, provided by Caddy.
+- Data in `<root>/couchdb/data`, settings in `<root>/couchdb/local.d/`
+  (folders created by `prepare-platform.sh`).
+- Image pinned by digest, `pull_policy: never`, updated with
+  `scripts/platform-image.sh <root> COUCHDB_IMAGE couchdb:3`.
+
+Setup:
+
+```bash
+R=/srv/docker
+scripts/platform-image.sh "$R" COUCHDB_IMAGE couchdb:3
+# Administrator (mandatory, CouchDB 3 refuses to start without one):
+printf '[admins]\nadmin = <strong-password>\n' > "$R/couchdb/local.d/10-admin.ini"
+chmod 600 "$R/couchdb/local.d/10-admin.ini"
+scripts/check-platform.sh "$R"
+docker compose --env-file "$R/.env" --project-name odoo-vps-couchdb \
+  --file platform/couchdb/compose.yaml up -d --wait
+```
+
+CouchDB replaces the clear-text password with its hash on first start. The
+settings recommended by LiveSync (CORS, `require_valid_user`, request sizes)
+go in another file of `local.d/`. Exposure: add a site to the Caddyfile, for
+example `obsidian.example.be { reverse_proxy couchdb-app:5984 }`.
+
+Limits of this step: backup (`platform-backup.sh`, S3 copy included), its
+restore test and CouchDB monitoring are **not done yet**; `couchdb/data` is
+therefore not protected until the next step is completed.
 
 ## WordPress migration and DNS
 
