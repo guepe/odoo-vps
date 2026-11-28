@@ -92,7 +92,7 @@ if [[ "${ODOO}" -eq 1 ]]; then
 	for db in ${databases}; do
 		need_file "odoo/db-${db}.sql"
 	done
-	action "Odoo : importer les rôles et ${databases//$'\n'/, } dans une PostgreSQL neuve, extraire filestore et addons"
+	action "Odoo : importer les rôles et la base ${databases//$'\n'/, } dans une PostgreSQL neuve, extraire filestore et addons"
 fi
 for site in ${SITES_IN_SET[@]+"${SITES_IN_SET[@]}"}; do
 	need_file "wordpress/${site}/db.sql"
@@ -189,7 +189,7 @@ done
 current="$(git -C "${REPO_DIR}" rev-parse HEAD 2> /dev/null || echo inconnu)"
 saved="$(get_var "${MANIFEST}" repo_commit)"
 if [[ -n "${saved}" && "${saved}" != "inconnu" && "${current}" != "${saved}" ]]; then
-	warning "le dépôt est sur ${current:0:12}, l'ensemble a été fait sur ${saved:0:12} : modèles Compose possiblement différents"
+	warning "le dépôt est sur ${current:0:12}, l'ensemble a été fait sur ${saved:0:12} : modèles Compose possiblement différents (reprendre le dépôt de la sauvegarde : git checkout ${saved:0:12})"
 fi
 
 # --- Plan et verdict ---

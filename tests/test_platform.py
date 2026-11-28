@@ -816,7 +816,7 @@ class RestorePlanTest(PlatformCase):
         result = self.plan(set_id)
         self.assertIn("empreintes : conformes", result.stderr)
         self.assertIn("PRÊT", result.stderr)
-        self.assertIn("Odoo : importer les rôles", result.stderr)
+        self.assertIn("Odoo : importer les rôles et la base odoo", result.stderr)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse((self.root / "backups/restore-runs.log").exists())
 
