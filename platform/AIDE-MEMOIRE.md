@@ -79,6 +79,8 @@ cat "$R/caddy/sites/<site>.caddy"                      # règle d'un site WordPr
 
 ```bash
 scripts/platform-backup.sh "$R"                        # sauvegarde complète + copie S3, maintenant
+scripts/platform-backup.sh "$R" --images-only          # images à ID local (Odoo, PostgreSQL) vers S3
+cat "$R/backups/images-status.log"                     # résultat par image
 ls "$R/backups"                                        # ensembles locaux (AAAAMMJJTHHMMSSZ)
 scripts/platform-restore-test.sh "$R" latest           # tester la dernière (environnement isolé)
 cat "$R/backups/restore-tests.log"                     # historique des tests

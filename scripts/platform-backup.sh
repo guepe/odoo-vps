@@ -27,7 +27,18 @@ set -euo pipefail
 # snapshot restic unique (tag set:<id>), puis rotation et `restic check`. Les
 # anciens ensembles locaux ne sont purgés qu'après succès de cet envoi.
 #
-# Usage : scripts/platform-backup.sh <racine> [--images]
+# Images non téléchargeables (--images-only) : les images référencées par un
+# ID local (sha256:..., par exemple Odoo et PostgreSQL) ne se récupèrent pas
+# par docker pull. `--images-only` les envoie dans S3, une par snapshot restic
+# (tag image:<référence>, jamais le tag platform : la rotation des ensembles n'y
+# touche pas), sans fichier temporaire. Une référence est immuable : si son
+# snapshot existe, elle est sautée. Aucune purge automatique (un ancien ensemble
+# a besoin de son ancienne image). Résultat par image dans
+# <racine>/backups/images-status.log (jamais backup-status.log, lu par le
+# monitoring). À planifier après la sauvegarde ; sans changement d'image, la
+# commande se limite à une requête S3.
+#
+# Usage : scripts/platform-backup.sh <racine> [--images | --images-only]
 # Paramètres (.env commun) : BACKUP_LOCAL_KEEP (ensembles locaux, défaut 3),
 # BACKUP_S3_KEEP_DAILY / _WEEKLY / _MONTHLY (défaut 7 / 4 / 12).
 # Code de sortie non nul si une étape échoue ; rien n'est alors purgé.
@@ -36,12 +47,111 @@ LOG_PREFIX="platform-backup"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
-[[ $# -ge 1 && $# -le 2 ]] || die "usage : scripts/platform-backup.sh <racine> [--images]"
+[[ $# -ge 1 && $# -le 2 ]] || die "usage : scripts/platform-backup.sh <racine> [--images | --images-only]"
 platform_init "$1"
 WITH_IMAGES=0
+IMAGES_ONLY=0
 if [[ $# -eq 2 ]]; then
-	[[ "$2" == "--images" ]] || die "option inconnue : $2"
-	WITH_IMAGES=1
+	case "$2" in
+		--images) WITH_IMAGES=1 ;;
+		--images-only) IMAGES_ONLY=1 ;;
+		*) die "option inconnue : $2" ;;
+	esac
+fi
+
+# --- Mode --images-only : images non téléchargeables vers S3, puis fin ---
+if [[ "${IMAGES_ONLY}" -eq 1 ]]; then
+	umask 077
+	IMG_LOG="${ROOT}/backups/images-status.log"
+	IMG_LOCK="${ROOT}/backups/.images.lock"
+	IMG_LOCKED=0
+	IMG_FAILED=0
+	IMG_RECORDED=0
+	mkdir -p "${ROOT}/backups"
+	img_record() {
+		printf '%s\timage=%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" >> "${IMG_LOG}"
+		IMG_RECORDED=1
+	}
+	# shellcheck disable=SC2329  # appelée par trap
+	img_cleanup() {
+		local status=$?
+		# Un échec général (Docker, S3, verrou) est consigné s'il ne l'a pas déjà été.
+		[[ "${status}" -eq 0 || "${IMG_RECORDED}" -eq 1 ]] || img_record "-" "ÉCHEC"
+		[[ "${IMG_LOCKED}" -eq 0 ]] || rmdir "${IMG_LOCK}" 2> /dev/null || true
+	}
+	trap img_cleanup EXIT
+
+	require_docker
+	s3_configured || die "S3 non configuré (${ROOT}/secrets/backup/restic_repository absent) : aucune copie d'images possible"
+	image_present "$(env_var RESTIC_IMAGE)" || die "image RESTIC_IMAGE absente de ce serveur : $(image_fix_hint "$(env_var RESTIC_IMAGE)")"
+	mkdir "${IMG_LOCK}" 2> /dev/null || die "une copie d'images est déjà en cours (${IMG_LOCK})"
+	IMG_LOCKED=1
+
+	# Références du .env commun et des sites qui ne se retéléchargent pas.
+	local_refs() {
+		local var ref site
+		{
+			for var in ODOO_IMAGE POSTGRES_IMAGE CADDY_IMAGE MARIADB_IMAGE COUCHDB_IMAGE \
+				WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE RESTIC_IMAGE; do
+				ref="$(env_var "${var}")"
+				[[ "${ref}" != sha256:* ]] || echo "${ref}"
+			done
+			for site in $(all_sites); do
+				ref="$(site_image "${site}")"
+				[[ "${ref}" != sha256:* ]] || echo "${ref}"
+			done
+		} | sort -u
+	}
+	restic() { platform_compose backup run --rm -T restic "$@"; }
+
+	status=0
+	error="$(restic cat config 2>&1 > /dev/null)" || status=$?
+	if [[ "${status}" -eq 10 ]]; then
+		log "S3 : initialisation du dépôt restic"
+		restic init > /dev/null
+	elif [[ "${status}" -ne 0 ]]; then
+		die "S3 : dépôt restic inaccessible (code ${status}) : ${error}"
+	fi
+
+	SAVED=0
+	REFS="$(local_refs)"
+	[[ -n "${REFS}" ]] || log "aucune image non téléchargeable à copier"
+	for ref in ${REFS}; do
+		found="$(restic snapshots --host odoo-vps --tag "image:${ref}" --json | tr -d ' \r\n')" \
+			|| { log "S3 : lecture des snapshots impossible pour ${ref}"; img_record "${ref}" "ÉCHEC"; IMG_FAILED=1; continue; }
+		if [[ "${found}" != "[]" && -n "${found}" ]]; then
+			log "image ${ref} : déjà dans S3"
+			img_record "${ref}" "DÉJÀ PRÉSENT"
+			continue
+		fi
+		if ! image_present "${ref}"; then
+			log "image ${ref} : absente de ce serveur, copie impossible"
+			img_record "${ref}" "ÉCHEC"
+			IMG_FAILED=1
+			continue
+		fi
+		log "image ${ref} : envoi vers S3"
+		status=0
+		docker image save "${ref}" | restic backup --host odoo-vps --tag "image:${ref}" \
+			--stdin --stdin-filename image.tar > /dev/null || status=$?
+		if [[ "${status}" -ne 0 ]]; then
+			# Snapshot éventuellement partiel : retiré.
+			restic forget --host odoo-vps --tag "image:${ref}" > /dev/null 2>&1 || true
+			log "image ${ref} : envoi en échec (code ${status})"
+			img_record "${ref}" "ÉCHEC"
+			IMG_FAILED=1
+			continue
+		fi
+		img_record "${ref}" "SAUVÉ"
+		SAVED=$((SAVED + 1))
+	done
+	if [[ "${SAVED}" -gt 0 ]]; then
+		log "S3 : vérification du dépôt"
+		restic check > /dev/null || { img_record "-" "ÉCHEC"; IMG_FAILED=1; }
+	fi
+	[[ "${IMG_FAILED}" -eq 0 ]] || die "au moins une image n'a pas pu être copiée (voir ${IMG_LOG})"
+	log "terminé : ${SAVED} image(s) envoyée(s)"
+	exit 0
 fi
 
 ID="$(date -u +%Y%m%dT%H%M%SZ)"

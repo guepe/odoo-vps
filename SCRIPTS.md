@@ -137,6 +137,7 @@ facultative. Détail du contenu et des choix :
 ```bash
 scripts/platform-backup.sh <racine>             # tâche planifiée quotidienne
 scripts/platform-backup.sh <racine> --images    # point de retour : images exactes en plus
+scripts/platform-backup.sh <racine> --images-only  # images non téléchargeables (ID local) vers S3
 ```
 
 | Paramètre (`.env` commun) | Défaut | Rôle |
@@ -155,6 +156,15 @@ manifeste (éléments attendus, versions, images du `.env` et des conteneurs) ;
 renommage en `backups/<id>`. Puis, si `secrets/backup/restic_repository`
 existe : initialisation du dépôt si besoin, envoi en un snapshot (tag
 `set:<id>`), rotation, `restic check`. Enfin purge locale.
+
+`--images-only` : envoie dans S3 les images référencées par un ID local
+(`sha256:…`, par exemple Odoo et PostgreSQL), qui ne se récupèrent pas par
+`docker pull`. Un snapshot restic par image (tag `image:<référence>`, jamais le
+tag `platform` : la rotation des ensembles n'y touche pas), sans fichier
+temporaire ; sauté si le snapshot existe (une référence est immuable). Aucune
+purge automatique. Résultat par image dans `backups/images-status.log`
+(`SAUVÉ`, `DÉJÀ PRÉSENT`, `ÉCHEC`), jamais dans `backup-status.log`. Code non
+nul si une image n'a pas pu être copiée.
 
 Prérequis : projets démarrés (PostgreSQL d'Odoo s'il a des données, MariaDB
 s'il y a des sites). Vérifiés avant tout travail : moteur Docker,

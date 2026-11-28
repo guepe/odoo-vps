@@ -78,6 +78,8 @@ cat "$R/caddy/sites/<site>.caddy"                      # rule for a WordPress si
 
 ```bash
 scripts/platform-backup.sh "$R"                        # full backup + S3 copy, now
+scripts/platform-backup.sh "$R" --images-only          # local-ID images (Odoo, PostgreSQL) to S3
+cat "$R/backups/images-status.log"                     # result per image
 ls "$R/backups"                                        # local sets (YYYYMMDDTHHMMSSZ)
 scripts/platform-restore-test.sh "$R" latest           # test the latest one (isolated environment)
 cat "$R/backups/restore-tests.log"                     # test history

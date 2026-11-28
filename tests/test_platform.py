@@ -768,6 +768,98 @@ class RestoreCompletenessTest(PlatformCase):
         self.assertNotIn("ensemble incomplet", result.stderr)
 
 
+class ImagesOnlyBackupTest(PlatformCase):
+    """platform-backup.sh --images-only, avec de faux docker et restic (aucun moteur)."""
+
+    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
+    provide_backup_secrets = BackupTest.provide_backup_secrets
+
+    FAKE_DOCKER = r"""#!/bin/sh
+echo "$*" >> "$FAKE_DIR/calls.log"
+case "$1" in
+	info) exit 0 ;;
+	image)
+		case "$2" in
+			inspect) exit 0 ;;
+			save) [ -z "$FAKE_SAVE_FAIL" ] || exit 1; echo IMAGEDATA; exit 0 ;;
+		esac ;;
+	compose)
+		while [ "$1" != restic ] && [ $# -gt 0 ]; do shift; done
+		shift
+		tag=""; prev=""
+		for arg in "$@"; do [ "$prev" = --tag ] && tag="$arg"; prev="$arg"; done
+		case "$1" in
+			cat) exit 0 ;;
+			snapshots) if grep -qxF "$tag" "$FAKE_DIR/tags" 2> /dev/null; then echo '[{"id":"a"}]'; else echo '[]'; fi ;;
+			backup) cat > /dev/null; echo "$tag" >> "$FAKE_DIR/tags" ;;
+			forget) echo "forget $tag" >> "$FAKE_DIR/forgotten"
+				grep -vxF "$tag" "$FAKE_DIR/tags" > "$FAKE_DIR/tags.new"; mv "$FAKE_DIR/tags.new" "$FAKE_DIR/tags" ;;
+			check) exit 0 ;;
+		esac ;;
+esac
+exit 0
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.provide_fixtures()
+        self.provide_backup_secrets()
+        self.fake = Path(self.temp.name) / "fake"
+        self.fake.mkdir()
+        docker = self.fake / "docker"
+        docker.write_text(self.FAKE_DOCKER)
+        docker.chmod(0o755)
+        self.env["PATH"] = f"{self.fake}:{self.env['PATH']}"
+        self.env["FAKE_DIR"] = str(self.fake)
+
+    def images(self, success=True):
+        return self.run_script("platform-backup.sh", "--images-only", success=success)
+
+    def calls(self):
+        return (self.fake / "calls.log").read_text()
+
+    def test_only_non_pullable_images_are_sent_then_skipped(self):
+        result = self.images()
+        self.assertIn("terminé : 2 image(s) envoyée(s)", result.stderr)
+        tags = (self.fake / "tags").read_text().split()
+        self.assertEqual(sorted(tags), sorted(f"image:{IMAGES[k]}" for k in ("ODOO_IMAGE", "POSTGRES_IMAGE")))
+        log = (self.root / "backups/images-status.log").read_text()
+        self.assertEqual(log.count("resultat=SAUVÉ"), 2)
+        saves = self.calls().count("image save")
+        # Deuxième exécution : tout existe déjà, aucune image n'est relue.
+        result = self.images()
+        self.assertIn("terminé : 0 image(s) envoyée(s)", result.stderr)
+        self.assertEqual(self.calls().count("image save"), saves)
+        self.assertEqual((self.root / "backups/images-status.log").read_text().count("DÉJÀ PRÉSENT"), 2)
+
+    def test_never_touches_the_regular_status_log_or_platform_tag(self):
+        self.images()
+        self.assertFalse((self.root / "backups/backup-status.log").exists())
+        self.assertNotIn("platform", (self.fake / "tags").read_text().replace("image:", ""))
+
+    def test_requires_s3(self):
+        (self.root / "secrets/backup/restic_repository").unlink()
+        result = self.images(success=False)
+        self.assertIn("S3 non configuré", result.stderr)
+        self.assertIn("resultat=ÉCHEC", (self.root / "backups/images-status.log").read_text())
+
+    def test_failed_save_is_logged_and_partial_snapshot_removed(self):
+        self.env["FAKE_SAVE_FAIL"] = "1"
+        result = self.images(success=False)
+        self.assertIn("n'a pas pu être copiée", result.stderr)
+        self.assertEqual((self.root / "backups/images-status.log").read_text().count("resultat=ÉCHEC"), 2)
+        self.assertEqual((self.fake / "forgotten").read_text().count("forget image:"), 2)
+        # Le snapshot que restic crée sur une entrée vide est bien retiré.
+        self.assertEqual((self.fake / "tags").read_text().strip(), "")
+        self.assertFalse((self.root / "backups/.images.lock").exists())
+
+    def test_running_copy_blocks_a_second_one(self):
+        (self.root / "backups/.images.lock").mkdir()
+        result = self.images(success=False)
+        self.assertIn("déjà en cours", result.stderr)
+        self.assertTrue((self.root / "backups/.images.lock").exists())
+
+
 class RestorePlanTest(PlatformCase):
     """Restauration, phase plan : lecture seule, cible vierge exigée, sans Docker."""
 

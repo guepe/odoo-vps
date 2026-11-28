@@ -136,6 +136,7 @@ Details of the content and choices:
 ```bash
 scripts/platform-backup.sh <racine>             # scheduled daily task
 scripts/platform-backup.sh <racine> --images    # restore point: exact images included as well
+scripts/platform-backup.sh <racine> --images-only  # non-pullable images (local ID) to S3
 ```
 
 | Parameter (common `.env`) | Default | Role |
@@ -153,6 +154,15 @@ images from the `.env` and the containers); `SHA256SUMS`; rename to
 `backups/<id>`. Then, if `secrets/backup/restic_repository` exists: repository
 initialization if needed, upload as one snapshot (tag `set:<id>`), rotation,
 `restic check`. Finally, local purge.
+
+`--images-only`: sends to S3 the images referenced by a local ID (`sha256:…`,
+for example Odoo and PostgreSQL), which cannot be fetched with `docker pull`.
+One restic snapshot per image (tag `image:<reference>`, never the `platform`
+tag: the set rotation does not touch them), no temporary file; skipped when
+the snapshot already exists (a reference is immutable). No automatic purge.
+Result per image in `backups/images-status.log` (`SAUVÉ`, `DÉJÀ PRÉSENT`,
+`ÉCHEC`), never in `backup-status.log`. Non-zero exit code if an image could
+not be copied.
 
 Prerequisites: projects started (Odoo's PostgreSQL if it has data, MariaDB if
 there are sites). Checked before any work: Docker engine, `CADDY_IMAGE` (archiving

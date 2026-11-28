@@ -514,7 +514,7 @@ Un identifiant unique (`AAAAMMJJTHHMMSSZ`, UTC) pour tout le contenu :
 | `couchdb/data.tar`, `couchdb/local.tar` | CouchDB (Obsidian) : données et réglages (dont le compte administrateur), copie à chaud ; seulement si CouchDB est utilisé |
 | `caddy/caddy.tar` | Caddyfile, `sites/`, certificats et état ACME |
 | `secrets.tar`, `platform.env` | secrets de toutes les applications, `.env` commun |
-| `images/*.tar` | images exactes, seulement avec `--images` |
+| `images/*.tar` | images exactes, seulement avec `--images` (les images à ID local se sauvegardent à part : `--images-only`) |
 | `manifest.txt` | ce que l'ensemble doit contenir (`attendu=odoo`, `attendu=couchdb`, `attendu=wordpress:<site>`, relevé sur la plateforme avant la sauvegarde), versions (PostgreSQL, Odoo, MariaDB, WordPress), images du `.env` et images réellement utilisées par chaque conteneur, commits des addons et du dépôt |
 | `SHA256SUMS` | empreinte de chaque fichier |
 
@@ -689,6 +689,9 @@ Rien ne tourne tout seul tant que ces tâches ne sont pas installées, par
 */5 * * * * /srv/docker/odoo-vps/scripts/platform-monitor.sh /srv/docker >> /home/odoo/platform-monitor.log 2>&1
 # Sauvegarde complète + copie S3 chaque nuit à 2 h 30 (heure du serveur)
 30 2 * * * /srv/docker/odoo-vps/scripts/platform-backup.sh /srv/docker >> /home/odoo/platform-backup.log 2>&1
+# Images non téléchargeables (ID local : Odoo, PostgreSQL) vers S3, chaque nuit à 3 h 15
+# (sans changement d'image, simple requête S3)
+15 3 * * * /srv/docker/odoo-vps/scripts/platform-backup.sh /srv/docker --images-only >> /home/odoo/platform-images.log 2>&1
 # Test de restauration de la dernière sauvegarde, chaque dimanche à 4 h
 0 4 * * 0 /srv/docker/odoo-vps/scripts/platform-restore-test.sh /srv/docker latest >> /home/odoo/platform-restore-test.log 2>&1
 ```
