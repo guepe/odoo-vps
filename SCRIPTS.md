@@ -181,12 +181,19 @@ Récupère un ensemble depuis S3 par son identifiant et vérifie ses empreintes.
 ```bash
 scripts/platform-fetch.sh <racine> list
 scripts/platform-fetch.sh <racine> <identifiant> [destination]
+scripts/platform-fetch.sh <racine> list-images                 # images à ID local dans S3
+scripts/platform-fetch.sh <racine> load-image <sha256:…>       # les recharger dans Docker
 ```
 
 Destination par défaut : `<racine>/backups/s3-<identifiant>/` ; elle ne doit
 pas exister. Fichiers appartenant à l'utilisateur courant. Ne touche à aucune
 donnée en service. Code non nul si l'ensemble est introuvable, incomplet ou si
 une empreinte diffère.
+
+`load-image` recharge une image sauvegardée par `platform-backup.sh --images-only`
+(ID local complet exigé), sans rien faire si elle est déjà présente, puis
+**vérifie** que la référence existe : certains moteurs Docker ne conservent pas
+l'ID d'une image chargée, ce qui est alors une erreur.
 
 ## `platform-restore-test.sh`
 
@@ -227,7 +234,8 @@ scripts/platform-restore.sh <racine> plan <chemin absolu>    # ensemble récupé
 vérifie les empreintes, la complétude d'après le manifeste, l'état de la cible
 (vierge : ni données PostgreSQL ou CouchDB, ni site WordPress, ni secret hors
 `secrets/backup`, ni conteneur `odoo-vps-*`), les images nécessaires (présente,
-chargeable depuis l'ensemble, téléchargeable par digest, ou bloquante) et
+chargeable depuis l'ensemble, récupérable depuis S3 pour les IDs locaux,
+téléchargeable par digest, ou bloquante) et
 l'espace disque (2 fois la taille de l'ensemble, estimation). Il affiche ce que
 la restauration ferait. Code de sortie 0 si elle est possible, 1 sinon. Les
 phases `apply` et `verify` seront ajoutées par fonctionnalité distincte.

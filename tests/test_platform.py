@@ -768,11 +768,8 @@ class RestoreCompletenessTest(PlatformCase):
         self.assertNotIn("ensemble incomplet", result.stderr)
 
 
-class ImagesOnlyBackupTest(PlatformCase):
-    """platform-backup.sh --images-only, avec de faux docker et restic (aucun moteur)."""
-
-    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
-    provide_backup_secrets = BackupTest.provide_backup_secrets
+class FakeEngine:
+    """Faux docker et restic dans le PATH (aucun moteur) : état dans self.fake."""
 
     FAKE_DOCKER = r"""#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls.log"
@@ -780,18 +777,28 @@ case "$1" in
 	info) exit 0 ;;
 	image)
 		case "$2" in
-			inspect) exit 0 ;;
+			inspect)
+				# Les images à ID local manquent tant qu'elles ne sont pas chargées.
+				case "$3" in sha256:*) [ ! -f "$FAKE_DIR/absent" ] || [ -f "$FAKE_DIR/loaded" ] || exit 1 ;; esac
+				exit 0 ;;
+			load) cat > /dev/null; [ -n "$FAKE_LOAD_NOOP" ] || touch "$FAKE_DIR/loaded"; exit 0 ;;
 			save) [ -z "$FAKE_SAVE_FAIL" ] || exit 1; echo IMAGEDATA; exit 0 ;;
 		esac ;;
 	compose)
 		while [ "$1" != restic ] && [ $# -gt 0 ]; do shift; done
 		shift
-		tag=""; prev=""
-		for arg in "$@"; do [ "$prev" = --tag ] && tag="$arg"; prev="$arg"; done
+		tag=""; prev=""; compact=""
+		for arg in "$@"; do [ "$prev" = --tag ] && tag="$arg"; [ "$arg" = --compact ] && compact=1; prev="$arg"; done
 		case "$1" in
 			cat) exit 0 ;;
-			snapshots) if grep -qxF "$tag" "$FAKE_DIR/tags" 2> /dev/null; then echo '[{"id":"a"}]'; else echo '[]'; fi ;;
+			snapshots)
+				if [ -n "$compact" ]; then
+					echo "ID        Time   Host      Tags"; echo "-----"
+					while read -r line; do echo "abcd1234  now    odoo-vps  $line"; done < "$FAKE_DIR/tags"
+					echo "-----"
+				elif grep -qxF "$tag" "$FAKE_DIR/tags" 2> /dev/null; then echo '[{"id":"a"}]'; else echo '[]'; fi ;;
 			backup) cat > /dev/null; echo "$tag" >> "$FAKE_DIR/tags" ;;
+			dump) echo IMAGEDATA ;;
 			forget) echo "forget $tag" >> "$FAKE_DIR/forgotten"
 				grep -vxF "$tag" "$FAKE_DIR/tags" > "$FAKE_DIR/tags.new"; mv "$FAKE_DIR/tags.new" "$FAKE_DIR/tags" ;;
 			check) exit 0 ;;
@@ -800,10 +807,7 @@ esac
 exit 0
 """
 
-    def setUp(self):
-        super().setUp()
-        self.provide_fixtures()
-        self.provide_backup_secrets()
+    def setup_fake_engine(self):
         self.fake = Path(self.temp.name) / "fake"
         self.fake.mkdir()
         docker = self.fake / "docker"
@@ -811,12 +815,26 @@ exit 0
         docker.chmod(0o755)
         self.env["PATH"] = f"{self.fake}:{self.env['PATH']}"
         self.env["FAKE_DIR"] = str(self.fake)
-
-    def images(self, success=True):
-        return self.run_script("platform-backup.sh", "--images-only", success=success)
+        (self.fake / "tags").write_text("")
 
     def calls(self):
         return (self.fake / "calls.log").read_text()
+
+
+class ImagesOnlyBackupTest(FakeEngine, PlatformCase):
+    """platform-backup.sh --images-only, avec de faux docker et restic (aucun moteur)."""
+
+    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
+    provide_backup_secrets = BackupTest.provide_backup_secrets
+
+    def setUp(self):
+        super().setUp()
+        self.provide_fixtures()
+        self.provide_backup_secrets()
+        self.setup_fake_engine()
+
+    def images(self, success=True):
+        return self.run_script("platform-backup.sh", "--images-only", success=success)
 
     def test_only_non_pullable_images_are_sent_then_skipped(self):
         result = self.images()
@@ -858,6 +876,52 @@ exit 0
         result = self.images(success=False)
         self.assertIn("déjà en cours", result.stderr)
         self.assertTrue((self.root / "backups/.images.lock").exists())
+
+
+class FetchImagesTest(FakeEngine, PlatformCase):
+    """platform-fetch.sh list-images / load-image (faux docker et restic)."""
+
+    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
+    provide_backup_secrets = BackupTest.provide_backup_secrets
+    REF = IMAGES["ODOO_IMAGE"]
+
+    def setUp(self):
+        super().setUp()
+        self.provide_fixtures()
+        self.provide_backup_secrets()
+        self.setup_fake_engine()
+        (self.fake / "tags").write_text(f"image:{self.REF}\nplatform\n")
+
+    def fetch(self, *args, success=True):
+        return self.run_script("platform-fetch.sh", *args, success=success)
+
+    def test_list_images_shows_only_image_snapshots(self):
+        out = self.fetch("list-images").stdout
+        self.assertIn(f"image:{self.REF}", out)
+        self.assertNotIn("platform", out.split("\n", 2)[2])
+
+    def test_load_image_requires_a_full_local_id(self):
+        for bad in ("caddy@sha256:" + "3" * 64, "sha256:abc", "odoo:19"):
+            result = self.fetch("load-image", bad, success=False)
+            self.assertIn("usage", result.stderr)
+        self.assertIn("usage", self.fetch("load-image", success=False).stderr)
+
+    def test_load_image_loads_and_verifies_the_reference(self):
+        (self.fake / "absent").write_text("")
+        result = self.fetch("load-image", self.REF)
+        self.assertIn("chargée et vérifiée", result.stderr)
+        self.assertTrue((self.fake / "loaded").exists())
+
+    def test_load_image_is_a_no_op_when_present(self):
+        result = self.fetch("load-image", self.REF)
+        self.assertIn("déjà présente", result.stderr)
+        self.assertNotIn("image load", self.calls())
+
+    def test_load_image_fails_when_the_engine_changes_the_id(self):
+        (self.fake / "absent").write_text("")
+        self.env["FAKE_LOAD_NOOP"] = "1"
+        result = self.fetch("load-image", self.REF, success=False)
+        self.assertIn("ne conserve pas l'ID", result.stderr)
 
 
 class RestorePlanTest(PlatformCase):
@@ -983,6 +1047,54 @@ class RestorePlanTest(PlatformCase):
         self.assertIn("CouchDB : extraire", result.stderr)
         (self.root / "backups" / set_id / "couchdb/local.tar").unlink()
         self.assertIn("couchdb/local.tar", self.plan(set_id, success=False).stderr)
+
+
+class RestorePlanImagesTest(FakeEngine, PlatformCase):
+    """Phase plan et images à ID local : présente, dans S3, ou bloquante."""
+
+    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
+    provide_backup_secrets = BackupTest.provide_backup_secrets
+    make_set = RestorePlanTest.make_set
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        (self.fake / "absent").write_text("")
+        self.platform_env = "".join(f"{k}={v}\n" for k, v in IMAGES.items()) \
+            + "RESTIC_IMAGE=restic/restic@sha256:" + "8" * 64 + "\nBACKUP_S3_REGION=gra\n"
+
+    def plan(self, success):
+        set_id = self.make_set(files={"platform.env": self.platform_env})
+        return self.run_script("platform-restore.sh", "plan", set_id, success=success)
+
+    def test_image_found_in_s3_is_recoverable(self):
+        self.provide_fixtures()  # .env de la cible : images, mais secrets => non vierge
+        for path in (self.root / "secrets").rglob("*"):
+            if path.is_file():
+                path.unlink()
+        self.provide_backup_secrets()
+        (self.fake / "tags").write_text("".join(f"image:{IMAGES[k]}\n" for k in ("ODOO_IMAGE", "POSTGRES_IMAGE")))
+        result = self.plan(success=True)
+        self.assertIn("récupérable depuis S3", result.stderr)
+        self.assertIn("platform-fetch.sh load-image", result.stderr)
+        self.assertIn("PRÊT", result.stderr)
+
+    def test_image_missing_from_s3_blocks(self):
+        self.provide_backup_secrets()
+        result = self.plan(success=False)
+        self.assertIn("ni dans l'ensemble ni dans S3", result.stderr)
+        self.assertIn("--images-only", result.stderr)
+
+    def test_unreachable_s3_blocks_with_the_reason(self):
+        result = self.plan(success=False)
+        self.assertIn("S3 non configuré", result.stderr)
+
+    def test_restic_image_must_be_present_to_query_s3(self):
+        self.provide_backup_secrets()
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|restic/*) [ ! -f'))
+        result = self.plan(success=False)
+        self.assertIn("RESTIC_IMAGE absente", result.stderr)
 
 
 if __name__ == "__main__":

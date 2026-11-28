@@ -178,11 +178,18 @@ Retrieves a set from S3 by its identifier and verifies its checksums.
 ```bash
 scripts/platform-fetch.sh <racine> list
 scripts/platform-fetch.sh <racine> <identifiant> [destination]
+scripts/platform-fetch.sh <racine> list-images                 # local-ID images in S3
+scripts/platform-fetch.sh <racine> load-image <sha256:…>       # load them back into Docker
 ```
 
 Default destination: `<racine>/backups/s3-<identifiant>/`; it must not already
 exist. Files belong to the current user. Does not touch any live data. Non-zero
 exit code if the set is not found, incomplete, or if a checksum differs.
+
+`load-image` reloads an image saved by `platform-backup.sh --images-only` (full
+local ID required), doing nothing if it is already present, then **verifies**
+that the reference exists: some Docker engines do not keep a loaded image's ID,
+which is then an error.
 
 ## `platform-restore-test.sh`
 
@@ -222,7 +229,8 @@ scripts/platform-restore.sh <racine> plan <chemin absolu>    # retrieved set (pl
 checksums, the completeness against the manifest, the target state (blank: no
 PostgreSQL or CouchDB data, no WordPress site, no secret outside
 `secrets/backup`, no `odoo-vps-*` container), the required images (present,
-loadable from the set, pullable by digest, or blocking) and the disk space (twice
+loadable from the set, recoverable from S3 for local IDs, pullable by digest, or
+blocking) and the disk space (twice
 the set size, an estimate). It prints what the restore would do. Exit code 0 if
 it is possible, 1 otherwise. The `apply` and `verify` phases will be added as
 separate features.

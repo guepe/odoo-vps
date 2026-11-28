@@ -8,6 +8,11 @@ set -euo pipefail
 # Usage :
 #   scripts/platform-fetch.sh <racine> list               # ensembles disponibles
 #   scripts/platform-fetch.sh <racine> <identifiant> [destination]
+#   scripts/platform-fetch.sh <racine> list-images        # images à ID local sauvegardées
+#   scripts/platform-fetch.sh <racine> load-image <sha256:...>
+#       charge dans Docker une image à ID local sauvegardée par
+#       `platform-backup.sh --images-only`, puis vérifie qu'elle porte bien
+#       la même référence (sinon échec : l'ID n'est pas conservé par ce moteur)
 #
 # Destination par défaut : <racine>/backups/s3-<identifiant>/. Elle ne doit
 # pas exister. Ne touche à aucune donnée en service. L'ensemble récupéré se
@@ -19,12 +24,38 @@ LOG_PREFIX="platform-fetch"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
-[[ $# -ge 2 && $# -le 3 ]] || die "usage : scripts/platform-fetch.sh <racine> list|<identifiant> [destination]"
+[[ $# -ge 2 && $# -le 3 ]] || die "usage : scripts/platform-fetch.sh <racine> list|list-images|load-image <ref>|<identifiant> [destination]"
 platform_init "$1"
 [[ -s "${ROOT}/secrets/backup/restic_repository" ]] || die "S3 non configuré : ${ROOT}/secrets/backup/restic_repository absent"
 
 if [[ "$2" == "list" ]]; then
 	platform_compose backup run --rm -T restic snapshots --host odoo-vps --tag platform --compact
+	exit 0
+fi
+
+if [[ "$2" == "list-images" ]]; then
+	# Deux lignes d'en-tête, puis les snapshots d'images (tag image:<référence>).
+	platform_compose backup run --rm -T restic snapshots --host odoo-vps --compact \
+		| awk 'NR <= 2 || /image:/'
+	exit 0
+fi
+
+if [[ "$2" == "load-image" ]]; then
+	[[ $# -eq 3 && "$3" =~ ^sha256:[a-f0-9]{64}$ ]] \
+		|| die "usage : scripts/platform-fetch.sh <racine> load-image <sha256:...> (ID local complet, voir : list-images)"
+	REF="$3"
+	require_docker
+	if image_present "${REF}"; then
+		log "image ${REF} déjà présente"
+		exit 0
+	fi
+	log "chargement de l'image ${REF} depuis S3"
+	platform_compose backup run --rm -T restic \
+		dump --host odoo-vps --tag "image:${REF}" latest /image.tar | docker image load > /dev/null \
+		|| die "image ${REF} introuvable ou illisible dans le dépôt (voir : list-images)"
+	image_present "${REF}" \
+		|| die "image chargée mais ${REF} absente ensuite : ce moteur Docker ne conserve pas l'ID de l'image"
+	log "image ${REF} chargée et vérifiée"
 	exit 0
 fi
 

@@ -148,6 +148,31 @@ else
 	warning "moteur Docker injoignable : images et conteneurs non vérifiés"
 fi
 
+# Une image à ID local est-elle dans S3 (sauvegardée par --images-only) ?
+# 0 : oui ; 1 : non ; 2 : S3 non interrogeable (raison dans S3_WHY). Lecture
+# seule : une requête restic. RESTIC_IMAGE et la région viennent de l'ensemble
+# (la cible neuve n'a pas encore de références d'images dans son .env).
+S3_WHY=""
+s3_image_state() {
+	local restic_ref region out
+	restic_ref="$(get_var "${SET}/platform.env" RESTIC_IMAGE)"
+	region="$(get_var "${SET}/platform.env" BACKUP_S3_REGION)"
+	if ! s3_configured; then
+		S3_WHY="S3 non configuré (fournir ${ROOT}/secrets/backup/)"
+		return 2
+	fi
+	if [[ -z "${restic_ref}" ]] || ! image_present "${restic_ref}"; then
+		S3_WHY="RESTIC_IMAGE absente (docker pull ${restic_ref:-<RESTIC_IMAGE>}, puis relancer plan)"
+		return 2
+	fi
+	out="$(RESTIC_IMAGE="${restic_ref}" BACKUP_S3_REGION="${region}" platform_compose backup run --rm -T restic \
+		snapshots --host odoo-vps --tag "image:$1" --json < /dev/null 2> /dev/null | tr -d ' \r\n')" || {
+		S3_WHY="dépôt S3 inaccessible"
+		return 2
+	}
+	[[ -n "${out}" && "${out}" != "[]" ]]
+}
+
 # Images nécessaires, d'après les références figées dans l'ensemble.
 required_images=(CADDY_IMAGE)
 [[ "${ODOO}" -eq 1 ]] && required_images+=(ODOO_IMAGE POSTGRES_IMAGE)
@@ -164,11 +189,21 @@ for var in "${required_images[@]}"; do
 	elif [[ -s "${SET}/images/${var}.tar" ]]; then
 		log "image ${var} : à charger depuis l'ensemble (images/${var}.tar)"
 		action "image ${var} : docker image load depuis l'ensemble"
+	elif [[ "${ref}" == sha256:* ]]; then
+		state=0
+		s3_image_state "${ref}" || state=$?
+		case "${state}" in
+			0)
+				log "image ${var} : récupérable depuis S3 (image:${ref})"
+				action "image ${var} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
+			1) blocker "image ${var} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
+			*) blocker "image ${var} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
+		esac
 	elif [[ "${ref}" == *@sha256:* ]]; then
 		warning "image ${var} absente : sera téléchargée par digest (${ref}), seulement avec l'option explicite de la phase apply"
 		action "image ${var} : docker pull ${ref} (option explicite)"
 	else
-		blocker "image ${var} absente, non téléchargeable (${ref}) et absente de l'ensemble : refaire la sauvegarde avec --images"
+		blocker "image ${var} absente, non téléchargeable (${ref}) et absente de l'ensemble"
 	fi
 done
 
