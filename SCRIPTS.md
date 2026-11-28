@@ -23,6 +23,7 @@ Les scripts de l'ancienne installation sont dans [`legacy/`](legacy/) :
 | [`platform-backup.sh`](#platform-backupsh) | Sauvegarde complète + copie S3 |
 | [`platform-fetch.sh`](#platform-fetchsh) | Récupérer un ensemble depuis S3 |
 | [`platform-restore-test.sh`](#platform-restore-testsh) | Tester la restauration dans un environnement jetable |
+| [`platform-restore.sh`](#platform-restoresh) | Reconstruire la plateforme sur un serveur vierge (phase `plan` seule pour l'instant) |
 | [`platform-monitor.sh`](#platform-monitorsh) | Surveillance et alertes Telegram |
 | [`platform-image.sh`](#platform-imagesh) | Mettre à jour une image figée par digest |
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Déplacer Odoo de l'ancienne installation |
@@ -199,6 +200,27 @@ import avec les droits du site, `siteurl`, `wp-login.php` à 200 sans WP-Cron.
 Nettoie tout à la fin, même en cas d'échec, et ajoute une ligne (date,
 identifiant, source, résultat, durée, détails) à
 `<racine>/backups/restore-tests.log`. Code non nul en cas d'échec.
+
+## `platform-restore.sh`
+
+Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
+sauvegarde, sans Komodo ni accès au serveur d'origine. Une seule phase est
+disponible pour l'instant.
+
+```bash
+scripts/platform-restore.sh <racine> plan latest             # dernier ensemble local complet
+scripts/platform-restore.sh <racine> plan <identifiant>      # ensemble local
+scripts/platform-restore.sh <racine> plan <chemin absolu>    # ensemble récupéré (platform-fetch.sh)
+```
+
+`plan` est en **lecture seule** : il n'écrit rien et ne démarre rien. Il
+vérifie les empreintes, la complétude d'après le manifeste, l'état de la cible
+(vierge : ni données PostgreSQL ou CouchDB, ni site WordPress, ni secret hors
+`secrets/backup`, ni conteneur `odoo-vps-*`), les images nécessaires (présente,
+chargeable depuis l'ensemble, téléchargeable par digest, ou bloquante) et
+l'espace disque (2 fois la taille de l'ensemble, estimation). Il affiche ce que
+la restauration ferait. Code de sortie 0 si elle est possible, 1 sinon. Les
+phases `apply` et `verify` seront ajoutées par fonctionnalité distincte.
 
 ## `platform-monitor.sh`
 

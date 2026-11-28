@@ -768,5 +768,130 @@ class RestoreCompletenessTest(PlatformCase):
         self.assertNotIn("ensemble incomplet", result.stderr)
 
 
+class RestorePlanTest(PlatformCase):
+    """Restauration, phase plan : lecture seule, cible vierge exigée, sans Docker."""
+
+    def make_set(self, set_id="20261113T020000Z", files=None, manifest_extra=()):
+        import hashlib
+        directory = self.root / "backups" / set_id
+        files = {
+            "secrets.tar": "tar", "platform.env": "".join(f"{k}={v}\n" for k, v in IMAGES.items()),
+            "odoo/globals.sql": "roles", "odoo/db-odoo.sql": "dump",
+            "odoo/filestore.tar": "tar", "odoo/addons.tar": "tar",
+            **(files or {}),
+        }
+        for relative, content in files.items():
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        manifest = [f"id={set_id}", f"platform_root={self.root}", "attendu=odoo", "odoo_database=odoo",
+                    *manifest_extra]
+        (directory / "manifest.txt").write_text("\n".join(manifest) + "\n")
+        sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  ./{p.relative_to(directory)}"
+                for p in sorted(directory.rglob("*")) if p.is_file() and p.name != "SHA256SUMS"]
+        (directory / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+        return set_id
+
+    def plan(self, set_id, success=True):
+        return self.run_script("platform-restore.sh", "plan", set_id, success=success)
+
+    def snapshot(self):
+        return sorted((str(p.relative_to(self.root)), p.stat().st_size)
+                      for p in self.root.rglob("*") if p.is_file())
+
+    def test_arguments_and_phase_are_validated(self):
+        result = self.run_script("platform-restore.sh", success=False)
+        self.assertIn("usage", result.stderr)
+        result = self.run_script("platform-restore.sh", "apply", "latest", success=False)
+        self.assertIn("phase inconnue", result.stderr)
+        result = self.run_script("platform-restore.sh", "plan", "latest", success=False)
+        self.assertIn("aucun ensemble complet", result.stderr)
+        (self.root / "backups/20261113T020000Z.partial").mkdir()
+        result = self.plan("20261113T020000Z.partial", success=False)
+        self.assertIn("ensemble invalide ou incomplet", result.stderr)
+
+    def test_valid_set_on_blank_target_is_ready_and_writes_nothing(self):
+        set_id = self.make_set()
+        before = self.snapshot()
+        result = self.plan(set_id)
+        self.assertIn("empreintes : conformes", result.stderr)
+        self.assertIn("PRÊT", result.stderr)
+        self.assertIn("Odoo : importer les rôles", result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.root / "backups/restore-runs.log").exists())
+
+    def test_latest_picks_the_newest_complete_set(self):
+        self.make_set("20261101T020000Z")
+        self.make_set("20261112T020000Z")
+        self.assertIn("20261112T020000Z", self.run_script("platform-restore.sh", "plan", "latest").stderr)
+
+    def test_corrupted_set_is_refused(self):
+        set_id = self.make_set()
+        (self.root / "backups" / set_id / "odoo/db-odoo.sql").write_text("modifié")
+        result = self.plan(set_id, success=False)
+        self.assertIn("empreintes invalides", result.stderr)
+        self.assertIn("NON PRÊT", result.stderr)
+
+    def test_announced_component_missing_from_set_is_refused(self):
+        set_id = self.make_set()
+        (self.root / "backups" / set_id / "odoo/filestore.tar").unlink()
+        result = self.plan(set_id, success=False)
+        self.assertIn("fichier absent ou vide dans l'ensemble : odoo/filestore.tar", result.stderr)
+
+    def test_empty_set_is_refused(self):
+        set_id = self.make_set()
+        manifest = self.root / "backups" / set_id / "manifest.txt"
+        manifest.write_text(f"id={set_id}\nplatform_root={self.root}\n")
+        result = self.plan(set_id, success=False)
+        self.assertIn("ensemble vide", result.stderr)
+
+    def test_non_blank_target_is_refused(self):
+        set_id = self.make_set()
+        (self.root / "odoo/postgres/PG_VERSION").write_text("16\n")
+        result = self.plan(set_id, success=False)
+        self.assertIn("cible non vierge : données PostgreSQL présentes", result.stderr)
+        (self.root / "odoo/postgres/PG_VERSION").unlink()
+        (self.root / "secrets/odoo/postgres_password").write_text("x")
+        result = self.plan(set_id, success=False)
+        self.assertIn("cible non vierge : secrets déjà présents", result.stderr)
+        (self.root / "secrets/odoo/postgres_password").unlink()
+        site = self.root / "wordpress/blog"
+        site.mkdir(parents=True)
+        (site / "site.env").write_text("WP_SITE=blog\n")
+        result = self.plan(set_id, success=False)
+        self.assertIn("sites WordPress présents (blog)", result.stderr)
+
+    def test_backup_secrets_do_not_make_the_target_non_blank(self):
+        # secrets/backup sert à récupérer l'ensemble : il doit pouvoir exister.
+        (self.root / "secrets/backup/restic_password").write_text("x")
+        self.assertIn("PRÊT", self.plan(self.make_set()).stderr)
+
+    def test_set_from_another_root_warns_about_platform_root(self):
+        set_id = self.make_set()
+        manifest = self.root / "backups" / set_id / "manifest.txt"
+        manifest.write_text(manifest.read_text().replace(str(self.root), "/srv/ailleurs"))
+        # Empreintes recalculées : le manifeste fait partie de l'ensemble.
+        import hashlib
+        sums = self.root / "backups" / set_id / "SHA256SUMS"
+        sums.write_text("\n".join(
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  ./{p.relative_to(manifest.parent)}"
+            for p in sorted(manifest.parent.rglob("*")) if p.is_file() and p.name != "SHA256SUMS") + "\n")
+        result = self.plan(set_id)
+        self.assertIn("l'ensemble vient d'une autre racine", result.stderr)
+        self.assertIn("PLATFORM_ROOT sera fixé à", result.stderr)
+
+    def test_wordpress_and_couchdb_components_are_checked(self):
+        set_id = self.make_set(files={
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+        }, manifest_extra=["attendu=wordpress:blog", "attendu=couchdb"])
+        result = self.plan(set_id)
+        self.assertIn("WordPress blog : créer base", result.stderr)
+        self.assertIn("CouchDB : extraire", result.stderr)
+        (self.root / "backups" / set_id / "couchdb/local.tar").unlink()
+        self.assertIn("couchdb/local.tar", self.plan(set_id, success=False).stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -23,6 +23,7 @@ The scripts of the former installation are in [`legacy/`](legacy/):
 | [`platform-backup.sh`](#platform-backupsh) | Full backup + S3 copy |
 | [`platform-fetch.sh`](#platform-fetchsh) | Retrieve a set from S3 |
 | [`platform-restore-test.sh`](#platform-restore-testsh) | Test the restore in a disposable environment |
+| [`platform-restore.sh`](#platform-restoresh) | Rebuild the platform on a blank server (`plan` phase only for now) |
 | [`platform-monitor.sh`](#platform-monitorsh) | Monitoring and Telegram alerts |
 | [`platform-image.sh`](#platform-imagesh) | Update an image pinned by digest |
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Move Odoo from the former installation |
@@ -195,6 +196,26 @@ the site's rights, `siteurl`, `wp-login.php` returning 200 without WP-Cron.
 Cleans everything up at the end, even on failure, and adds a line (date,
 identifier, source, result, duration, details) to
 `<racine>/backups/restore-tests.log`. Non-zero exit code on failure.
+
+## `platform-restore.sh`
+
+Rebuilds the platform on a **blank** server from a backup set, without Komodo
+and without access to the original server. Only one phase is available for now.
+
+```bash
+scripts/platform-restore.sh <racine> plan latest             # latest complete local set
+scripts/platform-restore.sh <racine> plan <identifiant>      # local set
+scripts/platform-restore.sh <racine> plan <chemin absolu>    # retrieved set (platform-fetch.sh)
+```
+
+`plan` is **read-only**: it writes nothing and starts nothing. It checks the
+checksums, the completeness against the manifest, the target state (blank: no
+PostgreSQL or CouchDB data, no WordPress site, no secret outside
+`secrets/backup`, no `odoo-vps-*` container), the required images (present,
+loadable from the set, pullable by digest, or blocking) and the disk space (twice
+the set size, an estimate). It prints what the restore would do. Exit code 0 if
+it is possible, 1 otherwise. The `apply` and `verify` phases will be added as
+separate features.
 
 ## `platform-monitor.sh`
 
