@@ -23,7 +23,7 @@ Les scripts de l'ancienne installation sont dans [`legacy/`](legacy/) :
 | [`platform-backup.sh`](#platform-backupsh) | Sauvegarde complète + copie S3 |
 | [`platform-fetch.sh`](#platform-fetchsh) | Récupérer un ensemble depuis S3 |
 | [`platform-restore-test.sh`](#platform-restore-testsh) | Tester la restauration dans un environnement jetable |
-| [`platform-restore.sh`](#platform-restoresh) | Reconstruire la plateforme sur un serveur vierge (phase `plan` seule pour l'instant) |
+| [`platform-restore.sh`](#platform-restoresh) | Reconstruire la plateforme sur un serveur vierge (`plan` et `apply` pour le socle et CouchDB) |
 | [`platform-monitor.sh`](#platform-monitorsh) | Surveillance et alertes Telegram |
 | [`platform-image.sh`](#platform-imagesh) | Mettre à jour une image figée par digest |
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Déplacer Odoo de l'ancienne installation |
@@ -221,24 +221,36 @@ identifiant, source, résultat, durée, détails) à
 ## `platform-restore.sh`
 
 Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
-sauvegarde, sans Komodo ni accès au serveur d'origine. Une seule phase est
-disponible pour l'instant.
+sauvegarde, sans Komodo ni accès au serveur d'origine. Deux phases pour
+l'instant (`start` et `verify` suivront), et des composants restaurés un par un :
+`socle` (secrets, `.env`, Caddy), `couchdb`, puis `wordpress:<site>` et `odoo`
+(pas encore disponibles pour `apply`).
 
 ```bash
-scripts/platform-restore.sh <racine> plan latest             # dernier ensemble local complet
-scripts/platform-restore.sh <racine> plan <identifiant>      # ensemble local
-scripts/platform-restore.sh <racine> plan <chemin absolu>    # ensemble récupéré (platform-fetch.sh)
+scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
+scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
 ```
 
-`plan` est en **lecture seule** : il n'écrit rien et ne démarre rien. Il
-vérifie les empreintes, la complétude d'après le manifeste, l'état de la cible
-(vierge : ni données PostgreSQL ou CouchDB, ni site WordPress, ni secret hors
+`plan` est en **lecture seule** : il vérifie les empreintes, la complétude d'après
+le manifeste, l'état **de chaque composant** (vierge : ni données, ni secret hors
 `secrets/backup`, ni conteneur `odoo-vps-*`), les images nécessaires (présente,
 chargeable depuis l'ensemble, récupérable depuis S3 pour les IDs locaux,
-téléchargeable par digest, ou bloquante) et
-l'espace disque (2 fois la taille de l'ensemble, estimation). Il affiche ce que
-la restauration ferait. Code de sortie 0 si elle est possible, 1 sinon. Les
-phases `apply` et `verify` seront ajoutées par fonctionnalité distincte.
+téléchargeable par digest, ou bloquante) et l'espace disque (2 fois la taille de
+l'ensemble, estimation), puis affiche ce que `apply` ferait. Code 0 si c'est
+possible, 1 sinon.
+
+`apply` restaure les **fichiers** et charge les images, **sans démarrer ni arrêter
+aucun service**. Il exige `--only` et `--confirm=<identifiant de l'ensemble>`,
+refuse tout composant non vierge avant d'écrire, et n'écrase jamais l'existant :
+`secrets/backup` fourni par l'opérateur est conservé, l'ancien `.env` est gardé
+sous `.env.avant-restauration`, l'ancien Caddyfile sous
+`Caddyfile.avant-restauration`. Les archives sont extraites en conteneur root
+(propriétaires et modes d'origine rétablis) dans `backups/.restore-<id>-<pid>/`
+puis déplacées par renommage. `socle` doit être restauré avant les autres
+composants. Un composant déjà restauré depuis cet ensemble est ignoré (témoin
+`backups/.restored`). Aucun téléchargement sans `--pull-images`, et seulement des
+références `@sha256`. Résultat par composant dans `backups/restore-runs.log`.
+Ne pas lancer en root.
 
 ## `platform-monitor.sh`
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Commandes passées aux conteneurs entre apostrophes : évaluées dans le conteneur.
+# shellcheck disable=SC2016
 set -euo pipefail
 
 # Reconstruction de la plateforme /srv/docker sur un serveur VIERGE à partir
@@ -6,39 +8,88 @@ set -euo pipefail
 # par scripts/platform-fetch.sh). Fonctionne sans Komodo, sans MiniSh, sans
 # accès au serveur d'origine.
 #
-# Phases (une seule disponible pour l'instant) :
-#   plan   LECTURE SEULE. Vérifie l'ensemble (empreintes, complétude), l'état
-#          de la cible (doit être vierge), les images, l'espace disque, puis
-#          affiche ce que la restauration ferait. Code de sortie 0 si la
-#          restauration est possible, 1 sinon. N'écrit rien, ne démarre rien.
+# Composants (restaurés un par un, dans cet ordre) :
+#   socle           secrets, .env commun, Caddy (configuration, certificats)
+#   couchdb         données et réglages CouchDB
+#   wordpress:<site>, odoo   (pas encore disponibles pour apply)
 #
-# Usage : scripts/platform-restore.sh <racine> plan <latest | identifiant | chemin>
+# Phases :
+#   plan   LECTURE SEULE. Vérifie l'ensemble (empreintes, complétude), l'état
+#          de chaque composant (doit être vierge), les images, l'espace disque,
+#          puis affiche ce que apply ferait. Code de sortie 0 si possible, 1 sinon.
+#   apply  Restaure les FICHIERS des composants choisis et charge les images
+#          nécessaires. Ne démarre et n'arrête aucun service. Exige --only et
+#          --confirm=<identifiant de l'ensemble>. Un composant déjà restauré
+#          depuis cet ensemble est ignoré (témoin <racine>/backups/.restored).
+#
+# Usage :
+#   scripts/platform-restore.sh <racine> plan  <latest|identifiant|chemin> [--only c1,c2]
+#   scripts/platform-restore.sh <racine> apply <latest|identifiant|chemin> --only c1,c2 \
+#       --confirm=<identifiant> [--pull-images]
 #   latest      : dernier ensemble local complet
 #   identifiant : ensemble local <racine>/backups/<id>
 #   chemin      : ensemble récupéré par scripts/platform-fetch.sh
 #
-# <racine> : racine préparée par scripts/prepare-platform.sh sur le serveur
-# neuf. La cible est « vierge » si elle ne contient ni données PostgreSQL ou
-# CouchDB, ni site WordPress, ni secret (hors secrets/backup, nécessaire pour
-# récupérer l'ensemble), et si aucun conteneur odoo-vps-* n'existe.
+# Règles : un composant est « vierge » s'il n'a ni données, ni secret (hors
+# secrets/backup, fourni par l'opérateur pour récupérer l'ensemble), ni
+# conteneur odoo-vps-* ; rien n'existant n'est jamais écrasé (secrets/backup de
+# l'opérateur conservé, ancien .env gardé sous .env.avant-restauration, ancien
+# Caddyfile sous Caddyfile.avant-restauration). Les archives sont extraites en
+# conteneur root dans backups/.restore-<id>-<pid>/ puis déplacées par
+# renommage. Aucun téléchargement sans --pull-images (références @sha256 seules).
+# Journal : <racine>/backups/restore-runs.log. Ne pas lancer en root.
 
 LOG_PREFIX="platform-restore"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-[[ $# -eq 3 ]] || die "usage : scripts/platform-restore.sh <racine> plan <latest|identifiant|chemin>"
+AVAILABLE_APPLY="socle couchdb"
+usage() {
+	die "usage : scripts/platform-restore.sh <racine> plan|apply <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
+}
+
+[[ $# -ge 3 ]] || usage
 platform_init "$1"
 PHASE="$2"
-[[ "${PHASE}" == "plan" ]] || die "phase inconnue : '${PHASE}' (disponible : plan)"
+SET_ARG="$3"
+shift 3
+case "${PHASE}" in
+	plan | apply) ;;
+	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply)" ;;
+esac
+ONLY=""
+CONFIRM=""
+PULL_IMAGES=0
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--only)
+			[[ $# -ge 2 ]] || usage
+			ONLY="$2"
+			shift 2 ;;
+		--only=*)
+			ONLY="${1#--only=}"
+			shift ;;
+		--confirm=*)
+			[[ "${PHASE}" == "apply" ]] || die "--confirm ne s'utilise qu'avec apply"
+			CONFIRM="${1#--confirm=}"
+			shift ;;
+		--pull-images)
+			[[ "${PHASE}" == "apply" ]] || die "--pull-images ne s'utilise qu'avec apply"
+			PULL_IMAGES=1
+			shift ;;
+		*) die "option inconnue : $1" ;;
+	esac
+done
 
-if [[ "$3" == "latest" ]]; then
+if [[ "${SET_ARG}" == "latest" ]]; then
 	SET="$(find "${ROOT}/backups" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*T[0-9]*Z' \
 		| grep -E '/[0-9]{8}T[0-9]{6}Z$' | sort | tail -n 1 || true)"
 	[[ -n "${SET}" ]] || die "aucun ensemble complet dans ${ROOT}/backups"
-elif [[ "$3" == /* ]]; then
-	SET="$3"
+elif [[ "${SET_ARG}" == /* ]]; then
+	SET="${SET_ARG}"
 else
-	SET="${ROOT}/backups/$3"
+	SET="${ROOT}/backups/${SET_ARG}"
 fi
 [[ -f "${SET}/SHA256SUMS" && -f "${SET}/manifest.txt" ]] || die "ensemble invalide ou incomplet : ${SET}"
 SET="$(cd "${SET}" && pwd -P)"
@@ -53,7 +104,11 @@ ACTIONS=()
 action() { ACTIONS+=("$*"); }
 
 log "ensemble ${SET_ID} : ${SET}"
-log "cible : ${ROOT} (lecture seule, rien n'est écrit)"
+if [[ "${PHASE}" == "plan" ]]; then
+	log "cible : ${ROOT} (lecture seule, rien n'est écrit)"
+else
+	log "cible : ${ROOT}"
+fi
 
 # --- 1. Ensemble : empreintes ---
 read -ra SHA <<< "$(sha256_tool)"
@@ -83,6 +138,7 @@ while read -r component; do
 	esac
 done < <(sed -n 's/^attendu=//p' "${MANIFEST}")
 
+databases=""
 if [[ "${ODOO}" -eq 1 ]]; then
 	need_file odoo/globals.sql
 	need_file odoo/filestore.tar
@@ -92,62 +148,171 @@ if [[ "${ODOO}" -eq 1 ]]; then
 	for db in ${databases}; do
 		need_file "odoo/db-${db}.sql"
 	done
-	action "Odoo : importer les rôles et la base ${databases//$'\n'/, } dans une PostgreSQL neuve, extraire filestore et addons"
 fi
 for site in ${SITES_IN_SET[@]+"${SITES_IN_SET[@]}"}; do
 	need_file "wordpress/${site}/db.sql"
 	need_file "wordpress/${site}/grants.sql"
 	need_file "wordpress/${site}/html.tar"
 	need_file "wordpress/${site}/site.env"
-	action "WordPress ${site} : créer base et utilisateur, importer la base, extraire les fichiers"
 done
 if [[ "${COUCHDB}" -eq 1 ]]; then
 	need_file couchdb/data.tar
 	need_file couchdb/local.tar
-	action "CouchDB : extraire données et réglages"
 fi
 if [[ "${ODOO}" -eq 0 && "${COUCHDB}" -eq 0 && ${#SITES_IN_SET[@]} -eq 0 ]]; then
 	blocker "ensemble vide : ni Odoo, ni CouchDB, ni site WordPress annoncé"
 fi
-if [[ -s "${SET}/caddy/caddy.tar" ]]; then
-	action "Caddy : restaurer la configuration et les certificats"
-else
+if [[ ! -s "${SET}/caddy/caddy.tar" ]]; then
 	warning "pas de sauvegarde Caddy dans l'ensemble : Caddyfile d'exemple conservé, certificats à regénérer"
-fi
-action "secrets et paramètres communs : extraire secrets.tar, reprendre platform.env en fixant PLATFORM_ROOT=${ROOT}"
-
-# --- 3. Cible : doit être vierge ---
-if pg_has_data; then
-	blocker "cible non vierge : données PostgreSQL présentes (${ROOT}/odoo/postgres)"
-fi
-if couchdb_has_data; then
-	blocker "cible non vierge : données CouchDB présentes (${ROOT}/couchdb/data)"
-fi
-existing_sites="$(all_sites | tr '\n' ' ')"
-if [[ -n "${existing_sites}" ]]; then
-	blocker "cible non vierge : sites WordPress présents (${existing_sites% })"
-fi
-# Secrets déjà posés (hors secrets/backup, utile pour récupérer l'ensemble).
-used_secrets="$(find "${ROOT}/secrets" -type f -not -path "${ROOT}/secrets/backup/*" 2> /dev/null | head -n 3 || true)"
-if [[ -n "${used_secrets}" ]]; then
-	blocker "cible non vierge : secrets déjà présents (ex. $(echo "${used_secrets}" | head -n 1))"
 fi
 if [[ "$(get_var "${MANIFEST}" platform_root)" != "${ROOT}" ]]; then
 	warning "l'ensemble vient d'une autre racine ($(get_var "${MANIFEST}" platform_root)) : PLATFORM_ROOT sera fixé à ${ROOT}"
 fi
 
-# --- 4. Docker, conteneurs existants, images ---
+# --- 3. Composants : tous ceux de l'ensemble, puis ceux choisis ---
+COMP_ALL="socle"
+[[ "${COUCHDB}" -eq 0 ]] || COMP_ALL="${COMP_ALL} couchdb"
+for site in ${SITES_IN_SET[@]+"${SITES_IN_SET[@]}"}; do
+	COMP_ALL="${COMP_ALL} wordpress:${site}"
+done
+[[ "${ODOO}" -eq 0 ]] || COMP_ALL="${COMP_ALL} odoo"
+
+SELECTED=""
+if [[ -n "${ONLY}" ]]; then
+	for comp in ${ONLY//,/ }; do
+		case " ${COMP_ALL} " in
+			*" ${comp} "*) ;;
+			*) die "composant inconnu ou absent de l'ensemble : ${comp} (disponibles : ${COMP_ALL})" ;;
+		esac
+	done
+	for comp in ${COMP_ALL}; do
+		case ",${ONLY}," in
+			*",${comp},"*) SELECTED="${SELECTED:+${SELECTED} }${comp}" ;;
+		esac
+	done
+elif [[ "${PHASE}" == "apply" ]]; then
+	die "--only obligatoire avec apply (composants de cet ensemble : ${COMP_ALL} ; disponibles pour l'instant : ${AVAILABLE_APPLY})"
+else
+	SELECTED="${COMP_ALL}"
+fi
+if [[ "${PHASE}" == "apply" ]]; then
+	for comp in ${SELECTED}; do
+		case " ${AVAILABLE_APPLY} " in
+			*" ${comp} "*) ;;
+			*) die "apply n'est pas encore disponible pour : ${comp} (disponibles : ${AVAILABLE_APPLY})" ;;
+		esac
+	done
+fi
+
+# Témoin : composant déjà restauré depuis cet ensemble ?
+RESTORED_FILE="${ROOT}/backups/.restored"
+component_done() {
+	[[ -f "${RESTORED_FILE}" ]] || return 1
+	awk -F'\t' -v id="${SET_ID}" -v c="$1" '$1 == id && $2 == c { found = 1 } END { exit !found }' "${RESTORED_FILE}"
+}
+socle_restored() {
+	[[ -f "${RESTORED_FILE}" ]] && awk -F'\t' '$2 == "socle" { found = 1 } END { exit !found }' "${RESTORED_FILE}"
+}
+
+# --- 4. Docker et état de chaque composant ---
 DOCKER_OK=0
 if docker info > /dev/null 2>&1; then
 	DOCKER_OK=1
-	existing="$(docker ps -a --filter "name=^odoo-vps-" --format '{{.Names}}' | tr '\n' ' ')"
-	if [[ -n "${existing}" ]]; then
-		blocker "cible non vierge : conteneurs existants (${existing% })"
-	fi
 else
 	warning "moteur Docker injoignable : images et conteneurs non vérifiés"
 fi
 
+no_containers() {
+	[[ "${DOCKER_OK}" -eq 1 ]] || return 0
+	local found
+	found="$(docker ps -a --filter "name=^$1" --format '{{.Names}}' | tr '\n' ' ')"
+	[[ -z "${found}" ]] || blocker "cible non vierge : conteneurs existants (${found% })"
+	return 0
+}
+# Dossier existant avec du contenu ? Illisible veut dire utilisé par un conteneur.
+dir_has_entries() {
+	[[ -d "$1" ]] || return 1
+	[[ ! -r "$1" ]] && return 0
+	[[ -n "$(find "$1" -mindepth 1 -maxdepth 1 2> /dev/null | head -n 1 || true)" ]]
+}
+
+check_socle() {
+	local used dir
+	used="$(find "${ROOT}/secrets" -type f -not -path "${ROOT}/secrets/backup/*" 2> /dev/null | head -n 3 || true)"
+	if [[ -n "${used}" ]]; then
+		blocker "cible non vierge : secrets déjà présents (ex. $(echo "${used}" | head -n 1))"
+	fi
+	for dir in caddy/data caddy/config caddy/sites; do
+		if dir_has_entries "${ROOT}/${dir}"; then
+			blocker "cible non vierge : ${ROOT}/${dir} n'est pas vide"
+		fi
+	done
+	no_containers odoo-vps-caddy-
+	action "socle : extraire secrets.tar (sans écraser l'existant, secrets/backup conservé), restaurer Caddy, remplacer .env par platform.env (PLATFORM_ROOT=${ROOT}, ancien .env gardé)"
+}
+check_couchdb() {
+	if couchdb_has_data; then
+		blocker "cible non vierge : données CouchDB présentes (${ROOT}/couchdb/data)"
+	fi
+	if dir_has_entries "${ROOT}/couchdb/local.d"; then
+		blocker "cible non vierge : ${ROOT}/couchdb/local.d n'est pas vide"
+	fi
+	no_containers odoo-vps-couchdb-
+	action "CouchDB : extraire données et réglages"
+}
+check_wordpress() {
+	local site="$1"
+	if [[ -f "$(site_env "${site}")" ]]; then
+		blocker "cible non vierge : site WordPress ${site} déjà présent"
+	fi
+	no_containers "odoo-vps-wp-${site}-"
+	action "WordPress ${site} : créer base et utilisateur, importer la base, extraire les fichiers"
+}
+check_odoo() {
+	if pg_has_data; then
+		blocker "cible non vierge : données PostgreSQL présentes (${ROOT}/odoo/postgres)"
+	fi
+	no_containers odoo-vps-odoo-
+	action "Odoo : importer les rôles et la base ${databases//$'\n'/, } dans une PostgreSQL neuve, extraire filestore et addons"
+}
+
+IMAGE_VARS=""
+add_image_var() {
+	case " ${IMAGE_VARS} " in
+		*" $1 "*) ;;
+		*) IMAGE_VARS="${IMAGE_VARS:+${IMAGE_VARS} }$1" ;;
+	esac
+}
+PENDING=""
+for comp in ${SELECTED}; do
+	if component_done "${comp}"; then
+		log "composant ${comp} : déjà restauré depuis cet ensemble, ignoré"
+		continue
+	fi
+	PENDING="${PENDING:+${PENDING} }${comp}"
+	case "${comp}" in
+		socle)
+			check_socle
+			add_image_var CADDY_IMAGE ;;
+		couchdb)
+			check_couchdb
+			add_image_var COUCHDB_IMAGE ;;
+		wordpress:*)
+			check_wordpress "${comp#wordpress:}"
+			add_image_var MARIADB_IMAGE
+			add_image_var WORDPRESS_IMAGE
+			add_image_var WORDPRESS_CLI_IMAGE ;;
+		odoo)
+			check_odoo
+			add_image_var ODOO_IMAGE
+			add_image_var POSTGRES_IMAGE ;;
+	esac
+done
+if [[ "${PHASE}" == "apply" && -n "${PENDING}" && " ${PENDING} " != *" socle "* ]] && ! socle_restored; then
+	blocker "le socle (secrets, .env) doit être restauré d'abord : --only socle"
+fi
+
+# --- 5. Images des composants à restaurer ---
 # Une image à ID local est-elle dans S3 (sauvegardée par --images-only) ?
 # 0 : oui ; 1 : non ; 2 : S3 non interrogeable (raison dans S3_WHY). Lecture
 # seule : une requête restic. RESTIC_IMAGE et la région viennent de l'ensemble
@@ -173,41 +338,56 @@ s3_image_state() {
 	[[ -n "${out}" && "${out}" != "[]" ]]
 }
 
-# Images nécessaires, d'après les références figées dans l'ensemble.
-required_images=(CADDY_IMAGE)
-[[ "${ODOO}" -eq 1 ]] && required_images+=(ODOO_IMAGE POSTGRES_IMAGE)
-[[ ${#SITES_IN_SET[@]} -gt 0 ]] && required_images+=(MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE)
-[[ "${COUCHDB}" -eq 1 ]] && required_images+=(COUCHDB_IMAGE)
-for var in "${required_images[@]}"; do
+# Origine d'une image : present | set | s3 | s3-absent | s3-inconnu | pull | bloquant | inconnu
+IMG_KIND=""
+image_kind() {
+	local var="$1" ref="$2" state=0
+	if [[ "${DOCKER_OK}" -eq 0 ]]; then
+		IMG_KIND="inconnu"
+	elif image_present "${ref}"; then
+		IMG_KIND="present"
+	elif [[ -s "${SET}/images/${var}.tar" ]]; then
+		IMG_KIND="set"
+	elif [[ "${ref}" == sha256:* ]]; then
+		s3_image_state "${ref}" || state=$?
+		case "${state}" in
+			0) IMG_KIND="s3" ;;
+			1) IMG_KIND="s3-absent" ;;
+			*) IMG_KIND="s3-inconnu" ;;
+		esac
+	elif [[ "${ref}" == *@sha256:* ]]; then
+		IMG_KIND="pull"
+	else
+		IMG_KIND="bloquant"
+	fi
+}
+
+for var in ${IMAGE_VARS}; do
 	ref="$(get_var "${SET}/platform.env" "${var}")"
 	if [[ -z "${ref}" ]]; then
 		blocker "${var} vide dans platform.env de l'ensemble"
-	elif [[ "${DOCKER_OK}" -eq 0 ]]; then
-		log "image ${var} : ${ref} (non vérifiée, Docker injoignable)"
-	elif image_present "${ref}"; then
-		log "image ${var} : présente (${ref})"
-	elif [[ -s "${SET}/images/${var}.tar" ]]; then
-		log "image ${var} : à charger depuis l'ensemble (images/${var}.tar)"
-		action "image ${var} : docker image load depuis l'ensemble"
-	elif [[ "${ref}" == sha256:* ]]; then
-		state=0
-		s3_image_state "${ref}" || state=$?
-		case "${state}" in
-			0)
-				log "image ${var} : récupérable depuis S3 (image:${ref})"
-				action "image ${var} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
-			1) blocker "image ${var} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
-			*) blocker "image ${var} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
-		esac
-	elif [[ "${ref}" == *@sha256:* ]]; then
-		warning "image ${var} absente : sera téléchargée par digest (${ref}), seulement avec l'option explicite de la phase apply"
-		action "image ${var} : docker pull ${ref} (option explicite)"
-	else
-		blocker "image ${var} absente, non téléchargeable (${ref}) et absente de l'ensemble"
+		continue
 	fi
+	image_kind "${var}" "${ref}"
+	case "${IMG_KIND}" in
+		inconnu) log "image ${var} : ${ref} (non vérifiée, Docker injoignable)" ;;
+		present) log "image ${var} : présente (${ref})" ;;
+		set)
+			log "image ${var} : à charger depuis l'ensemble (images/${var}.tar)"
+			action "image ${var} : docker image load depuis l'ensemble" ;;
+		s3)
+			log "image ${var} : récupérable depuis S3 (image:${ref})"
+			action "image ${var} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
+		s3-absent) blocker "image ${var} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
+		s3-inconnu) blocker "image ${var} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
+		pull)
+			warning "image ${var} absente : sera téléchargée par digest (${ref}), seulement avec --pull-images"
+			action "image ${var} : docker pull ${ref} (--pull-images)" ;;
+		*) blocker "image ${var} absente, non téléchargeable (${ref}) et absente de l'ensemble" ;;
+	esac
 done
 
-# --- 5. Espace disque (estimation : 2 x la taille de l'ensemble) ---
+# --- 6. Espace disque (estimation : 2 x la taille de l'ensemble) ---
 set_kb="$(du -sk "${SET}" | cut -f1)"
 free_kb="$(df -Pk "${ROOT}" | awk 'NR==2 {print $4}')"
 if [[ -n "${free_kb}" && "${free_kb}" -lt $((set_kb * 2)) ]]; then
@@ -216,7 +396,7 @@ else
 	log "espace disque : $((free_kb / 1024)) Mo libres pour environ $((set_kb * 2 / 1024)) Mo estimés"
 fi
 
-# --- 6. Versions : ce qui sera restauré ---
+# --- 7. Versions : ce qui sera restauré ---
 for key in postgres_version odoo_version mariadb_version repo_commit; do
 	value="$(get_var "${MANIFEST}" "${key}")"
 	[[ -z "${value}" ]] || log "manifeste : ${key}=${value}"
@@ -228,7 +408,7 @@ if [[ -n "${saved}" && "${saved}" != "inconnu" && "${current}" != "${saved}" ]];
 fi
 
 # --- Plan et verdict ---
-log "--- ce que la phase apply ferait ---"
+log "--- ce que apply ferait (composants : ${SELECTED}) ---"
 for item in ${ACTIONS[@]+"${ACTIONS[@]}"}; do
 	log "  - ${item}"
 done
@@ -238,3 +418,191 @@ if [[ ${#BLOCKERS[@]} -gt 0 ]]; then
 	exit 1
 fi
 log "PRÊT : aucun point bloquant, ${#WARNINGS[@]} avertissement(s)"
+if [[ "${PHASE}" == "plan" ]]; then
+	available_selected=""
+	for comp in ${PENDING}; do
+		case " ${AVAILABLE_APPLY} " in
+			*" ${comp} "*) available_selected="${available_selected:+${available_selected},}${comp}" ;;
+		esac
+	done
+	[[ -z "${available_selected}" ]] \
+		|| log "pour appliquer : scripts/platform-restore.sh \"${ROOT}\" apply ${SET_ID} --only ${available_selected} --confirm=${SET_ID}"
+	exit 0
+fi
+
+# =====================================================================
+# apply : écriture. Tout ce qui précède est en lecture seule.
+# =====================================================================
+[[ "$(id -u)" -ne 0 ]] || die "ne pas lancer avec sudo ni en root : utiliser l'utilisateur du groupe docker"
+[[ "${DOCKER_OK}" -eq 1 ]] || die "moteur Docker injoignable : apply impossible"
+[[ "${CONFIRM}" == "${SET_ID}" ]] \
+	|| die "confirmation requise : relancer avec --confirm=${SET_ID} (après avoir lu le plan ci-dessus)"
+if [[ -z "${PENDING}" ]]; then
+	log "rien à faire : tous les composants choisis sont déjà restaurés depuis cet ensemble"
+	exit 0
+fi
+
+umask 077
+TOOL_IMAGE="$(get_var "${SET}/platform.env" CADDY_IMAGE)"
+LOCK="${ROOT}/backups/.restore.lock"
+STAGE="${ROOT}/backups/.restore-${SET_ID}-$$"
+LOCKED=0
+CURRENT=""
+START=0
+record() {
+	printf '%s\tensemble=%s\tcomposant=%s\tresultat=%s\tduree=%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"${SET_ID}" "$1" "$2" "$(($(date +%s) - START))" >> "${ROOT}/backups/restore-runs.log"
+}
+cleanup() {
+	local status=$?
+	if [[ -d "${STAGE}" ]]; then
+		docker run --rm --pull never --network none -v "${ROOT}/backups:/parent" --entrypoint rm \
+			"${TOOL_IMAGE}" -rf "/parent/$(basename "${STAGE}")" > /dev/null 2>&1 || true
+	fi
+	if [[ "${status}" -ne 0 && -n "${CURRENT}" ]]; then
+		record "${CURRENT}" "ÉCHEC"
+	fi
+	[[ "${LOCKED}" -eq 0 ]] || rmdir "${LOCK}" 2> /dev/null || true
+}
+trap cleanup EXIT
+
+mkdir "${LOCK}" 2> /dev/null || die "une restauration est déjà en cours (${LOCK})"
+LOCKED=1
+
+# Chemin vu depuis le conteneur : la racine est montée en /platform.
+in_platform() { echo "/platform${1#"${ROOT}"}"; }
+
+# Extrait une archive dans un dossier existant, en root : propriétaires et
+# modes d'origine rétablis, y compris ceux du dossier lui-même.
+root_extract() {
+	docker run --rm --pull never --network none -v "$1:/archive:ro" -v "$2:/dest" \
+		--entrypoint tar "${TOOL_IMAGE}" -xf /archive -C /dest
+}
+# Déplace chaque entrée de <source> vers <dest>, sans jamais écraser : un
+# dossier existant mais vide est remplacé, un Caddyfile existant est gardé sous
+# Caddyfile.avant-restauration, tout autre existant est conservé (affiché).
+root_place() {
+	docker run --rm --pull never --network none -v "${ROOT}:/platform" --entrypoint sh "${TOOL_IMAGE}" -c '
+set -eu
+for src in "$1"/* "$1"/.[!.]*; do
+	[ -e "$src" ] || continue
+	name="${src##*/}"
+	dst="$2/$name"
+	if [ -e "$dst" ]; then
+		if [ -d "$dst" ] && rmdir "$dst" 2> /dev/null; then
+			:
+		elif [ "$name" = Caddyfile ] && [ -f "$dst" ]; then
+			mv "$dst" "$2/Caddyfile.avant-restauration"
+		else
+			echo "conservé : $name"
+			continue
+		fi
+	fi
+	mv "$src" "$dst"
+done' sh "$(in_platform "$1")" "$(in_platform "$2")"
+}
+# Remplace un dossier vide de la cible par le dossier extrait.
+root_swap() {
+	docker run --rm --pull never --network none -v "${ROOT}:/platform" --entrypoint sh "${TOOL_IMAGE}" -c '
+set -eu
+if [ -e "$2" ]; then rmdir "$2"; fi
+mv "$1" "$2"' sh "$(in_platform "$1")" "$(in_platform "$2")"
+}
+
+load_image() {
+	local var="$1" ref="$2"
+	image_kind "${var}" "${ref}"
+	case "${IMG_KIND}" in
+		present) log "image ${var} : présente" ;;
+		set)
+			log "image ${var} : chargement depuis l'ensemble"
+			docker image load < "${SET}/images/${var}.tar" > /dev/null
+			image_present "${ref}" || die "image chargée mais ${ref} absente ensuite : ce moteur Docker ne conserve pas l'ID" ;;
+		s3)
+			socle_restored || die "image ${var} : le chargement depuis S3 exige le socle restauré (secrets/backup, .env)"
+			"${SCRIPT_DIR}/platform-fetch.sh" "${ROOT}" load-image "${ref}" ;;
+		pull)
+			[[ "${PULL_IMAGES}" -eq 1 ]] || die "image ${var} absente (${ref}) : relancer avec --pull-images pour la télécharger par digest"
+			log "image ${var} : téléchargement ${ref}"
+			docker pull -q "${ref}" > /dev/null
+			image_present "${ref}" || die "image ${var} : ${ref} absente après le téléchargement" ;;
+		*) die "image ${var} : état inattendu (${IMG_KIND})" ;;
+	esac
+}
+load_images_for() {
+	local var
+	for var in "$@"; do
+		load_image "${var}" "$(get_var "${SET}/platform.env" "${var}")"
+	done
+}
+mark_restored() {
+	printf '%s\t%s\t%s\n' "${SET_ID}" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${RESTORED_FILE}"
+}
+
+apply_socle() {
+	local kept env_new
+	mkdir -p "${STAGE}/secrets"
+	log "socle : secrets"
+	root_extract "${SET}/secrets.tar" "${STAGE}/secrets"
+	kept="$(root_place "${STAGE}/secrets" "${ROOT}/secrets")"
+	[[ -z "${kept}" ]] || log "socle : $(echo "${kept}" | tr '\n' ';')"
+	if [[ -s "${SET}/caddy/caddy.tar" ]]; then
+		mkdir -p "${STAGE}/caddy"
+		log "socle : Caddy (configuration, certificats)"
+		root_extract "${SET}/caddy/caddy.tar" "${STAGE}/caddy"
+		kept="$(root_place "${STAGE}/caddy" "${ROOT}/caddy")"
+		[[ -z "${kept}" ]] || log "socle : $(echo "${kept}" | tr '\n' ';')"
+	fi
+	# .env : celui de l'ensemble, PLATFORM_ROOT fixé à cette racine ; l'ancien est gardé.
+	env_new="${ROOT}/.env.restauration-$$"
+	{
+		printf "PLATFORM_ROOT='%s'\n" "${ROOT}"
+		sed '/^PLATFORM_ROOT=/d' "${SET}/platform.env"
+	} > "${env_new}"
+	[[ -e "${ROOT}/.env.avant-restauration" ]] || cp -p "${ROOT}/.env" "${ROOT}/.env.avant-restauration"
+	mv "${env_new}" "${ROOT}/.env"
+	[[ "$(get_var "${ROOT}/.env" PLATFORM_ROOT)" == "${ROOT}" ]] || die "PLATFORM_ROOT du .env restauré incorrect"
+	mark_restored socle
+	log "socle : fichiers en place (.env précédent : ${ROOT}/.env.avant-restauration)"
+	# Vérifications : configuration Compose (Odoo présent), syntaxe Caddy.
+	if [[ "${ODOO}" -eq 1 ]]; then
+		"${SCRIPT_DIR}/check-platform.sh" "${ROOT}" || die "socle : check-platform.sh en échec sur la configuration restaurée"
+	fi
+	if [[ -f "${ROOT}/caddy/Caddyfile" ]]; then
+		docker run --rm --pull never --network none \
+			-v "${ROOT}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "${ROOT}/caddy/sites:/etc/caddy/sites:ro" \
+			"${TOOL_IMAGE}" caddy validate --config /etc/caddy/Caddyfile > /dev/null 2>&1 \
+			|| warning "caddy validate en échec sur le Caddyfile restauré (à revoir avant le démarrage)"
+	fi
+}
+
+apply_couchdb() {
+	mkdir -p "${STAGE}/couchdb-data" "${STAGE}/couchdb-local"
+	log "CouchDB : données"
+	root_extract "${SET}/couchdb/data.tar" "${STAGE}/couchdb-data"
+	log "CouchDB : réglages"
+	root_extract "${SET}/couchdb/local.tar" "${STAGE}/couchdb-local"
+	root_swap "${STAGE}/couchdb-data" "${ROOT}/couchdb/data"
+	root_swap "${STAGE}/couchdb-local" "${ROOT}/couchdb/local.d"
+	couchdb_has_data || die "CouchDB : données absentes après la restauration"
+	mark_restored couchdb
+	log "CouchDB : fichiers en place"
+}
+
+mkdir -p "${STAGE}"
+for comp in ${PENDING}; do
+	CURRENT="${comp}"
+	START="$(date +%s)"
+	log "=== composant ${comp} ==="
+	case "${comp}" in
+		socle)
+			load_images_for CADDY_IMAGE
+			apply_socle ;;
+		couchdb)
+			load_images_for COUCHDB_IMAGE
+			apply_couchdb ;;
+	esac
+	record "${comp}" "SUCCÈS"
+	CURRENT=""
+done
+log "terminé : fichiers restaurés (${PENDING}). Aucun service démarré : étape suivante, le démarrage."

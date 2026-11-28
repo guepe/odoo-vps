@@ -927,21 +927,24 @@ class FetchImagesTest(FakeEngine, PlatformCase):
 class RestorePlanTest(PlatformCase):
     """Restauration, phase plan : lecture seule, cible vierge exigée, sans Docker."""
 
-    def make_set(self, set_id="20261113T020000Z", files=None, manifest_extra=()):
+    def make_set(self, set_id="20261113T020000Z", files=None, manifest_extra=(), with_odoo=True):
         import hashlib
         directory = self.root / "backups" / set_id
-        files = {
-            "secrets.tar": "tar", "platform.env": "".join(f"{k}={v}\n" for k, v in IMAGES.items()),
+        odoo_files = {
             "odoo/globals.sql": "roles", "odoo/db-odoo.sql": "dump",
             "odoo/filestore.tar": "tar", "odoo/addons.tar": "tar",
+        } if with_odoo else {}
+        files = {
+            "secrets.tar": "tar", "platform.env": "".join(f"{k}={v}\n" for k, v in IMAGES.items()),
+            **odoo_files,
             **(files or {}),
         }
         for relative, content in files.items():
             path = directory / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
-        manifest = [f"id={set_id}", f"platform_root={self.root}", "attendu=odoo", "odoo_database=odoo",
-                    *manifest_extra]
+        manifest = [f"id={set_id}", f"platform_root={self.root}",
+                    *(["attendu=odoo", "odoo_database=odoo"] if with_odoo else []), *manifest_extra]
         (directory / "manifest.txt").write_text("\n".join(manifest) + "\n")
         sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  ./{p.relative_to(directory)}"
                 for p in sorted(directory.rglob("*")) if p.is_file() and p.name != "SHA256SUMS"]
@@ -958,8 +961,10 @@ class RestorePlanTest(PlatformCase):
     def test_arguments_and_phase_are_validated(self):
         result = self.run_script("platform-restore.sh", success=False)
         self.assertIn("usage", result.stderr)
-        result = self.run_script("platform-restore.sh", "apply", "latest", success=False)
+        result = self.run_script("platform-restore.sh", "restore", "latest", success=False)
         self.assertIn("phase inconnue", result.stderr)
+        result = self.run_script("platform-restore.sh", "plan", "latest", "--confirm=x", success=False)
+        self.assertIn("--confirm ne s'utilise qu'avec apply", result.stderr)
         result = self.run_script("platform-restore.sh", "plan", "latest", success=False)
         self.assertIn("aucun ensemble complet", result.stderr)
         (self.root / "backups/20261113T020000Z.partial").mkdir()
@@ -973,6 +978,8 @@ class RestorePlanTest(PlatformCase):
         self.assertIn("empreintes : conformes", result.stderr)
         self.assertIn("PRÊT", result.stderr)
         self.assertIn("Odoo : importer les rôles et la base odoo", result.stderr)
+        # La commande suggérée met la racine entre guillemets (chemins avec espaces).
+        self.assertIn('platform-restore.sh "', result.stderr)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse((self.root / "backups/restore-runs.log").exists())
 
@@ -1014,8 +1021,12 @@ class RestorePlanTest(PlatformCase):
         site = self.root / "wordpress/blog"
         site.mkdir(parents=True)
         (site / "site.env").write_text("WP_SITE=blog\n")
-        result = self.plan(set_id, success=False)
-        self.assertIn("sites WordPress présents (blog)", result.stderr)
+        wp_set = self.make_set("20261114T020000Z", files={
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+        }, manifest_extra=["attendu=wordpress:blog"])
+        result = self.plan(wp_set, success=False)
+        self.assertIn("cible non vierge : site WordPress blog déjà présent", result.stderr)
 
     def test_backup_secrets_do_not_make_the_target_non_blank(self):
         # secrets/backup sert à récupérer l'ensemble : il doit pouvoir exister.
@@ -1047,6 +1058,111 @@ class RestorePlanTest(PlatformCase):
         self.assertIn("CouchDB : extraire", result.stderr)
         (self.root / "backups" / set_id / "couchdb/local.tar").unlink()
         self.assertIn("couchdb/local.tar", self.plan(set_id, success=False).stderr)
+
+
+class RestoreApplyTest(FakeEngine, PlatformCase):
+    """Phase apply : garde-fous et journal (faux docker : aucune archive n'est extraite)."""
+
+    make_set = RestorePlanTest.make_set
+    COUCH = {"couchdb/data.tar": "t", "couchdb/local.tar": "t"}
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        self.set_id = self.make_set(files=self.COUCH, manifest_extra=["attendu=couchdb"], with_odoo=False)
+
+    def apply(self, *args, success=True, confirm=True):
+        extra = [f"--confirm={self.set_id}"] if confirm else []
+        return self.run_script("platform-restore.sh", "apply", self.set_id, *args, *extra, success=success)
+
+    def log_text(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_only_is_mandatory_and_components_must_exist_and_be_available(self):
+        self.assertIn("--only obligatoire", self.apply(success=False).stderr)
+        self.assertIn("composant inconnu ou absent", self.apply("--only", "odoo", success=False).stderr)
+        self.assertIn("composant inconnu ou absent", self.apply("--only", "nimporte", success=False).stderr)
+
+    def test_unavailable_component_is_refused_before_any_write(self):
+        set_id = self.make_set("20261115T020000Z")
+        result = self.run_script("platform-restore.sh", "apply", set_id, "--only", "odoo",
+                                 f"--confirm={set_id}", success=False)
+        self.assertIn("apply n'est pas encore disponible pour : odoo", result.stderr)
+        self.assertFalse((self.root / "backups/.restored").exists())
+
+    def test_confirmation_is_required_and_must_match(self):
+        result = self.apply("--only", "socle", confirm=False, success=False)
+        self.assertIn(f"--confirm={self.set_id}", result.stderr)
+        result = self.run_script("platform-restore.sh", "apply", self.set_id, "--only", "socle",
+                                 "--confirm=autre", success=False)
+        self.assertIn("confirmation requise", result.stderr)
+        self.assertFalse((self.root / "backups/.restored").exists())
+
+    def test_socle_installs_env_keeps_the_previous_one_and_is_idempotent(self):
+        previous = (self.root / ".env").read_text()
+        result = self.apply("--only", "socle")
+        self.assertIn("fichiers en place", result.stderr)
+        env = (self.root / ".env").read_text()
+        self.assertTrue(env.startswith(f"PLATFORM_ROOT='{self.root}'\n"))
+        self.assertIn(f"CADDY_IMAGE={IMAGES['CADDY_IMAGE']}", env)
+        self.assertEqual((self.root / ".env.avant-restauration").read_text(), previous)
+        self.assertIn("composant=socle\tresultat=SUCCÈS", self.log_text())
+        self.assertIn(f"{self.set_id}\tsocle\t", (self.root / "backups/.restored").read_text())
+        # Aucun service touché : ni compose, ni démarrage, ni arrêt.
+        calls = self.calls()
+        for forbidden in ("compose", " start ", " stop ", " restart ", " up "):
+            self.assertNotIn(forbidden, calls)
+        # Deuxième exécution : déjà restauré, rien ne s'écrit.
+        again = self.apply("--only", "socle")
+        self.assertIn("déjà restauré", again.stderr)
+        self.assertIn("rien à faire", again.stderr)
+        self.assertEqual(self.log_text().count("composant=socle"), 1)
+
+    def test_other_components_need_the_socle_first(self):
+        result = self.apply("--only", "couchdb", success=False)
+        self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
+        self.assertFalse((self.root / "backups/.restore.lock").exists())
+
+    def test_non_blank_component_is_refused_before_any_write(self):
+        (self.root / "couchdb/data/_dbs.couch").write_text("x")
+        result = self.apply("--only", "socle,couchdb", success=False)
+        self.assertIn("cible non vierge : données CouchDB présentes", result.stderr)
+        self.assertFalse((self.root / "backups/.restored").exists())
+        self.assertEqual((self.root / ".env").read_text().count(IMAGES["CADDY_IMAGE"]), 0)
+
+    def test_failure_is_logged_without_marking_the_component_restored(self):
+        self.apply("--only", "socle")
+        # Le faux moteur n'extrait rien : les données CouchDB restent absentes.
+        result = self.apply("--only", "couchdb", success=False)
+        self.assertIn("données absentes après la restauration", result.stderr)
+        self.assertIn("composant=couchdb\tresultat=ÉCHEC", self.log_text())
+        self.assertNotIn("\tcouchdb\t", (self.root / "backups/.restored").read_text())
+        self.assertFalse((self.root / "backups/.restore.lock").exists())
+
+    def test_running_restore_blocks_a_second_one(self):
+        (self.root / "backups/.restore.lock").mkdir()
+        result = self.apply("--only", "socle", success=False)
+        self.assertIn("déjà en cours", result.stderr)
+        self.assertTrue((self.root / "backups/.restore.lock").exists())
+
+    def test_missing_image_needs_the_explicit_pull_option(self):
+        (self.fake / "absent").write_text("")
+        # Les références avec digest ne sont plus « présentes » : refus sans --pull-images.
+        self.fake_inspect_absent_digests()
+        result = self.apply("--only", "socle", success=False)
+        self.assertIn("--pull-images", result.stderr)
+        result = self.apply("--only", "socle", "--pull-images")
+        self.assertIn("téléchargement", result.stderr)
+        self.assertIn("pull -q caddy@sha256:", self.calls())
+
+    def fake_inspect_absent_digests(self):
+        # CADDY_IMAGE (digest) absent tant qu'il n'a pas été téléchargé.
+        script = self.FAKE_DOCKER.replace(
+            "case \"$3\" in sha256:*)",
+            "case \"$3\" in caddy@sha256:*) [ -f \"$FAKE_DIR/pulled\" ] || exit 1 ;; sha256:*)").replace(
+            "info) exit 0 ;;", "info) exit 0 ;;\n\tpull) touch \"$FAKE_DIR/pulled\"; exit 0 ;;")
+        (self.fake / "docker").write_text(script)
 
 
 class RestorePlanImagesTest(FakeEngine, PlatformCase):

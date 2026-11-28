@@ -23,7 +23,7 @@ The scripts of the former installation are in [`legacy/`](legacy/):
 | [`platform-backup.sh`](#platform-backupsh) | Full backup + S3 copy |
 | [`platform-fetch.sh`](#platform-fetchsh) | Retrieve a set from S3 |
 | [`platform-restore-test.sh`](#platform-restore-testsh) | Test the restore in a disposable environment |
-| [`platform-restore.sh`](#platform-restoresh) | Rebuild the platform on a blank server (`plan` phase only for now) |
+| [`platform-restore.sh`](#platform-restoresh) | Rebuild the platform on a blank server (`plan` and `apply` for the base and CouchDB) |
 | [`platform-monitor.sh`](#platform-monitorsh) | Monitoring and Telegram alerts |
 | [`platform-image.sh`](#platform-imagesh) | Update an image pinned by digest |
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Move Odoo from the former installation |
@@ -217,23 +217,34 @@ identifier, source, result, duration, details) to
 ## `platform-restore.sh`
 
 Rebuilds the platform on a **blank** server from a backup set, without Komodo
-and without access to the original server. Only one phase is available for now.
+and without access to the original server. Two phases for now (`start` and
+`verify` will follow), and components restored one at a time: `socle`
+(secrets, `.env`, Caddy), `couchdb`, then `wordpress:<site>` and `odoo` (not
+available for `apply` yet).
 
 ```bash
-scripts/platform-restore.sh <racine> plan latest             # latest complete local set
-scripts/platform-restore.sh <racine> plan <identifiant>      # local set
-scripts/platform-restore.sh <racine> plan <chemin absolu>    # retrieved set (platform-fetch.sh)
+scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
+scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
 ```
 
-`plan` is **read-only**: it writes nothing and starts nothing. It checks the
-checksums, the completeness against the manifest, the target state (blank: no
-PostgreSQL or CouchDB data, no WordPress site, no secret outside
+`plan` is **read-only**: it checks the checksums, the completeness against the
+manifest, the state **of each component** (blank: no data, no secret outside
 `secrets/backup`, no `odoo-vps-*` container), the required images (present,
 loadable from the set, recoverable from S3 for local IDs, pullable by digest, or
-blocking) and the disk space (twice
-the set size, an estimate). It prints what the restore would do. Exit code 0 if
-it is possible, 1 otherwise. The `apply` and `verify` phases will be added as
-separate features.
+blocking) and the disk space (twice the set size, an estimate), then prints what
+`apply` would do. Exit code 0 if possible, 1 otherwise.
+
+`apply` restores the **files** and loads the images, **without starting or
+stopping any service**. It requires `--only` and `--confirm=<set identifier>`,
+refuses any non-blank component before writing, and never overwrites anything
+existing: the operator's `secrets/backup` is kept, the previous `.env` is kept as
+`.env.avant-restauration`, the previous Caddyfile as `Caddyfile.avant-restauration`.
+Archives are extracted in a root container (original owners and modes restored)
+into `backups/.restore-<id>-<pid>/` and then moved into place by rename. `socle`
+must be restored before the other components. A component already restored from
+this set is skipped (marker `backups/.restored`). No download without
+`--pull-images`, and only `@sha256` references. Result per component in
+`backups/restore-runs.log`. Do not run as root.
 
 ## `platform-monitor.sh`
 
