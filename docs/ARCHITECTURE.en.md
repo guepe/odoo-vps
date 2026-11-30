@@ -28,6 +28,7 @@ those documents are translated (`*.en.md`).
 11. [Monitoring and alerts](#11-monitoring-and-alerts)
 12. [Scheduling](#12-scheduling)
 13. [The scripts and their dependencies](#13-the-scripts-and-their-dependencies)
+14. [Terminal UI (read-only)](#14-terminal-ui-read-only)
 
 ---
 
@@ -531,6 +532,35 @@ flowchart TD
 
 The legacy install scripts (`legacy/scripts/`) are independent of these: see
 [legacy/README.en.md](../legacy/README.en.md).
+
+
+## 14. Terminal UI (read-only)
+
+[`tui/`](../tui/README.md) (French only) is an **observation** layer on top of
+the scripts: it holds no platform logic. It runs three existing scripts with an
+argument array (no shell), shows their output and exit code, and contacts
+nothing else. **DEMO** mode (the default) runs no script.
+
+```mermaid
+flowchart LR
+    op(["Operator<br/>keyboard"]) --> tui["tui/<br/>OpenTUI + Bun"]
+    tui -- "closed registry<br/>no shell" --> chk["check-platform.sh"]
+    tui --> fet["platform-fetch.sh<br/>list, list-images"]
+    tui --> rst["platform-restore.sh<br/>plan"]
+    tui -. "read" .-> log[("backups/<br/>restore-tests.log")]
+    fet -. "read" .-> s3[("S3 storage")]
+    rst -. "missing image" .-> s3
+    tui ~~~ apply["Never run:<br/>apply, load-image,<br/>--confirm, --pull-images"]
+```
+
+- A profile (`tui/profiles.json`, git-ignored) names the platform root and a
+  **blank** recovery root for the plan.
+- The plan reads a **local** set: fetch it first with
+  `platform-fetch.sh <root> <id>` (writes to disk, outside the UI).
+- "Plan without reported blocker" is not a recovery guarantee: warnings (Docker
+  unreachable, `site.env` image not checked) stay visible.
+- Deployment: a standalone binary (Bun embedded) copied to the machine; nothing
+  is required on a production server.
 
 ---
 

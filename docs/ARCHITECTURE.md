@@ -27,6 +27,7 @@ les scripts dans [SCRIPTS.md](../SCRIPTS.md).
 11. [Monitoring et alertes](#11-monitoring-et-alertes)
 12. [Planification](#12-planification)
 13. [Les scripts et leurs dépendances](#13-les-scripts-et-leurs-dépendances)
+14. [Interface terminal (lecture seule)](#14-interface-terminal-lecture-seule)
 
 ---
 
@@ -530,6 +531,36 @@ flowchart TD
 
 Les scripts de l'ancienne installation (`legacy/scripts/`) sont indépendants
 de ceux-ci : voir [legacy/README.md](../legacy/README.md).
+
+
+## 14. Interface terminal (lecture seule)
+
+[`tui/`](../tui/README.md) est une couche d'**observation** posée au-dessus des
+scripts : elle ne contient aucune logique de plateforme. Elle lance trois
+scripts existants avec un tableau d'arguments (sans shell), affiche leur sortie
+et leur code de retour, et ne contacte rien d'autre. Le mode **DÉMO** (par défaut)
+n'exécute aucun script.
+
+```mermaid
+flowchart LR
+    op(["Opérateur<br/>clavier"]) --> tui["tui/<br/>OpenTUI + Bun"]
+    tui -- "registre fermé<br/>sans shell" --> chk["check-platform.sh"]
+    tui --> fet["platform-fetch.sh<br/>list, list-images"]
+    tui --> rst["platform-restore.sh<br/>plan"]
+    tui -. "lecture" .-> log[("backups/<br/>restore-tests.log")]
+    fet -. "lecture" .-> s3[("Stockage S3")]
+    rst -. "image absente" .-> s3
+    tui ~~~ apply["Jamais lancés :<br/>apply, load-image,<br/>--confirm, --pull-images"]
+```
+
+- Un profil (`tui/profiles.json`, ignoré par git) désigne la racine de la
+  plateforme et une racine de reprise **vierge** pour le plan.
+- Le plan lit un ensemble **local** : l'ensemble doit être récupéré avant avec
+  `platform-fetch.sh <racine> <id>` (écriture sur disque, hors de l'interface).
+- Le verdict « Plan sans blocage signalé » n'est pas une garantie de reprise :
+  les avertissements (Docker injoignable, image du `site.env` non contrôlée) restent affichés.
+- Déploiement : un binaire autonome (Bun embarqué) à copier sur la machine ; rien
+  n'est requis sur un serveur de production.
 
 ---
 

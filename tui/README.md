@@ -125,6 +125,18 @@ bun run test        # logique, lanceur (faux scripts), parcours clavier
 bun run typecheck
 ```
 
+## Dépannage
+
+| Message ou symptôme | Cause | Remède |
+|---|---|---|
+| Bandeau « MODE DÉMO » alors que `--profile` est donné | `profiles.json` absent ou profil inconnu | Créer `tui/profiles.json` depuis l'exemple, vérifier le nom du profil. |
+| `PLATFORM_ROOT de …/.env ne correspond pas à la racine donnée` | Le `.env` de la racine contient un chemin différent du chemin réel (barre finale `/srv/x/`, lien symbolique, `.env` copié d'une autre racine) | Écrire la racine sans barre finale, corriger `PLATFORM_ROOT` dans son `.env`, ou la préparer avec `scripts/prepare-platform.sh`. |
+| `aucun ensemble complet dans <racine>/backups` (plan bloqué) | Aucun ensemble local : le plan ne lit pas S3 | Récupérer l'ensemble : `scripts/platform-fetch.sh <racinePlan> list`, puis `… <racinePlan> <id>`. Dans le profil, mettre `s3-<id>` : `latest` ne reconnaît que les dossiers `AAAAMMJJTHHMMSSZ`. |
+| `ensemble invalide ou incomplet` | `SHA256SUMS` ou `manifest.txt` manquant | Récupérer l'ensemble de nouveau. |
+| `S3 non configuré` | `<racine>/secrets/backup/restic_repository` absent | Ajouter les secrets de sauvegarde à cette racine (à la main, ce sont des secrets). |
+| `NON PRÊT` sur un site déjà présent | `racinePlan` n'est pas vierge | Utiliser une racine vierge : c'est voulu. |
+| Lignes du journal sur fond clair, ou dernière ligne coupée | Terminal à couleurs limitées ou trop court | Vérifier `echo $TERM` (256 couleurs ou plus attendu) et agrandir la fenêtre. |
+
 ## Fichiers
 
 - `actions.ts` : registre des actions, profil, garde-fou, commande affichée ;

@@ -48,6 +48,7 @@ Schémas détaillés (réseaux, classes UML, séquences, états) :
 | Commandes du quotidien | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) |
 | Répéter la migration sur un VPS de staging | [platform/STAGING.md](platform/STAGING.md) |
 | Référence des scripts `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
+| Interface terminal en lecture seule (démo, vérification, plan de restauration) | [tui/README.md](tui/README.md) |
 | Ancienne installation (Compose à la racine, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
 | Règles de travail du dépôt | [AGENTS.md](AGENTS.md) |
 
@@ -57,6 +58,7 @@ Schémas détaillés (réseaux, classes UML, séquences, états) :
 .
 ├── platform/            # projets Compose (odoo, caddy, mariadb, wordpress, backup) et docs
 ├── scripts/             # scripts de la plateforme (platform-*.sh, wordpress.sh, ...)
+├── tui/                 # interface terminal en lecture seule (OpenTUI, Bun), voir tui/README.md
 ├── docs/                # architecture illustrée (schémas Mermaid)
 ├── tests/               # tests des scripts (python3 -m unittest tests.test_platform)
 ├── legacy/              # ancienne installation : scripts, docs, workflow désactivé

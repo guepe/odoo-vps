@@ -353,3 +353,21 @@ Paramètres (`.env` commun) : `ODOO_DB` (`odoo`), `ODOO_VERSION` (`19.0`),
 pour `init` et `update`.
 
 ---
+
+## Interface terminal (`tui/`)
+
+Ce n'est pas un script de la plateforme : [`tui/`](tui/README.md) est une
+interface terminal en **lecture seule** qui lance trois scripts existants, sans
+shell et sans jamais les modifier :
+
+| Écran | Commande lancée |
+|---|---|
+| Vérifier la configuration | `check-platform.sh <racine>` |
+| Lister les sauvegardes / les images S3 | `platform-fetch.sh <racine> list` ou `list-images` |
+| Plan de restauration | `platform-restore.sh <racinePlan> plan <ensemble> [--only <composant>]` |
+
+Registre d'actions fermé : `apply`, `load-image`, `--confirm` et `--pull-images`
+sont refusés par un garde-fou testé. Le code de retour du script est la seule
+source de vérité du verdict. Détails, profils et dépannage : [tui/README.md](tui/README.md).
+
+---
