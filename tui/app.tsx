@@ -1,0 +1,189 @@
+import { createSignal, For, onMount, Show } from "solid-js"
+import { useKeyboard, useRenderer } from "@opentui/solid"
+import { THEMES, autreTheme, type ThemeName } from "./theme"
+import { ACTIONS, COMPOSANTS, commandeTexte, type Action, type Profile, type Selection } from "./actions"
+import { SCENARIOS, SITES_DEMO, runDemo, type Scenario } from "./demo"
+import { lancer, lireFichier, type Ligne } from "./runner"
+import { listerSites } from "./sites"
+import { countWarnings, lineKind, siteStatus, verdict, type LineKind } from "./verdict"
+
+interface Run {
+  action: Action
+  mode: "demo" | "reel"
+  scenario?: Scenario
+  // Site choisi au moment du lancement (pour l'état du site après vérification).
+  site: string
+  commande: string
+  lignes: Ligne[]
+  // undefined : en cours ; null : non exécuté ou interrompu.
+  code: number | null | undefined
+  raison?: string
+  duree?: number
+}
+
+export interface Props {
+  profile?: Profile
+  scriptsDir: string
+  timeoutMs?: number
+}
+
+export function App(props: Props) {
+  const renderer = useRenderer()
+  const reel = () => props.profile !== undefined
+  const [selected, setSelected] = createSignal(0)
+  const [scenario, setScenario] = createSignal<Scenario>("reussi")
+  const [themeName, setThemeName] = createSignal<ThemeName>("sombre")
+  const [run, setRun] = createSignal<Run | null>(null)
+  const [sites, setSites] = createSignal<string[]>(reel() ? [props.profile!.site] : SITES_DEMO)
+  const [siteIdx, setSiteIdx] = createSignal(0)
+  const [compIdx, setCompIdx] = createSignal(COMPOSANTS.indexOf("wordpress"))
+  const sel = (): Selection => ({ site: sites()[siteIdx()] ?? "", composant: COMPOSANTS[compIdx()]! })
+  let abandon: AbortController | undefined
+
+  onMount(async () => {
+    if (!reel()) return
+    const trouves = await listerSites(props.profile!.racine)
+    if (trouves.length === 0) return
+    setSites(trouves)
+    setSiteIdx(Math.max(0, trouves.indexOf(props.profile!.site)))
+  })
+
+  const t = () => THEMES[themeName()]
+  const couleur = (k: LineKind) => (k === "bloquant" ? t().bloquant : k === "attention" ? t().attention : t().texte)
+  const enCours = () => run()?.code === undefined && run() !== null
+
+  // Dans un script réel, une ligne d'erreur d'une action non-plan n'a pas de
+  // marqueur : après un échec, le diagnostic sur stderr est marqué comme blocage.
+  function genre(r: Run, l: Ligne): LineKind {
+    const k = lineKind(l.text)
+    if (k === "normal" && r.mode === "reel" && l.stream === "err" && r.action.id !== "plan" && typeof r.code === "number" && r.code !== 0)
+      return "bloquant"
+    return k
+  }
+
+  async function lancerAction() {
+    const action = ACTIONS[selected()]!
+    if (!reel()) {
+      const o = runDemo(action.id, scenario(), sel())
+      setRun({
+        action, mode: "demo", scenario: scenario(), site: sel().site, commande: commandeTexte(action),
+        lignes: o.lines.map((text) => ({ text, stream: "err" as const })), code: o.code,
+      })
+      return
+    }
+    if (enCours()) return
+    const p = props.profile!
+    abandon = new AbortController()
+    const base: Run = { action, mode: "reel", site: sel().site, commande: commandeTexte(action, p, sel()), lignes: [], code: undefined }
+    setRun(base)
+    if (action.type === "fichier") {
+      const res = await lireFichier(action.fichier!(p))
+      setRun({ ...base, lignes: res.lignes, code: res.code, duree: res.duree })
+      return
+    }
+    const res = await lancer(action.script, action.argv(p, sel()), {
+      scriptsDir: props.scriptsDir,
+      timeoutMs: props.timeoutMs ?? 120_000,
+      signal: abandon.signal,
+      onLigne: (l) => setRun((r) => (r && r.action === action && r.code === undefined ? { ...r, lignes: [...r.lignes, l] } : r)),
+    })
+    setRun({ ...base, lignes: res.lignes, code: res.code, raison: res.raison, duree: res.duree })
+  }
+
+  useKeyboard((key) => {
+    if (key.name === "up" || key.name === "k") setSelected((i) => (i + ACTIONS.length - 1) % ACTIONS.length)
+    else if (key.name === "down" || key.name === "j") setSelected((i) => (i + 1) % ACTIONS.length)
+    else if (key.name === "c" && !reel()) setScenario((s) => (s === "reussi" ? "bloque" : "reussi"))
+    else if (key.name === "s") setSiteIdx((i) => (i + 1) % Math.max(1, sites().length))
+    else if (key.name === "o") setCompIdx((i) => (i + 1) % COMPOSANTS.length)
+    else if (key.name === "t") setThemeName(autreTheme)
+    else if (key.name === "x") abandon?.abort()
+    else if (key.name === "return" || key.name === "enter") void lancerAction()
+    else if (key.name === "q" || (key.ctrl && key.name === "c")) {
+      abandon?.abort()
+      renderer.destroy()
+    }
+  })
+
+  const bandeau = () =>
+    reel()
+      ? `MODE RÉEL · lecture seule · profil ${props.profile!.nom} · racine ${props.profile!.racine}`
+      : "MODE DÉMO : sorties synthétiques, aucun script lancé, ni Docker, ni S3, ni serveur contacté"
+
+  return (
+    <box flexDirection="column" width="100%" height="100%" backgroundColor={t().fond}>
+      <box backgroundColor={reel() ? t().reelFond : t().bandeauFond} paddingLeft={1} height={1}>
+        <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{bandeau()}</text>
+      </box>
+      <box flexDirection="row" flexGrow={1}>
+        <box border borderColor={t().bordure} backgroundColor={t().fond} title="Actions" width={38} flexDirection="column" padding={1}>
+          <For each={ACTIONS}>
+            {(a, i) => (
+              <text
+                fg={selected() === i() ? t().selectionTexte : t().texte}
+                bg={selected() === i() ? t().selectionFond : undefined}
+              >
+                {(selected() === i() ? "> " : "  ") + a.label}
+              </text>
+            )}
+          </For>
+          <text> </text>
+          <text fg={t().texte}>{"Site : " + (sel().site || "aucun") + " (s)"}</text>
+          <text fg={t().texte}>{"Composant : " + sel().composant + " (o)"}</text>
+          <text fg={t().discret}>site : vérification, plan ; composant : plan</text>
+          <text> </text>
+          <Show when={!reel()}>
+            <text fg={t().discret}>{"Cas simulé : " + SCENARIOS[scenario()]}</text>
+          </Show>
+          <text fg={t().discret}>{"Thème : " + themeName()}</text>
+        </box>
+        <box border borderColor={t().bordure} backgroundColor={t().fond} title="Journal" flexGrow={1} flexDirection="column" padding={1}>
+          <Show when={run()} fallback={<text flexShrink={0} fg={t().discret}>Choisir une action et appuyer sur Entrée.</text>}>
+            {(r) => (
+              <>
+                <text flexShrink={0} fg={t().accent}>
+                  {r().action.label + (r().mode === "demo" ? " (" + SCENARIOS[r().scenario!] + ", simulé)" : " (réel)")}
+                </text>
+                <text flexShrink={0} fg={t().discret}>
+                  {(r().mode === "demo" ? "commande réelle équivalente, non exécutée : " : "commande exécutée : ") + r().commande}
+                </text>
+                <text flexShrink={0}> </text>
+                <scrollbox flexGrow={1} minHeight={0}>
+                  <For each={r().lignes}>{(l) => <text flexShrink={0} fg={couleur(genre(r(), l))}>{l.text}</text>}</For>
+                </scrollbox>
+                <text flexShrink={0}> </text>
+                <Show when={r().code === undefined}>
+                  <text flexShrink={0} fg={t().attention}>En cours… (x pour interrompre)</text>
+                </Show>
+                <Show when={r().code !== undefined}>
+                  <text flexShrink={0} fg={r().code === 0 ? t().ok : t().bloquant}>
+                    {"Code de retour : " + (r().code === null ? "aucun" : r().code) + " : " + verdict(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))}
+                  </text>
+                </Show>
+                <Show when={r().raison}>
+                  <text flexShrink={0} fg={t().bloquant}>{"Raison : " + r().raison}</text>
+                </Show>
+                <Show when={r().duree !== undefined}>
+                  <text flexShrink={0} fg={t().discret}>{"Durée : " + ((r().duree ?? 0) / 1000).toFixed(1) + " s"}</text>
+                </Show>
+                <Show when={r().mode === "reel" && r().action.id === "check" && r().code !== undefined}>
+                  <text flexShrink={0} fg={t().texte}>
+                    {"Site " + siteStatus(r().lignes.map((l) => l.text), r().site, r().code ?? null)}
+                  </text>
+                </Show>
+                <Show when={countWarnings(r().lignes.map((l) => l.text)) > 0}>
+                  <text flexShrink={0} fg={t().attention}>{"Avertissements visibles ci-dessus : " + countWarnings(r().lignes.map((l) => l.text))}</text>
+                </Show>
+              </>
+            )}
+          </Show>
+        </box>
+      </box>
+      <box height={1} paddingLeft={1}>
+        <text fg={t().discret}>
+          {"↑/↓ choisir · Entrée lancer · s site · o composant · " + (reel() ? "x interrompre" : "c cas") + " · t thème · q quitter"}
+        </text>
+      </box>
+    </box>
+  )
+}
