@@ -88,8 +88,26 @@ exécuté sur une machine Linux.
 | `s` | site suivant (vérification : état du site ; plan : `wordpress:<site>`) |
 | `o` | composant du plan : tous, socle, couchdb, odoo, wordpress |
 | `c` | cas réussi / cas bloqué (mode démo) |
-| `t` | thème sombre (défaut) / clair |
+| `t` | thème sombre (défaut) / clair ; un clic sur l'icône du bandeau (☾ sombre, ☀ clair) fait la même chose |
+| `b` | replier / déplier le menu (un clic sur ☰ aussi) |
 | `q` ou `Ctrl+C` | quitter (interrompt l'action en cours) |
+
+## L'écran
+
+- **Menu** à gauche, actions rangées sous des titres (Configuration, Sauvegardes S3,
+  Reprise, Journaux), chacune avec une icône. Replié (`b` ou clic sur ☰), il ne garde
+  que les icônes et le journal prend la place ; le site et le composant passent alors
+  dans la barre du bas.
+- **Pastille de dernier état** : un point ● à côté de chaque action lancée (vert
+  succès, jaune succès avec avertissements, rouge échec), ou la couleur de l'icône
+  quand le menu est replié.
+- **Grand verdict** en bas du journal : `✔ SUCCÈS`, `✔ SUCCÈS AVEC AVERTISSEMENTS`,
+  `✘ ÉCHEC`, `■ INTERROMPU` ou `○ AUCUNE DONNÉE`, avec le libellé de l'action. Pour les
+  deux journaux (tests de restauration, reprise), il suit la **dernière opération** : un
+  journal lu sans erreur dont la dernière ligne est un échec s'affiche en ÉCHEC.
+- **Thèmes** sombre et clair, tous deux vérifiés par un test de contraste (4,5 pour
+  tout texte, 3 pour les bordures). Les icônes sont des caractères Unicode courants :
+  leur rendu dépend de la police du terminal.
 
 ## Ce que fait chaque action en mode réel
 
@@ -152,7 +170,7 @@ bun run typecheck
 - `runner.ts` : lancement d'un script (sans shell, flux en parallèle, délai) et lecture du journal ;
 - `sites.ts` : détection des sites WordPress d'une racine ;
 - `profile.ts` : lecture et validation des profils et des options ;
-- `verdict.ts` : couleurs, libellés de verdict, état du site ;
+- `verdict.ts` : couleurs, libellés et niveau de verdict (pastille, grand verdict), état du site ;
 - `demo.ts` : sorties synthétiques du mode démo ;
-- `app.tsx`, `index.tsx`, `theme.ts` : écran, point d'entrée, palettes ;
+- `app.tsx`, `index.tsx`, `theme.ts` : écran, point d'entrée, palettes et calcul du contraste ;
 - `*.test.ts(x)` : tests.
