@@ -5,7 +5,7 @@ import { ACTIONS, COMPOSANTS, commandeTexte, type Action, type Profile, type Sel
 import { SCENARIOS, SITES_DEMO, runDemo, type Scenario } from "./demo"
 import { lancer, lireFichier, type Ligne } from "./runner"
 import { listerSites } from "./sites"
-import { countWarnings, lineKind, siteStatus, verdict, type LineKind } from "./verdict"
+import { countWarnings, lineKind, niveau, siteStatus, verdict, type LineKind, type Niveau } from "./verdict"
 
 interface Run {
   action: Action
@@ -35,6 +35,8 @@ export function App(props: Props) {
   const [themeName, setThemeName] = createSignal<ThemeName>("sombre")
   // Menu replié : seules les icônes restent, le journal prend la place.
   const [replie, setReplie] = createSignal(false)
+  // Dernier niveau de résultat de chaque action (pastille du menu).
+  const [dernier, setDernier] = createSignal<Partial<Record<Action["id"], Niveau>>>({})
   const [run, setRun] = createSignal<Run | null>(null)
   const [sites, setSites] = createSignal<string[]>(reel() ? [props.profile!.site] : SITES_DEMO)
   const [siteIdx, setSiteIdx] = createSignal(0)
@@ -52,6 +54,17 @@ export function App(props: Props) {
 
   const t = () => THEMES[themeName()]
   const couleur = (k: LineKind) => (k === "bloquant" ? t().bloquant : k === "attention" ? t().attention : t().texte)
+  const couleurNiveau = (n: Niveau | undefined) =>
+    n === "ok" ? t().ok : n === "attention" ? t().attention : n === "ko" ? t().bloquant : t().discret
+  const noter = (action: Action, code: number | null, lignes: Ligne[]) =>
+    setDernier((d) => ({ ...d, [action.id]: niveau(action.id, code, lignes.map((l) => l.text)) }))
+  const MOTS: Record<Niveau, string> = {
+    ok: "✔ SUCCÈS",
+    attention: "✔ SUCCÈS AVEC AVERTISSEMENTS",
+    ko: "✘ ÉCHEC",
+    interrompu: "■ INTERROMPU",
+    vide: "○ AUCUNE DONNÉE",
+  }
   const enCours = () => run()?.code === undefined && run() !== null
 
   // Dans un script réel, une ligne d'erreur d'une action non-plan n'a pas de
@@ -71,6 +84,7 @@ export function App(props: Props) {
         action, mode: "demo", scenario: scenario(), site: sel().site, commande: commandeTexte(action),
         lignes: o.lines.map((text) => ({ text, stream: "err" as const })), code: o.code,
       })
+      noter(action, o.code, o.lines.map((text) => ({ text, stream: "err" as const })))
       return
     }
     if (enCours()) return
@@ -81,6 +95,7 @@ export function App(props: Props) {
     if (action.type === "fichier") {
       const res = await lireFichier(action.fichier!(p))
       setRun({ ...base, lignes: res.lignes, code: res.code, duree: res.duree })
+      noter(action, res.code, res.lignes)
       return
     }
     const res = await lancer(action.script, action.argv(p, sel()), {
@@ -90,6 +105,7 @@ export function App(props: Props) {
       onLigne: (l) => setRun((r) => (r && r.action === action && r.code === undefined ? { ...r, lignes: [...r.lignes, l] } : r)),
     })
     setRun({ ...base, lignes: res.lignes, code: res.code, raison: res.raison, duree: res.duree })
+    noter(action, res.code, res.lignes)
   }
 
   useKeyboard((key) => {
@@ -125,7 +141,7 @@ export function App(props: Props) {
         </box>
       </box>
       <box flexDirection="row" flexGrow={1}>
-        <box border borderColor={t().bordure} backgroundColor={t().fond} title={replie() ? "" : "Actions"} width={replie() ? 7 : 38} flexDirection="column" padding={1}>
+        <box border borderColor={t().bordure} backgroundColor={t().fond} title={replie() ? "" : "Actions"} width={replie() ? 7 : 44} flexDirection="column" padding={1}>
           {/* Bouton ☰ : un clic ou la touche b replie et déplie le menu. */}
           <box height={1} onMouseDown={() => setReplie((r) => !r)}>
             <text fg={t().accent}>{replie() ? "☰" : "☰ Menu (b)"}</text>
@@ -133,12 +149,26 @@ export function App(props: Props) {
           <text> </text>
           <For each={ACTIONS}>
             {(a, i) => (
-              <text
-                fg={selected() === i() ? t().selectionTexte : t().texte}
-                bg={selected() === i() ? t().selectionFond : undefined}
-              >
-                {replie() ? " " + a.icone + " " : (selected() === i() ? "> " : "  ") + a.icone + " " + a.label}
-              </text>
+              <>
+                <Show when={i() > 0 && ACTIONS[i() - 1]!.groupe !== a.groupe}>
+                  <text> </text>
+                </Show>
+                <Show when={!replie() && (i() === 0 || ACTIONS[i() - 1]!.groupe !== a.groupe)}>
+                  <text fg={t().discret}>{a.groupe}</text>
+                </Show>
+                <box flexDirection="row" height={1} backgroundColor={selected() === i() ? t().selectionFond : undefined}>
+                  <text
+                    fg={selected() === i() ? t().selectionTexte : replie() ? couleurNiveau(dernier()[a.id]) : t().texte}
+                    bg={selected() === i() ? t().selectionFond : undefined}
+                  >
+                    {replie() ? " " + a.icone + " " : (selected() === i() ? "> " : "  ") + a.icone + " " + a.label}
+                  </text>
+                  <box flexGrow={1} />
+                  <Show when={!replie()}>
+                    <text fg={dernier()[a.id] ? couleurNiveau(dernier()[a.id]) : t().discret}>{dernier()[a.id] ? "●" : " "}</text>
+                  </Show>
+                </box>
+              </>
             )}
           </For>
           <Show when={!replie()}>
@@ -167,6 +197,21 @@ export function App(props: Props) {
                 <scrollbox flexGrow={1} minHeight={0}>
                   <For each={r().lignes}>{(l) => <text flexShrink={0} fg={couleur(genre(r(), l))}>{l.text}</text>}</For>
                 </scrollbox>
+                <Show when={r().code !== undefined}>
+                  {/* Grand verdict : couleur et mot, fondés sur le niveau du résultat. */}
+                  <box
+                    flexShrink={0}
+                    height={3}
+                    marginTop={1}
+                    justifyContent="center"
+                    alignItems="center"
+                    backgroundColor={couleurNiveau(niveau(r().action.id, r().code ?? null, r().lignes.map((l) => l.text)))}
+                  >
+                    <text fg={t().fond}>
+                      {MOTS[niveau(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))] + "  ·  " + verdict(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))}
+                    </text>
+                  </box>
+                </Show>
                 <text flexShrink={0}> </text>
                 <Show when={r().code === undefined}>
                   <text flexShrink={0} fg={t().attention}>En cours… (x pour interrompre)</text>

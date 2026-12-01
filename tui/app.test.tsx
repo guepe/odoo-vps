@@ -21,7 +21,7 @@ afterEach(async () => {
 })
 
 async function ecran() {
-  const t = await testRender(() => <App scriptsDir="/nonexistent" />, { width: 110, height: 30 })
+  const t = await testRender(() => <App scriptsDir="/nonexistent" />, { width: 130, height: 30 })
   ouverts.push(t)
   await t.renderOnce()
   return t
@@ -123,6 +123,68 @@ test("menu replié : la navigation au clavier et le lancement fonctionnent, le s
   expect(f).not.toContain("Site : blog (s)")
   // La barre du bas reste lisible en entier, jusqu'à « quitter ».
   expect(f).toContain("q quitter")
+})
+
+// Couleur d'avant-plan (hex) du premier span contenant ce texte.
+function avantPlan(t: Ecran, texte: string): string {
+  for (const l of t.captureSpans().lines) {
+    const sp = l.spans.find((s) => s.text.includes(texte))
+    if (sp) {
+      const h = (v: number) => Math.round(v * 255).toString(16).padStart(2, "0")
+      return "#" + h(sp.fg.r) + h(sp.fg.g) + h(sp.fg.b)
+    }
+  }
+  throw new Error("introuvable : " + texte)
+}
+
+test("menu : actions regroupées sous des titres, visibles seulement quand il est ouvert", async () => {
+  const t = await ecran()
+  let f = t.captureCharFrame()
+  for (const g of ["Configuration", "Sauvegardes S3", "Reprise", "Journaux"]) expect(f, g).toContain(g)
+  await touche(t, "b")
+  f = t.captureCharFrame()
+  for (const g of ["Configuration", "Sauvegardes S3", "Journaux"]) expect(f, g).not.toContain(g)
+})
+
+test("grand verdict : SUCCÈS, SUCCÈS AVEC AVERTISSEMENTS, ÉCHEC", async () => {
+  const t = await ecran()
+  await touche(t, "enter") // vérifier la configuration : réussi
+  let f = t.captureCharFrame()
+  expect(f).toContain("✔ SUCCÈS")
+  expect(f).not.toContain("AVEC AVERTISSEMENTS")
+  for (let i = 0; i < 3; i++) await touche(t, "down")
+  await touche(t, "enter") // plan réussi, avec avertissements
+  expect(t.captureCharFrame()).toContain("✔ SUCCÈS AVEC AVERTISSEMENTS")
+  await touche(t, "c")
+  await touche(t, "enter") // plan bloqué
+  f = t.captureCharFrame()
+  expect(f).toContain("✘ ÉCHEC")
+  expect(f).not.toContain("SUCCÈS AVEC")
+})
+
+test("grand verdict d'un journal : ÉCHEC si la dernière opération a échoué, malgré le code 0", async () => {
+  const t = await ecran()
+  await touche(t, "c") // cas bloqué
+  for (let i = 0; i < 5; i++) await touche(t, "down") // journal des tests
+  await touche(t, "enter")
+  const f = t.captureCharFrame()
+  expect(f).toContain("Code de retour : 0")
+  expect(f).toContain("✘ ÉCHEC")
+})
+
+test("pastille de dernier état : couleur du résultat, à côté de l'action lancée", async () => {
+  const t = await ecran()
+  expect(t.captureCharFrame()).not.toContain("●")
+  await touche(t, "enter") // vérifier la configuration : réussi
+  expect(avantPlan(t, "●")).toBe(THEMES.sombre.ok)
+  await touche(t, "down")
+  await touche(t, "c")
+  await touche(t, "enter") // lister : échec
+  await touche(t, "up")
+  // La première action garde sa pastille verte, la seconde est rouge (ligne non sélectionnée).
+  const lignes = t.captureSpans().lines
+  const couleurs = lignes.flatMap((l) => l.spans.filter((s) => s.text.includes("●")).map((s) => s.fg))
+  expect(couleurs.length).toBe(2)
 })
 
 // Couleur de fond (RGBA 0..1) de la première cellule du journal, en hex.

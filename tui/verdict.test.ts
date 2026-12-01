@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { lineKind, siteStatus, verdict } from "./verdict"
+import { lineKind, niveau, siteStatus, verdict } from "./verdict"
 
 const L = "[check-platform] wp-blog : configuration valide, images immuables"
 
@@ -26,4 +26,20 @@ test("code null (interrompu) : pas de verdict de réussite", () => {
 test("une ligne « ÉCHEC : » de verify est un blocage", () => {
   expect(lineKind("[platform-restore] ÉCHEC : Odoo /web/login : HTTP 500 (attendu : 200)")).toBe("bloquant")
   expect(lineKind("[platform-restore] Odoo /web/login : HTTP 200")).toBe("normal")
+})
+
+test("niveau : succès, avertissements, échec, interrompu, sans donnée", () => {
+  expect(niveau("check", 0, [])).toBe("ok")
+  expect(niveau("plan", 0, ["[platform-restore] attention : x"])).toBe("attention")
+  expect(niveau("plan", 1, [])).toBe("ko")
+  expect(niveau("verify", null, [])).toBe("interrompu")
+  expect(niveau("tests", 1, [])).toBe("vide")
+})
+
+// Un journal lu avec succès (code 0) dont la dernière opération a échoué n'est pas un succès.
+test("niveau d'un journal : suit la dernière ligne, pas le code de lecture", () => {
+  expect(niveau("tests", 0, ["a · resultat=SUCCÈS"])).toBe("ok")
+  expect(niveau("tests", 0, ["a · resultat=SUCCÈS", "b · resultat=ÉCHEC"])).toBe("ko")
+  expect(niveau("reprise", 0, ["a · composant=verify:odoo · resultat=ÉCHEC"])).toBe("ko")
+  expect(niveau("reprise", 1, [])).toBe("vide")
 })
