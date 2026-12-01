@@ -12,9 +12,32 @@ if [[ $# -ne 1 || "$1" != /* || ! -d "$1" ]]; then
 fi
 PLATFORM_DIR="$(cd "$1" && pwd -P)"
 
+# Pourquoi un fichier requis n'est pas utilisable : absent ou vide, ou illisible
+# faute de droits sur un de ses dossiers (typiquement après une restauration
+# faite avec un autre UID que celui de l'utilisateur courant).
+file_problem() {
+	local relative="${1#"${PLATFORM_DIR}"/}" dir="${PLATFORM_DIR}" part
+	local -a parts
+	if [[ "${relative}" == */* ]]; then
+		IFS=/ read -ra parts <<< "${relative%/*}"
+		for part in "${parts[@]}"; do
+			dir="${dir}/${part}"
+			if [[ -d "${dir}" && ! -x "${dir}" ]]; then
+				echo "illisible (accès refusé à ${dir} ; voir : ls -ldn ${dir})"
+				return
+			fi
+		done
+	fi
+	if [[ -e "$1" && ! -r "$1" ]]; then
+		echo "illisible (droits insuffisants ; voir : ls -ln $1)"
+	else
+		echo "absent ou vide"
+	fi
+}
+
 for required in .env caddy/Caddyfile secrets/odoo/postgres_password secrets/odoo/odoo.conf secrets/mariadb/root_password; do
 	if [[ ! -s "${PLATFORM_DIR}/${required}" ]]; then
-		echo "[check-platform] fichier absent ou vide : ${PLATFORM_DIR}/${required}" >&2
+		echo "[check-platform] fichier $(file_problem "${PLATFORM_DIR}/${required}") : ${PLATFORM_DIR}/${required}" >&2
 		exit 1
 	fi
 done
@@ -57,7 +80,7 @@ fi
 if [[ -s "${PLATFORM_DIR}/secrets/backup/restic_repository" ]]; then
 	for required in restic_password aws_credentials; do
 		if [[ ! -s "${PLATFORM_DIR}/secrets/backup/${required}" ]]; then
-			echo "[check-platform] backup : fichier absent ou vide : ${PLATFORM_DIR}/secrets/backup/${required}" >&2
+			echo "[check-platform] backup : fichier $(file_problem "${PLATFORM_DIR}/secrets/backup/${required}") : ${PLATFORM_DIR}/secrets/backup/${required}" >&2
 			exit 1
 		fi
 	done
@@ -78,7 +101,7 @@ for site_env in "${PLATFORM_DIR}"/wordpress/*/site.env; do
 	[[ -f "${site_env}" ]] || continue
 	site="$(basename "$(dirname "${site_env}")")"
 	if [[ ! -s "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" ]]; then
-		echo "[check-platform] wp-${site} : secret absent ou vide : ${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" >&2
+		echo "[check-platform] wp-${site} : secret $(file_problem "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password") : ${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" >&2
 		exit 1
 	fi
 	compose=(docker compose --env-file "${PLATFORM_DIR}/.env" --env-file "${site_env}"
