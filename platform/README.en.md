@@ -42,6 +42,8 @@ Before production, everything is repeated on the staging VPS with the
 
 **Everyday commands**: [AIDE-MEMOIRE.en.md](AIDE-MEMOIRE.en.md).
 
+**Recovery on a blank server**: [REPRISE.en.md](REPRISE.en.md).
+
 The VPS is not affected by step 1. The test results and the commit
 must be reviewed before continuing. The real migration remains a later
 operation to be agreed on; no DNS change or automatic deployment

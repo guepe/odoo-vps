@@ -1,0 +1,228 @@
+# Recovery on a blank server
+
+[🇫🇷 Français](REPRISE.md) · 🇬🇧 English
+
+Procedure to bring the platform back on a new server from an S3 backup set,
+without Komodo and without access to the original server. It describes what was
+**actually run** on 2026-12-01 on an Ubuntu 24.04 VM (x86_64, Docker 29.10.1,
+Compose 5.8.1), then what remains to be done.
+
+## What is covered, and what is not
+
+| Step | Status |
+|---|---|
+| Fetch a set from S3 and check its checksums | tested |
+| Plan the restore (read-only) | tested |
+| Restore the base (secrets, `.env`, Caddy) and CouchDB | tested |
+| Load images (pull by digest, reload from S3) | tested |
+| Prove the set is restorable (Odoo, WordPress, CouchDB) | tested, throwaway environment |
+| Actually restore Odoo and WordPress into the root | **no script**: `apply` only handles `socle` and `couchdb` |
+| Start services, Caddy and HTTPS, DNS cutover | **not done** |
+
+At this point the procedure shows that a set **is restorable**. It does not yet
+put Odoo and WordPress back into service.
+
+## Keep outside the server
+
+A disaster takes the server and everything on it. Keep elsewhere (password
+manager, vault):
+
+- access to the private Git repository: a read-only SSH **deploy key**;
+- the three backup secrets: `restic_repository` (`s3:https://<endpoint>/<bucket>/<folder>`),
+  `restic_password` (the restic encryption key) and `aws_credentials` (AWS format,
+  `[default]`, `aws_access_key_id`, `aws_secret_access_key`). **A read-only S3 key
+  is enough** for everything below;
+- the restic image reference: `restic/restic:0.18.1` (see also [STAGING.en.md](STAGING.en.md)).
+  Without it nothing can be fetched: a new server's `.env` is empty;
+- the **UID and GID** of the user who runs the platform (here 1000:1000).
+
+## Precautions
+
+- **Never run `platform-backup.sh` or enable cron on a test server** that shares
+  the S3 repository: the restic host name is fixed to `odoo-vps` and pruning
+  (`forget --host odoo-vps`) would delete real backups. A read-only key prevents it.
+- The restored set contains the **production domains and certificates** (Caddy)
+  and the **Telegram credentials** (`secrets/monitor/`). On a test server, do not
+  start Caddy (real ACME requests) or `platform-monitor.sh` (real alerts).
+- Do not run the scripts as root: `platform-restore.sh apply` refuses it.
+
+## Steps
+
+### 1. The server and the operating user
+
+Ubuntu 24.04, Docker Engine with the Compose plugin, git. Create the operating
+user in the `docker` group, **with the same UID and GID as on the original
+server**:
+
+```bash
+adduser --disabled-password --gecos "" odoo
+usermod -aG docker odoo
+```
+
+`apply` restores the original file owners. If the operating user has the wrong
+UID, it cannot read `secrets/` (mode 700) and `check-platform.sh` reports
+`fichier absent ou vide` although the file exists.
+
+If UID 1000 is already taken (user created when the VM was installed),
+renumber it first, then align `odoo`. These commands fail while that user has an
+open session (`user … is currently used by process`): run them from the VM
+console, or from a service (`systemd-run`) that first closes its sessions
+(`loginctl terminate-user`).
+
+```bash
+usermod -u 1900 <other-user> && groupmod -g 1900 <other-user>
+usermod -u 1000 odoo && groupmod -g 1000 odoo
+id odoo        # uid=1000(odoo) gid=1000(odoo) groups=…,988(docker)
+install -d -o odoo -g odoo /srv/docker
+```
+
+Do this **before** anything else. The rest is done as `odoo`.
+
+### 2. The repository
+
+Add the (read-only) deploy key to the GitHub repository, then, as `odoo`:
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+ssh-keygen -t ed25519 -f ~/.ssh/odoo-vps-deploy -N "" -C "odoo-vps-recovery"
+cat ~/.ssh/odoo-vps-deploy.pub        # add under Settings > Deploy keys, no write access
+cat >> ~/.ssh/config <<'EOF'
+Host github.com-odoo-vps
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/odoo-vps-deploy
+  IdentitiesOnly yes
+  StrictHostKeyChecking accept-new
+EOF
+chmod 600 ~/.ssh/config
+ssh -T git@github.com-odoo-vps         # "Hi … You've successfully authenticated"
+git clone git@github.com-odoo-vps:guepe/odoo-vps.git /srv/docker/odoo-vps
+cd /srv/docker/odoo-vps
+```
+
+If the key already lives in a vault, copy it instead of running `ssh-keygen`.
+
+### 3. The root
+
+```bash
+scripts/prepare-platform.sh /srv/docker
+```
+
+**Do not run `check-platform.sh` here**: it fails (`secrets/odoo/postgres_password`),
+which is expected, no secret exists yet. It only becomes useful after the base is
+restored (step 8).
+
+### 4. Backup secrets and the restic image
+
+Create the three files in `/srv/docker/secrets/backup/` (mode 600), without
+passing them through a shared terminal:
+
+```bash
+umask 077
+nano /srv/docker/secrets/backup/restic_repository
+nano /srv/docker/secrets/backup/restic_password
+nano /srv/docker/secrets/backup/aws_credentials
+```
+
+Then the restic image, pinned by digest in the `.env`:
+
+```bash
+scripts/platform-image.sh /srv/docker RESTIC_IMAGE restic/restic:0.18.1
+```
+
+### 5. List and fetch a set
+
+```bash
+scripts/platform-fetch.sh /srv/docker list
+scripts/platform-fetch.sh /srv/docker <set-id>
+```
+
+`list` prints the restic snapshots. The identifier to use is in the `Tags`
+column, as `set:<set-id>` (for example `set:20261201T023001Z`), **not** the
+snapshot ID. `list` creates the Docker network `odoo-vps-backup_default` and an
+ephemeral restic container. The second command writes the set to
+`/srv/docker/backups/s3-<set-id>/` (357 MB in our case) and checks its checksums.
+
+### 6. The plan
+
+```bash
+scripts/platform-restore.sh /srv/docker plan s3-<set-id>
+```
+
+The plan is read-only. It checks checksums, completeness, the state of each
+component, images and disk space. The components announced as `wordpress:<site>`
+and `odoo` are **not** applicable (see below).
+
+Observed limits of the plan:
+
+- It only checks the **common** WordPress image. A site can have its own image
+  in its `site.env`: read it before going on.
+  ```bash
+  grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<set-id>/wordpress/
+  ```
+- The announced disk space does not include images: five images (MariaDB,
+  WordPress, WP-CLI, Odoo, PostgreSQL) took about 5.4 GB, against 714 MB announced.
+- The "to apply" command it prints reuses the set identifier, not the
+  `s3-<set-id>` folder name created in step 5, and has no `--pull-images`
+  (deduced from the code, not checked by running it: the step 8 command was
+  tested). Use the one in step 8.
+- It can answer READY (PRÊT) with Docker unreachable (a mere warning).
+
+### 7. Images
+
+The plan lists, per variable, what is missing. Two cases:
+
+```bash
+# image with a digest: pull
+docker pull <image>@sha256:<digest>
+# image without digest (local ID, Odoo and PostgreSQL): reload from S3
+scripts/platform-fetch.sh /srv/docker load-image sha256:<ID>
+```
+
+Do the same for each site's own image found in step 6. Reloading from S3 works
+with the read-only key. Re-run the plan: no image should be missing any more.
+
+### 8. Restore the base and CouchDB
+
+```bash
+scripts/platform-restore.sh /srv/docker apply s3-<set-id> \
+  --only socle,couchdb --confirm=<set-id> [--pull-images]
+```
+
+The argument is the **folder name** (`s3-<set-id>`), the confirmation is the
+set **identifier**. `--pull-images` is needed if the Caddy image is missing:
+`apply` uses it to extract the archives. `apply` restores files: it neither
+starts nor stops any service, refuses a non-blank component, and keeps what
+exists (`.env.avant-restauration`, `Caddyfile.avant-restauration`). Afterwards:
+
+```bash
+ls -ln /srv/docker /srv/docker/secrets    # everything 1000 1000
+cat /srv/docker/backups/restore-runs.log  # socle and couchdb: SUCCÈS
+scripts/check-platform.sh /srv/docker     # valid configuration
+```
+
+### 9. Prove the set is restorable
+
+```bash
+nohup scripts/platform-restore-test.sh /srv/docker /srv/docker/backups/s3-<set-id> \
+  > ~/restore-test.out 2>&1 &
+sleep 2; tail -f ~/restore-test.out
+```
+
+Throwaway environment, internal network, no published port, `/srv/docker`
+untouched. Expected result (our set, 65 s): Odoo 92 modules and 786 attachments
+present, `/web/health` and `/web/login` at 200; WordPress 40 tables and
+`wp-login.php` at 200; CouchDB `/_up` at 200. The result is appended to
+`backups/restore-tests.log`. A missing image makes the test fail midway with the
+raw Docker error (`No such image`): pull it and run again.
+
+## What remains
+
+- Restore Odoo and WordPress into the root: `apply` lacks these components. By
+  hand this would mean importing `odoo/globals.sql` and the databases into
+  PostgreSQL, extracting `filestore.tar` and `addons.tar`, importing each
+  WordPress site's database with its own user, extracting its files.
+- `start` and `verify` phases: starting services, HTTP checks.
+- Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
+  before starting Caddy.
+- A complete timed recovery, up to service restored, has not been performed.

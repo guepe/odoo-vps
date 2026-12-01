@@ -47,6 +47,7 @@ Schémas détaillés (réseaux, classes UML, séquences, états) :
 | Architecture, secrets, procédures (migration, sauvegarde, monitoring, WordPress) | [platform/README.md](platform/README.md) |
 | Commandes du quotidien | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) |
 | Répéter la migration sur un VPS de staging | [platform/STAGING.md](platform/STAGING.md) |
+| Reprise sur un serveur vierge depuis S3 | [platform/REPRISE.md](platform/REPRISE.md) |
 | Référence des scripts `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
 | Ancienne installation (Compose à la racine, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
 | Règles de travail du dépôt | [AGENTS.md](AGENTS.md) |
