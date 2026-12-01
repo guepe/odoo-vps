@@ -1108,16 +1108,6 @@ class RestoreApplyTest(FakeEngine, PlatformCase):
         self.assertIn("composant inconnu ou absent", self.apply("--only", "odoo", success=False).stderr)
         self.assertIn("composant inconnu ou absent", self.apply("--only", "nimporte", success=False).stderr)
 
-    def test_unavailable_component_is_refused_before_any_write(self):
-        set_id = self.make_set("20261115T020000Z", with_odoo=False, files={
-            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
-            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
-        }, manifest_extra=["attendu=wordpress:blog"])
-        result = self.run_script("platform-restore.sh", "apply", set_id, "--only", "wordpress:blog",
-                                 f"--confirm={set_id}", success=False)
-        self.assertIn("apply n'est pas encore disponible pour : wordpress:blog", result.stderr)
-        self.assertFalse((self.root / "backups/.restored").exists())
-
     def test_confirmation_is_required_and_must_match(self):
         result = self.apply("--only", "socle", confirm=False, success=False)
         self.assertIn(f"--confirm={self.set_id}", result.stderr)
@@ -1407,6 +1397,150 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
     def test_odoo_needs_the_socle_first(self):
         (self.root / "backups/.restored").unlink()
         result = self.apply("odoo", success=False)
+        self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
+
+
+class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
+    """apply --only wordpress:<site> : MariaDB jetable commune, import par site, puis déplacement (faux docker)."""
+
+    make_set = RestorePlanTest.make_set
+    FAKE_WP = r"""
+	run)
+		case "$*" in *rmdir*)
+			last=""
+			for a in "$@"; do last="$a"; done
+			host=""
+			while [ $# -gt 0 ]; do [ "$1" = -v ] && case "$2" in *:/platform) host="${2%:/platform}" ;; esac; shift; done
+			mkdir -p "$host${last#/platform}"
+			case "$last" in */mariadb/data) touch "$host${last#/platform}/ibdata1" ;; esac ;;
+		esac
+		exit 0 ;;
+	exec)
+		case "$*" in
+			*mariadb-admin*) exit 0 ;;
+			*information_schema*) echo "${FAKE_TABLES:-40}"; exit 0 ;;
+			*siteurl*) echo "${FAKE_SITEURL-http://blog.test/}"; exit 0 ;;
+			*"-e MYSQL_PWD"*) [ -z "$FAKE_IMPORT_FAIL" ] || exit 1 ;;
+		esac
+		case " $* " in *" -i "*) echo "STDIN $(head -c 12)" >> "$FAKE_DIR/calls.log" ;; esac
+		exit 0 ;;
+	stop | rm) exit 0 ;;
+"""
+
+    def site_files(self, site, extra_env=""):
+        return {
+            f"wordpress/{site}/db.sql": f"dumpdata-{site}", f"wordpress/{site}/grants.sql": f"grants-{site}",
+            f"wordpress/{site}/html.tar": "tar",
+            f"wordpress/{site}/site.env": (f"WP_SITE={site}\nWP_DB_NAME=wp_{site}\nWP_DB_USER=wp_{site}\n"
+                                          f"WP_TABLE_PREFIX=wp_\nWP_DOMAINS={site}.test\n{extra_env}"),
+        }
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)", self.FAKE_WP + "\tcompose)", 1)
+        (self.fake / "docker").write_text(script)
+        self.set_id = self.make_set(with_odoo=False, files=self.site_files("blog"),
+                                    manifest_extra=["attendu=wordpress:blog"])
+        # Le socle est déjà restauré (le faux moteur n'extrait aucune archive) : secrets et témoin en place.
+        for relative in ("secrets/mariadb/root_password", "secrets/wordpress/blog/db_password"):
+            (self.root / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / relative).write_text("x\n")
+        (self.root / "backups").mkdir(exist_ok=True)
+        (self.root / "backups/.restored").write_text("20261001T000000Z\tsocle\t2026-10-01T00:00:00Z\n")
+
+    def apply(self, *components, success=True):
+        return self.run_script("platform-restore.sh", "apply", self.set_id, "--only", ",".join(components),
+                               f"--confirm={self.set_id}", success=success)
+
+    def log_text(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def assertNothingPlaced(self):
+        self.assertFalse((self.root / "mariadb/data/ibdata1").exists())
+        self.assertFalse((self.root / "wordpress/blog/site.env").exists())
+        self.assertNotIn("wordpress:blog", (self.root / "backups/.restored").read_text())
+
+    def test_site_is_restored_in_a_throwaway_mariadb_then_moved_in_place(self):
+        result = self.apply("wordpress:blog")
+        self.assertIn("WordPress blog : 40 tables, siteurl http://blog.test/", result.stderr)
+        self.assertIn("composant=wordpress:blog\tresultat=SUCCÈS", self.log_text())
+        self.assertIn(f"{self.set_id}\twordpress:blog\t", (self.root / "backups/.restored").read_text())
+        self.assertTrue((self.root / "mariadb/data/ibdata1").exists())
+        self.assertTrue((self.root / "wordpress/blog/html").is_dir())
+        self.assertIn("WP_DB_NAME=wp_blog", (self.root / "wordpress/blog/site.env").read_text())
+        calls = self.calls()
+        # MariaDB jetable : sans réseau, mot de passe root du secret restauré, jamais par Compose.
+        self.assertRegex(calls, r"run -d .*--network none .*MARIADB_ROOT_PASSWORD_FILE=")
+        self.assertNotIn("compose", calls)
+        # Base, puis utilisateur et droits de la production, puis import avec les seuls droits du site.
+        self.assertLess(calls.index("STDIN CREATE DATA"), calls.index("STDIN grants-blo"))
+        self.assertLess(calls.index("STDIN grants-blo"), calls.index("STDIN dumpdata-bl"))
+        self.assertIn("-e MYSQL_PWD", calls)
+        self.assertLess(calls.index("STDIN dumpdata-bl"), calls.index("\nstop "))
+        self.assertLess(calls.index("\nstop "), calls.index("\nrm "))
+
+    def test_empty_database_is_refused_without_placing_anything(self):
+        self.env["FAKE_TABLES"] = "0"
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("aucune table", result.stderr)
+        self.assertIn("composant=wordpress:blog\tresultat=ÉCHEC", self.log_text())
+        self.assertNothingPlaced()
+        self.assertIn("\nrm ", self.calls())
+
+    def test_missing_siteurl_is_refused_without_placing_anything(self):
+        self.env["FAKE_SITEURL"] = ""
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("option siteurl absente", result.stderr)
+        self.assertNothingPlaced()
+
+    def test_import_error_with_the_site_user_fails_without_placing_anything(self):
+        self.env["FAKE_IMPORT_FAIL"] = "1"
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("WordPress blog : import SQL en erreur", result.stderr)
+        self.assertNothingPlaced()
+
+    def test_initialised_mariadb_is_refused_before_any_write(self):
+        (self.root / "mariadb/data/ibdata1").write_text("x")
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("MariaDB déjà initialisée", result.stderr)
+        self.assertIn("wordpress.sh import", result.stderr)
+        self.assertNotIn("run -d", self.calls())
+
+    def test_all_sites_share_one_throwaway_mariadb(self):
+        self.set_id = self.make_set("20261120T020000Z", with_odoo=False, files={
+            **self.site_files("blog"), **self.site_files("shop")},
+            manifest_extra=["attendu=wordpress:blog", "attendu=wordpress:shop"])
+        (self.root / "secrets/wordpress/shop").mkdir(parents=True)
+        (self.root / "secrets/wordpress/shop/db_password").write_text("x\n")
+        self.apply("wordpress:blog", "wordpress:shop")
+        calls = self.calls()
+        self.assertEqual(calls.count("run -d"), 1)
+        for site in ("blog", "shop"):
+            self.assertTrue((self.root / f"wordpress/{site}/site.env").exists())
+            self.assertIn(f"\twordpress:{site}\t", (self.root / "backups/.restored").read_text())
+            self.assertIn(f"composant=wordpress:{site}\tresultat=SUCCÈS", self.log_text())
+        self.assertLess(calls.index("STDIN dumpdata-bl"), calls.index("STDIN dumpdata-sh"))
+
+    def test_plan_warns_when_only_some_sites_are_selected(self):
+        self.set_id = self.make_set("20261120T020000Z", with_odoo=False, files={
+            **self.site_files("blog"), **self.site_files("shop")},
+            manifest_extra=["attendu=wordpress:blog", "attendu=wordpress:shop"])
+        result = self.run_script("platform-restore.sh", "plan", self.set_id, "--only", "wordpress:blog")
+        self.assertIn("attention : MariaDB n'est restaurée qu'une fois", result.stderr)
+        self.assertIn("shop", result.stderr)
+
+    def test_own_image_of_a_site_is_loaded_by_apply(self):
+        self.set_id = self.make_set("20261121T020000Z", with_odoo=False, manifest_extra=["attendu=wordpress:blog"],
+                                    files=self.site_files("blog", "WORDPRESS_IMAGE=wordpress@sha256:" + "9" * 64 + "\n"))
+        result = self.apply("wordpress:blog")
+        self.assertIn("image WORDPRESS_IMAGE:blog : présente", result.stderr)
+        self.assertIn("image inspect wordpress@sha256:" + "9" * 64, self.calls())
+
+    def test_wordpress_needs_the_socle_first(self):
+        (self.root / "backups/.restored").unlink()
+        result = self.apply("wordpress:blog", success=False)
         self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
 
 

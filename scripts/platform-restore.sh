@@ -12,7 +12,7 @@ set -euo pipefail
 #   socle           secrets, .env commun, Caddy (configuration, certificats)
 #   couchdb         données et réglages CouchDB
 #   odoo            base PostgreSQL (rôles, bases), filestore, addons
-#   wordpress:<site>   (pas encore disponible pour apply)
+#   wordpress:<site>   base et utilisateur du site (MariaDB commune), fichiers
 #
 # Phases :
 #   plan   LECTURE SEULE. Vérifie l'ensemble (empreintes, complétude), l'état
@@ -47,7 +47,7 @@ LOG_PREFIX="platform-restore"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-AVAILABLE_APPLY="socle couchdb odoo"
+AVAILABLE_APPLY="socle couchdb odoo wordpress"
 usage() {
 	die "usage : scripts/platform-restore.sh <racine> plan|apply <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
 }
@@ -201,7 +201,7 @@ fi
 if [[ "${PHASE}" == "apply" ]]; then
 	for comp in ${SELECTED}; do
 		case " ${AVAILABLE_APPLY} " in
-			*" ${comp} "*) ;;
+			*" ${comp%%:*} "*) ;;
 			*) die "apply n'est pas encore disponible pour : ${comp} (disponibles : ${AVAILABLE_APPLY})" ;;
 		esac
 	done
@@ -263,10 +263,19 @@ check_couchdb() {
 	no_containers odoo-vps-couchdb-
 	action "CouchDB : extraire données et réglages"
 }
+MARIA_CHECKED=0
 check_wordpress() {
 	local site="$1"
 	if [[ -f "$(site_env "${site}")" ]]; then
 		blocker "cible non vierge : site WordPress ${site} déjà présent"
+	fi
+	# La MariaDB est commune à tous les sites et n'est pas dans la sauvegarde : apply
+	# la reconstruit neuve, une seule fois. Une MariaDB déjà initialisée n'est jamais modifiée.
+	if [[ "${MARIA_CHECKED}" -eq 0 ]]; then
+		MARIA_CHECKED=1
+		if maria_has_data; then
+			blocker "MariaDB déjà initialisée (${ROOT}/mariadb/data) : ajouter un site à une plateforme en marche avec scripts/wordpress.sh import"
+		fi
 	fi
 	no_containers "odoo-vps-wp-${site}-"
 	action "WordPress ${site} : créer base et utilisateur, importer la base, extraire les fichiers"
@@ -321,6 +330,13 @@ for comp in ${SELECTED}; do
 			add_image_var POSTGRES_IMAGE ;;
 	esac
 done
+others=""
+if [[ " ${PENDING} " == *" wordpress:"* ]]; then
+	for site in ${SITES_IN_SET[@]+"${SITES_IN_SET[@]}"}; do
+		[[ " ${PENDING} " == *" wordpress:${site} "* ]] || others="${others:+${others} }${site}"
+	done
+	[[ -z "${others}" ]] || warning "MariaDB n'est restaurée qu'une fois : les autres sites de l'ensemble (${others}) ne pourront plus l'être par apply, seulement par scripts/wordpress.sh import"
+fi
 if [[ "${PHASE}" == "apply" && -n "${PENDING}" && " ${PENDING} " != *" socle "* ]] && ! socle_restored; then
 	blocker "le socle (secrets, .env) doit être restauré d'abord : --only socle"
 fi
@@ -490,6 +506,7 @@ LOCKED=0
 CURRENT=""
 START=0
 PG_NAME=""
+MARIA_NAME=""
 record() {
 	printf '%s\tensemble=%s\tcomposant=%s\tresultat=%s\tduree=%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 		"${SET_ID}" "$1" "$2" "$(($(date +%s) - START))" >> "${ROOT}/backups/restore-runs.log"
@@ -498,6 +515,9 @@ cleanup() {
 	local status=$?
 	if [[ -n "${PG_NAME}" ]]; then
 		docker rm -f "${PG_NAME}" > /dev/null 2>&1 || true
+	fi
+	if [[ -n "${MARIA_NAME}" ]]; then
+		docker rm -f "${MARIA_NAME}" > /dev/null 2>&1 || true
 	fi
 	if [[ -d "${STAGE}" ]]; then
 		docker run --rm --pull never --network none -v "${ROOT}/backups:/parent" --entrypoint rm \
@@ -576,7 +596,12 @@ load_image() {
 load_images_for() {
 	local var
 	for var in "$@"; do
-		load_image "${var}" "$(get_var "${SET}/platform.env" "${var}")"
+		if [[ "${var}" == *:* ]]; then
+			# WORDPRESS_IMAGE:<site> : image propre à un site (site.env).
+			load_image "${var}" "$(get_var "${SET}/wordpress/${var#*:}/site.env" "${var%%:*}")"
+		else
+			load_image "${var}" "$(get_var "${SET}/platform.env" "${var}")"
+		fi
 	done
 }
 mark_restored() {
@@ -717,7 +742,88 @@ echo "$total $missing"' sh "${db}")"
 	log "Odoo : fichiers et base en place"
 }
 
+# WordPress : une seule MariaDB jetable (sans réseau) pour tous les sites choisis,
+# car la MariaDB de la plateforme est commune et la sauvegarde n'en contient pas le
+# dossier de données. Pour chaque site : base, utilisateur et droits d'origine
+# (grants.sql), import avec les seuls droits du site, contrôles (une table au moins,
+# option siteurl). Puis le conteneur est supprimé et mariadb/data, le html de chaque
+# site et enfin son site.env (témoin « site présent ») sont posés. Rien n'arrive
+# dans la racine avant la fin des contrôles.
+apply_wordpress() {
+	local site src db prefix password tables siteurl attempt ready
+	[[ -s "${ROOT}/secrets/mariadb/root_password" ]] \
+		|| die "WordPress : secrets/mariadb/root_password absent ou illisible (socle restauré avec un autre UID que le vôtre ?)"
+	mkdir -p "${STAGE}/mariadb-data"
+	for site in "$@"; do
+		[[ -s "${ROOT}/secrets/wordpress/${site}/db_password" ]] \
+			|| die "WordPress ${site} : secrets/wordpress/${site}/db_password absent ou illisible"
+		mkdir -p "${STAGE}/wordpress-${site}"
+		log "WordPress ${site} : fichiers"
+		root_extract "${SET}/wordpress/${site}/html.tar" "${STAGE}/wordpress-${site}"
+	done
+
+	MARIA_NAME="odoo-vps-restore-maria-$$"
+	log "WordPress : MariaDB temporaire, sans réseau"
+	docker run -d --pull never --name "${MARIA_NAME}" --network none \
+		-e MARIADB_ROOT_PASSWORD_FILE=/run/secrets/mariadb_root_password \
+		-v "${ROOT}/secrets/mariadb/root_password:/run/secrets/mariadb_root_password:ro" \
+		-v "${STAGE}/mariadb-data:/var/lib/mysql" \
+		"$(get_var "${SET}/platform.env" MARIADB_IMAGE)" > /dev/null
+	maria_root() {
+		docker exec -i "${MARIA_NAME}" sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb -uroot "$@"' sh "$@"
+	}
+	# Connexion TCP : le serveur temporaire de l'initialisation n'écoute que sur son socket.
+	ready=0
+	for attempt in $(seq 1 90); do
+		if docker exec "${MARIA_NAME}" sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb-admin ping -uroot -h 127.0.0.1 --protocol=tcp --silent' > /dev/null 2>&1; then
+			ready=1
+			break
+		fi
+		sleep 1
+	done
+	[[ "${ready}" -eq 1 ]] || die "WordPress : MariaDB temporaire injoignable (docker logs ${MARIA_NAME})"
+
+	for site in "$@"; do
+		src="${SET}/wordpress/${site}"
+		db="$(get_var "${src}/site.env" WP_DB_NAME)"
+		prefix="$(get_var "${src}/site.env" WP_TABLE_PREFIX)"
+		[[ -n "${db}" && -n "${prefix}" ]] || die "WordPress ${site} : WP_DB_NAME ou WP_TABLE_PREFIX absent de site.env"
+		password="$(cat "${ROOT}/secrets/wordpress/${site}/db_password")"
+		log "WordPress ${site} : base ${db}, utilisateur et droits"
+		maria_root <<-EOF || die "WordPress ${site} : création de la base en erreur"
+			CREATE DATABASE \`${db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+		EOF
+		maria_root < "${src}/grants.sql" || die "WordPress ${site} : utilisateur et droits (grants.sql) en erreur"
+		log "WordPress ${site} : import de la base avec les droits du site"
+		MYSQL_PWD="${password}" docker exec -i -e MYSQL_PWD "${MARIA_NAME}" mariadb -h 127.0.0.1 -u "${db}" "${db}" \
+			< "${src}/db.sql" || die "WordPress ${site} : import SQL en erreur"
+		tables="$(maria_root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'")"
+		[[ "${tables}" =~ ^[0-9]+$ && "${tables}" -gt 0 ]] || die "WordPress ${site} : aucune table dans la base ${db}"
+		siteurl="$(maria_root -N -e "SELECT option_value FROM \`${db}\`.\`${prefix}options\` WHERE option_name='siteurl'")"
+		[[ -n "${siteurl}" ]] || die "WordPress ${site} : option siteurl absente (${prefix}options)"
+		log "WordPress ${site} : ${tables} tables, siteurl ${siteurl}"
+	done
+
+	log "WordPress : arrêt de la MariaDB temporaire"
+	docker stop -t 120 "${MARIA_NAME}" > /dev/null
+	docker rm "${MARIA_NAME}" > /dev/null
+	MARIA_NAME=""
+	root_swap "${STAGE}/mariadb-data" "${ROOT}/mariadb/data"
+	maria_has_data || die "WordPress : données MariaDB absentes après la restauration"
+	for site in "$@"; do
+		mkdir -p "${ROOT}/wordpress/${site}"
+		root_swap "${STAGE}/wordpress-${site}" "${ROOT}/wordpress/${site}/html"
+		# site.env en dernier : sa présence dit que le site existe.
+		cp "${SET}/wordpress/${site}/site.env" "$(site_env "${site}")"
+	done
+}
+
 mkdir -p "${STAGE}"
+WP_SITES=""
+WP_DONE=0
+for comp in ${PENDING}; do
+	[[ "${comp}" != wordpress:* ]] || WP_SITES="${WP_SITES:+${WP_SITES} }${comp#wordpress:}"
+done
 for comp in ${PENDING}; do
 	CURRENT="${comp}"
 	START="$(date +%s)"
@@ -732,6 +838,20 @@ for comp in ${PENDING}; do
 		odoo)
 			load_images_for ODOO_IMAGE POSTGRES_IMAGE
 			apply_odoo ;;
+		wordpress:*)
+			# Une seule MariaDB pour tous les sites choisis : restaurés au premier.
+			if [[ "${WP_DONE}" -eq 0 ]]; then
+				load_images_for MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE
+				for site in ${WP_SITES}; do
+					site_image="$(get_var "${SET}/wordpress/${site}/site.env" WORDPRESS_IMAGE)"
+					[[ -z "${site_image}" || "${site_image}" == "$(get_var "${SET}/platform.env" WORDPRESS_IMAGE)" ]] \
+						|| load_images_for "WORDPRESS_IMAGE:${site}"
+				done
+				# shellcheck disable=SC2086
+				apply_wordpress ${WP_SITES}
+				WP_DONE=1
+			fi
+			mark_restored "${comp}" ;;
 	esac
 	record "${comp}" "SUCCÈS"
 	CURRENT=""
