@@ -28,6 +28,7 @@ those documents are translated (`*.en.md`).
 11. [Monitoring and alerts](#11-monitoring-and-alerts)
 12. [Scheduling](#12-scheduling)
 13. [The scripts and their dependencies](#13-the-scripts-and-their-dependencies)
+14. [Recovery on a blank server](#14-recovery-on-a-blank-server)
 
 ---
 
@@ -531,6 +532,69 @@ flowchart TD
 
 The legacy install scripts (`legacy/scripts/`) are independent of these: see
 [legacy/README.en.md](../legacy/README.en.md).
+
+## 14. Recovery on a blank server
+
+Step-by-step procedure: [platform/REPRISE.en.md](../platform/REPRISE.en.md). It
+brings the platform back **without the old server and without Komodo**, from an
+S3 backup set. Only three things must exist elsewhere: a deploy key for the
+repository, the three backup secrets (a read-only S3 key is enough) and the
+restic image reference.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Operator
+    participant V as Blank server
+    participant G as Git repository
+    participant R as restic (pinned image)
+    participant S as S3 storage
+
+    O->>V: operating user, same UID and GID as the original
+    V->>G: git clone (deploy key)
+    V->>V: prepare-platform.sh
+    O->>V: secrets/backup (3 files), RESTIC_IMAGE
+    V->>R: platform-fetch.sh list
+    R->>S: snapshots (tag set:identifier)
+    V->>R: platform-fetch.sh identifier
+    R->>S: reads the set
+    V->>V: backups/s3-identifier, checksums verified
+    V->>V: platform-restore.sh plan (read-only)
+    V->>V: images: docker pull or load-image
+    V->>V: platform-restore.sh apply, base and CouchDB
+    V->>V: platform-restore-test.sh (throwaway environment)
+    Note over V: not yet: apply Odoo and WordPress, start, verify, DNS
+```
+
+```mermaid
+flowchart LR
+    subgraph done["Exists and tested"]
+        direction LR
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB"] --> F4["restore-test"]
+    end
+    subgraph todo["To be written"]
+        direction LR
+        R1["apply<br/>Odoo, WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
+    end
+    F4 -.-> R1
+```
+
+What a real recovery on a blank VM showed, and why the steps are in this order:
+
+- **The operator's UID must be the original server's**: `apply` restores the
+  original owners, and `secrets/` is mode 700.
+- **The plan reads a local set**: it does not fetch from S3. Fetching
+  (`platform-fetch.sh <identifier>`) is a separate step that writes to disk.
+- **Images come from two sources**: pull by digest for those that have one,
+  reload from S3 (`load-image`) for Odoo and PostgreSQL, whose image only has a
+  local ID.
+- **`apply` starts nothing.** It refuses a non-blank component, never overwrites
+  what exists, and records each component in `backups/restore-runs.log`. Only
+  `socle` and `couchdb` are applicable: Odoo and WordPress are only *proven
+  restorable* by `platform-restore-test.sh`.
+- **On a test server**, start neither Caddy (production domains, real certificate
+  requests) nor `platform-monitor.sh` (real alerts), and never run
+  `platform-backup.sh`: restic pruning is per host name.
 
 ---
 
