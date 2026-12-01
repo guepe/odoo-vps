@@ -227,11 +227,11 @@ Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
 sauvegarde, sans Komodo ni accès au serveur d'origine. Deux phases pour
 l'instant (`start` et `verify` suivront), et des composants restaurés un par un :
 `socle` (secrets, `.env`, Caddy), `couchdb`, `odoo` (base PostgreSQL, filestore,
-addons), puis `wordpress:<site>` (pas encore disponible pour `apply`).
+addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB commune, fichiers).
 
 ```bash
-scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
-scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
+scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 ```
 
 `plan` est en **lecture seule** : il vérifie les empreintes, la complétude d'après
@@ -271,6 +271,23 @@ fichier joint référencé présent dans le filestore. Ensuite seulement le cont
 est supprimé et `postgres`, `filestore` et `addons` sont déplacés dans `odoo/` par
 renommage. En cas d'échec, `odoo/` reste vierge et le conteneur jetable est
 supprimé : on peut relancer. Odoo lui-même n'est jamais démarré.
+
+**Composant `wordpress:<site>`.** Il exige le socle restauré (mots de passe MariaDB et
+de chaque site dans `secrets/`). La MariaDB de la plateforme est **commune** à tous
+les sites et la sauvegarde n'en contient pas le dossier de données (seulement `db.sql`,
+`grants.sql`, `html.tar` et `site.env` par site) : `apply` lance donc **une** MariaDB
+jetable (`docker run`, **sans réseau**, image et mot de passe root de l'ensemble) sur
+un dossier de travail, et y restaure **tous les sites choisis en une seule exécution**.
+Pour chaque site : `CREATE DATABASE` en utf8mb4, `grants.sql` (l'utilisateur et les
+droits exacts de la production), puis import de `db.sql` **avec cet utilisateur**, ce
+qui prouve que ses droits suffisent ; contrôles : au moins une table et l'option
+`siteurl` dans `<préfixe>options`. L'attente du démarrage se fait par une connexion
+TCP, que le serveur temporaire de l'initialisation n'accepte pas. Ensuite seulement le
+conteneur est supprimé, puis `mariadb/data`, le `html` de chaque site et enfin son
+`site.env` (témoin « site présent ») sont posés par renommage. Le plan refuse une
+MariaDB déjà initialisée (pour ajouter un site à une plateforme en marche : `wordpress.sh
+import`) et avertit si seule une partie des sites de l'ensemble est choisie. En cas
+d'échec, rien n'est posé. WordPress lui-même n'est jamais démarré.
 
 ## `platform-monitor.sh`
 

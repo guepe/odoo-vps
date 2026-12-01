@@ -104,7 +104,7 @@ scripts/platform-fetch.sh "$R" <identifiant>           # écrit backups/s3-<iden
 scripts/platform-restore.sh "$R" plan s3-<identifiant> # lecture seule : empreintes, images, espace
 docker pull <image>@sha256:<digest>                    # image avec digest (liste dans le plan)
 scripts/platform-fetch.sh "$R" load-image sha256:<ID>  # image à ID local : Odoo, PostgreSQL
-scripts/platform-restore.sh "$R" apply s3-<identifiant> --only socle,couchdb,odoo --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh "$R" apply s3-<identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/check-platform.sh "$R"                         # après le socle seulement
 scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifiant>"   # Odoo, WordPress, CouchDB jetables
 ```

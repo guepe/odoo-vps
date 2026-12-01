@@ -561,22 +561,22 @@ sequenceDiagram
     V->>V: backups/s3-identifier, checksums verified
     V->>V: platform-restore.sh plan (read-only)
     V->>V: images: docker pull or load-image
-    V->>V: platform-restore.sh apply, base, CouchDB and Odoo
+    V->>V: platform-restore.sh apply, base, CouchDB, Odoo and WordPress
     V->>V: platform-restore-test.sh (throwaway environment)
-    Note over V: not yet: apply WordPress, start, verify, DNS
+    Note over V: not yet: start, verify, DNS
 ```
 
 ```mermaid
 flowchart LR
     subgraph done["Exists and tested"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo"] --> F4["restore-test"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"]
     end
     subgraph todo["To be written"]
         direction LR
-        R1["apply<br/>WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
+        R2["start"] --> R3["verify"] --> R4["DNS"]
     end
-    F4 -.-> R1
+    F4 -.-> R2
 ```
 
 What a real recovery on a blank VM showed, and why the steps are in this order:
@@ -592,8 +592,9 @@ What a real recovery on a blank VM showed, and why the steps are in this order:
   overwrites what exists, and records each component in `backups/restore-runs.log`.
   For Odoo, a throwaway PostgreSQL with no network imports the databases into a work
   folder, which is checked and then moved into place: on failure `odoo/` stays
-  blank. `socle`, `couchdb` and `odoo` are applicable; WordPress is only *proven
-  restorable* by `platform-restore-test.sh`.
+  blank. For WordPress, one shared throwaway MariaDB restores all the selected sites
+  (the backup does not contain its data folder) and is then placed the same way. All
+  four components can be applied.
 - **On a test server**, start neither Caddy (production domains, real certificate
   requests) nor `platform-monitor.sh` (real alerts), and never run
   `platform-backup.sh`: restic pruning is per host name.

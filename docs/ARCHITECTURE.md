@@ -560,22 +560,22 @@ sequenceDiagram
     V->>V: backups/s3-identifiant, empreintes vérifiées
     V->>V: platform-restore.sh plan (lecture seule)
     V->>V: images : docker pull ou load-image
-    V->>V: platform-restore.sh apply, socle, CouchDB et Odoo
+    V->>V: platform-restore.sh apply, socle, CouchDB, Odoo et WordPress
     V->>V: platform-restore-test.sh (environnement jetable)
-    Note over V: pas encore : apply WordPress, démarrage, vérification, DNS
+    Note over V: pas encore : démarrage, vérification, DNS
 ```
 
 ```mermaid
 flowchart LR
     subgraph fait["Existe et testé"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo"] --> F4["restore-test"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"]
     end
     subgraph reste["À écrire"]
         direction LR
-        R1["apply<br/>WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
+        R2["start"] --> R3["verify"] --> R4["DNS"]
     end
-    F4 -.-> R1
+    F4 -.-> R2
 ```
 
 Ce qui a été constaté lors d'une reprise réelle sur une VM vierge, et qui explique
@@ -592,8 +592,9 @@ l'ordre des étapes :
   jamais l'existant, et consigne chaque composant dans `backups/restore-runs.log`.
   Pour Odoo, un PostgreSQL jetable sans réseau importe les bases dans un dossier de
   travail, qui est contrôlé puis déplacé en place : en cas d'échec, `odoo/` reste
-  vierge. `socle`, `couchdb` et `odoo` sont applicables ; WordPress n'est encore
-  que *prouvé restaurable* par `platform-restore-test.sh`.
+  vierge. Pour WordPress, une MariaDB jetable commune restaure tous les
+  sites choisis (la sauvegarde n'en contient pas le dossier de données), puis est
+  posée de la même façon. Les quatre composants sont applicables.
 - **Sur un serveur de test**, ne démarrer ni Caddy (domaines de production,
   demandes de certificats réelles) ni `platform-monitor.sh` (alertes réelles), et
   ne jamais lancer `platform-backup.sh` : l'élagage restic est par nom d'hôte.

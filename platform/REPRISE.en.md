@@ -17,7 +17,7 @@ Compose 5.8.1), then what remains to be done.
 | Load images (pull by digest, reload from S3) | tested |
 | Prove the set is restorable (Odoo, WordPress, CouchDB) | tested, throwaway environment |
 | Actually restore Odoo into the root | tested (`apply --only odoo`: 92 modules and 786 attachments checked, then moved into place) |
-| Actually restore WordPress into the root | **no script**: `apply` does not handle `wordpress:<site>` |
+| Actually restore WordPress into the root | tested (`apply --only wordpress:<site>`: 40 tables and `siteurl` checked, then moved into place; a real MariaDB reopens the placed folder) |
 | Start services, Caddy and HTTPS, DNS cutover | **not done** |
 
 At this point the procedure shows that a set **is restorable**. It does not yet
@@ -152,8 +152,7 @@ scripts/platform-restore.sh /srv/docker plan s3-<set-id>
 ```
 
 The plan is read-only. It checks checksums, completeness, the state of each
-component, images and disk space. The components announced as `wordpress:<site>`
-and `odoo` are **not** applicable (see below).
+component, images and disk space. `odoo` and `wordpress:<site>` can now be applied (step 8).
 
 Observed limits of the plan:
 
@@ -190,11 +189,11 @@ scripts/platform-fetch.sh /srv/docker load-image sha256:<ID>
 Do the same for each site's own image found in step 6. Reloading from S3 works
 with the read-only key. Re-run the plan: no image should be missing any more.
 
-### 8. Restore the base, CouchDB and Odoo
+### 8. Restore the base, CouchDB, Odoo and WordPress
 
 ```bash
 scripts/platform-restore.sh /srv/docker apply s3-<set-id> \
-  --only socle,couchdb,odoo --confirm=<set-id> [--pull-images]
+  --only socle,couchdb,odoo,wordpress:<site> --confirm=<set-id> [--pull-images]
 ```
 
 The argument is the **folder name** (`s3-<set-id>`), the confirmation is the
@@ -204,11 +203,11 @@ starts nor stops any service (for Odoo, a throwaway PostgreSQL with no network
 imports the databases and then disappears), refuses a non-blank component, and
 keeps what exists (`.env.avant-restauration`, `Caddyfile.avant-restauration`). For
 Odoo, the databases are checked (installed modules, attachments present) before
-being placed: on failure `odoo/` stays blank and it can be run again. Afterwards:
+being placed: on failure `odoo/` stays blank and it can be run again. For WordPress, the platform's MariaDB is shared by all sites and the backup does not contain its data folder: `apply` builds a new one, throwaway and without network, in which it restores **all the selected sites in a single run** (database, original user and grants, import with the site's own rights only, check of the tables and `siteurl`), then places `mariadb/data`, each site's `html` and its `site.env`. An already initialised MariaDB is refused (pointing to `scripts/wordpress.sh import`): so list every wanted site in the same command. Afterwards:
 
 ```bash
 ls -ln /srv/docker /srv/docker/secrets    # everything 1000 1000
-cat /srv/docker/backups/restore-runs.log  # socle, couchdb and odoo: SUCCÈS
+cat /srv/docker/backups/restore-runs.log  # each component: SUCCÈS
 scripts/check-platform.sh /srv/docker     # valid configuration
 ```
 
@@ -229,10 +228,6 @@ raw Docker error (`No such image`): pull it and run again.
 
 ## What remains
 
-- Restore WordPress into the root: `apply` lacks `wordpress:<site>`. By hand this
-  would mean importing each site's database with its own user and extracting its
-  files. Odoo now has `apply --only odoo`: add it to `--only socle,couchdb` at
-  step 8.
 - `start` and `verify` phases: starting services, HTTP checks.
 - Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
   before starting Caddy.

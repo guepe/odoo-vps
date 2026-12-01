@@ -223,11 +223,11 @@ Rebuilds the platform on a **blank** server from a backup set, without Komodo
 and without access to the original server. Two phases for now (`start` and
 `verify` will follow), and components restored one at a time: `socle`
 (secrets, `.env`, Caddy), `couchdb`, `odoo` (PostgreSQL database, filestore,
-addons), then `wordpress:<site>` (not available for `apply` yet).
+addons), then `wordpress:<site>` (the site's database and user in the shared MariaDB, files).
 
 ```bash
-scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
-scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
+scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 ```
 
 `plan` is **read-only**: it checks the checksums, the completeness against the
@@ -264,6 +264,22 @@ referenced attachment present in the filestore. Only then is the container remov
 and `postgres`, `filestore` and `addons` moved into `odoo/` by rename. On failure,
 `odoo/` stays blank and the throwaway container is removed: it can be run again.
 Odoo itself is never started.
+
+**Component `wordpress:<site>`.** It needs the base restored (MariaDB and per-site
+passwords in `secrets/`). The platform's MariaDB is **shared** by all sites and the
+backup does not contain its data folder (only `db.sql`, `grants.sql`, `html.tar` and
+`site.env` per site): `apply` therefore starts **one** throwaway MariaDB (`docker
+run`, **no network**, the set's image and root password) on a work folder, and
+restores **all the selected sites in a single run** in it. For each site: `CREATE
+DATABASE` in utf8mb4, `grants.sql` (the exact production user and grants), then the
+import of `db.sql` **with that user**, which proves its rights are sufficient;
+checks: at least one table and the `siteurl` option in `<prefix>options`. Startup
+is awaited through a TCP connection, which the temporary initialisation server does
+not accept. Only then is the container removed, and `mariadb/data`, each site's
+`html` and finally its `site.env` (the "site exists" marker) are moved into place by
+rename. The plan refuses an already initialised MariaDB (to add a site to a running
+platform: `wordpress.sh import`) and warns when only some of the set's sites are
+selected. On failure nothing is placed. WordPress itself is never started.
 
 ## `platform-monitor.sh`
 
