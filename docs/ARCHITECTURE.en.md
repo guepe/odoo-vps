@@ -561,20 +561,20 @@ sequenceDiagram
     V->>V: backups/s3-identifier, checksums verified
     V->>V: platform-restore.sh plan (read-only)
     V->>V: images: docker pull or load-image
-    V->>V: platform-restore.sh apply, base and CouchDB
+    V->>V: platform-restore.sh apply, base, CouchDB and Odoo
     V->>V: platform-restore-test.sh (throwaway environment)
-    Note over V: not yet: apply Odoo and WordPress, start, verify, DNS
+    Note over V: not yet: apply WordPress, start, verify, DNS
 ```
 
 ```mermaid
 flowchart LR
     subgraph done["Exists and tested"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB"] --> F4["restore-test"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo"] --> F4["restore-test"]
     end
     subgraph todo["To be written"]
         direction LR
-        R1["apply<br/>Odoo, WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
+        R1["apply<br/>WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
     end
     F4 -.-> R1
 ```
@@ -588,9 +588,11 @@ What a real recovery on a blank VM showed, and why the steps are in this order:
 - **Images come from two sources**: pull by digest for those that have one,
   reload from S3 (`load-image`) for Odoo and PostgreSQL, whose image only has a
   local ID.
-- **`apply` starts nothing.** It refuses a non-blank component, never overwrites
-  what exists, and records each component in `backups/restore-runs.log`. Only
-  `socle` and `couchdb` are applicable: Odoo and WordPress are only *proven
+- **`apply` leaves nothing running.** It refuses a non-blank component, never
+  overwrites what exists, and records each component in `backups/restore-runs.log`.
+  For Odoo, a throwaway PostgreSQL with no network imports the databases into a work
+  folder, which is checked and then moved into place: on failure `odoo/` stays
+  blank. `socle`, `couchdb` and `odoo` are applicable; WordPress is only *proven
   restorable* by `platform-restore-test.sh`.
 - **On a test server**, start neither Caddy (production domains, real certificate
   requests) nor `platform-monitor.sh` (real alerts), and never run

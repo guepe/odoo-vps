@@ -16,7 +16,7 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Restaurer le socle (secrets, `.env`, Caddy) et CouchDB | testé |
 | Charger les images (téléchargement par digest, rechargement depuis S3) | testé |
 | Prouver que l'ensemble est restaurable (Odoo, WordPress, CouchDB) | testé, environnement jetable |
-| Restaurer réellement Odoo dans la racine | `apply --only odoo` écrit ; **à valider sur une VM** (tests avec un faux moteur seulement) |
+| Restaurer réellement Odoo dans la racine | testé (`apply --only odoo` : 92 modules et 786 fichiers joints contrôlés, puis déplacés en place) |
 | Restaurer réellement WordPress dans la racine | **pas de script** : `apply` ne gère pas `wordpress:<site>` |
 | Démarrer les services, Caddy et HTTPS, bascule DNS | **non fait** |
 
@@ -195,23 +195,26 @@ Faire de même pour l'image propre à chaque site relevée à l'étape 6. Le
 rechargement depuis S3 fonctionne avec la clé en lecture seule. Relancer le plan :
 plus aucune image ne doit manquer.
 
-### 8. Restaurer le socle et CouchDB
+### 8. Restaurer le socle, CouchDB et Odoo
 
 ```bash
 scripts/platform-restore.sh /srv/docker apply s3-<identifiant> \
-  --only socle,couchdb --confirm=<identifiant> [--pull-images]
+  --only socle,couchdb,odoo --confirm=<identifiant> [--pull-images]
 ```
 
 L'argument est le **nom du dossier** (`s3-<identifiant>`), la confirmation est
 l'**identifiant** de l'ensemble. `--pull-images` est nécessaire si l'image Caddy
 est absente : `apply` s'en sert pour extraire les archives. `apply` restaure des
-fichiers : il ne démarre ni n'arrête aucun service, refuse un composant non
+fichiers : il ne démarre ni n'arrête aucun service (pour Odoo, un PostgreSQL
+jetable sans réseau importe les bases puis disparaît), refuse un composant non
 vierge, et conserve l'existant (`.env.avant-restauration`,
-`Caddyfile.avant-restauration`). Vérifications ensuite :
+`Caddyfile.avant-restauration`). Pour Odoo, les bases sont contrôlées (modules
+installés, fichiers joints présents) avant d'être posées : en cas d'échec,
+`odoo/` reste vierge et on peut relancer. Vérifications ensuite :
 
 ```bash
 ls -ln /srv/docker /srv/docker/secrets    # tout en 1000 1000
-cat /srv/docker/backups/restore-runs.log  # socle et couchdb : SUCCÈS
+cat /srv/docker/backups/restore-runs.log  # socle, couchdb et odoo : SUCCÈS
 scripts/check-platform.sh /srv/docker     # configuration valide
 ```
 
@@ -234,8 +237,8 @@ avec l'erreur Docker brute (`No such image`) : la télécharger et relancer.
 
 - Restaurer WordPress dans la racine : `apply` n'a pas `wordpress:<site>`. À la
   main, il faudrait importer la base de chaque site avec son propre utilisateur et
-  extraire ses fichiers. Odoo a désormais `apply --only odoo` (étape 8 : l'ajouter à
-  `--only socle,couchdb`), mais il n'a pas encore été validé sur une VM.
+  extraire ses fichiers. Odoo a désormais `apply --only odoo` : l'ajouter à
+  `--only socle,couchdb` à l'étape 8.
 - Phases `start` et `verify` : démarrage des services, contrôle HTTP.
 - Caddy et HTTPS, puis DNS. Sur un serveur de test, neutraliser les domaines
   de production avant de démarrer Caddy.

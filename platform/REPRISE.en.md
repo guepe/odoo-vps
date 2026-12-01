@@ -16,7 +16,7 @@ Compose 5.8.1), then what remains to be done.
 | Restore the base (secrets, `.env`, Caddy) and CouchDB | tested |
 | Load images (pull by digest, reload from S3) | tested |
 | Prove the set is restorable (Odoo, WordPress, CouchDB) | tested, throwaway environment |
-| Actually restore Odoo into the root | `apply --only odoo` writes; **to be validated on a VM** (tested with a fake engine only) |
+| Actually restore Odoo into the root | tested (`apply --only odoo`: 92 modules and 786 attachments checked, then moved into place) |
 | Actually restore WordPress into the root | **no script**: `apply` does not handle `wordpress:<site>` |
 | Start services, Caddy and HTTPS, DNS cutover | **not done** |
 
@@ -190,22 +190,25 @@ scripts/platform-fetch.sh /srv/docker load-image sha256:<ID>
 Do the same for each site's own image found in step 6. Reloading from S3 works
 with the read-only key. Re-run the plan: no image should be missing any more.
 
-### 8. Restore the base and CouchDB
+### 8. Restore the base, CouchDB and Odoo
 
 ```bash
 scripts/platform-restore.sh /srv/docker apply s3-<set-id> \
-  --only socle,couchdb --confirm=<set-id> [--pull-images]
+  --only socle,couchdb,odoo --confirm=<set-id> [--pull-images]
 ```
 
 The argument is the **folder name** (`s3-<set-id>`), the confirmation is the
 set **identifier**. `--pull-images` is needed if the Caddy image is missing:
 `apply` uses it to extract the archives. `apply` restores files: it neither
-starts nor stops any service, refuses a non-blank component, and keeps what
-exists (`.env.avant-restauration`, `Caddyfile.avant-restauration`). Afterwards:
+starts nor stops any service (for Odoo, a throwaway PostgreSQL with no network
+imports the databases and then disappears), refuses a non-blank component, and
+keeps what exists (`.env.avant-restauration`, `Caddyfile.avant-restauration`). For
+Odoo, the databases are checked (installed modules, attachments present) before
+being placed: on failure `odoo/` stays blank and it can be run again. Afterwards:
 
 ```bash
 ls -ln /srv/docker /srv/docker/secrets    # everything 1000 1000
-cat /srv/docker/backups/restore-runs.log  # socle and couchdb: SUCCÈS
+cat /srv/docker/backups/restore-runs.log  # socle, couchdb and odoo: SUCCÈS
 scripts/check-platform.sh /srv/docker     # valid configuration
 ```
 
@@ -228,8 +231,8 @@ raw Docker error (`No such image`): pull it and run again.
 
 - Restore WordPress into the root: `apply` lacks `wordpress:<site>`. By hand this
   would mean importing each site's database with its own user and extracting its
-  files. Odoo now has `apply --only odoo` (step 8: add it to `--only socle,couchdb`),
-  but it has not been validated on a VM yet.
+  files. Odoo now has `apply --only odoo`: add it to `--only socle,couchdb` at
+  step 8.
 - `start` and `verify` phases: starting services, HTTP checks.
 - Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
   before starting Caddy.

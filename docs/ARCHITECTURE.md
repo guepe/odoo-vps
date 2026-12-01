@@ -560,20 +560,20 @@ sequenceDiagram
     V->>V: backups/s3-identifiant, empreintes vérifiées
     V->>V: platform-restore.sh plan (lecture seule)
     V->>V: images : docker pull ou load-image
-    V->>V: platform-restore.sh apply, socle et CouchDB
+    V->>V: platform-restore.sh apply, socle, CouchDB et Odoo
     V->>V: platform-restore-test.sh (environnement jetable)
-    Note over V: pas encore : apply Odoo et WordPress, démarrage, vérification, DNS
+    Note over V: pas encore : apply WordPress, démarrage, vérification, DNS
 ```
 
 ```mermaid
 flowchart LR
     subgraph fait["Existe et testé"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB"] --> F4["restore-test"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo"] --> F4["restore-test"]
     end
     subgraph reste["À écrire"]
         direction LR
-        R1["apply<br/>Odoo, WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
+        R1["apply<br/>WordPress"] --> R2["start"] --> R3["verify"] --> R4["DNS"]
     end
     F4 -.-> R1
 ```
@@ -588,10 +588,12 @@ l'ordre des étapes :
 - **Les images viennent de deux sources** : téléchargement par digest pour celles
   qui en ont un, rechargement depuis S3 (`load-image`) pour Odoo et PostgreSQL,
   dont l'image n'a qu'un ID local.
-- **`apply` ne démarre rien.** Il refuse un composant non vierge, n'écrase jamais
-  l'existant, et consigne chaque composant dans `backups/restore-runs.log`.
-  Seuls `socle` et `couchdb` sont applicables : Odoo et WordPress ne sont encore
-  que *prouvés restaurables* par `platform-restore-test.sh`.
+- **`apply` ne laisse rien en marche.** Il refuse un composant non vierge, n'écrase
+  jamais l'existant, et consigne chaque composant dans `backups/restore-runs.log`.
+  Pour Odoo, un PostgreSQL jetable sans réseau importe les bases dans un dossier de
+  travail, qui est contrôlé puis déplacé en place : en cas d'échec, `odoo/` reste
+  vierge. `socle`, `couchdb` et `odoo` sont applicables ; WordPress n'est encore
+  que *prouvé restaurable* par `platform-restore-test.sh`.
 - **Sur un serveur de test**, ne démarrer ni Caddy (domaines de production,
   demandes de certificats réelles) ni `platform-monitor.sh` (alertes réelles), et
   ne jamais lancer `platform-backup.sh` : l'élagage restic est par nom d'hôte.
