@@ -167,8 +167,10 @@ Limites du plan constatées :
   ```bash
   grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<identifiant>/wordpress/
   ```
-- L'espace disque annoncé ne compte pas les images : cinq images (MariaDB,
-  WordPress, WP-CLI, Odoo, PostgreSQL) ont pris environ 5,4 Go, contre 714 Mo annoncés.
+- L'espace disque annoncé (2 fois l'ensemble) ne compte pas les images : cinq
+  images (MariaDB, WordPress, WP-CLI, Odoo, PostgreSQL) ont pris environ 5,4 Go,
+  contre 714 Mo annoncés. Le plan le dit désormais (`N image(s) à télécharger ou
+  charger : taille non comptée`) sans chiffrer : à prévoir en plus.
 - Jusqu'à la correction suivante, la commande « pour appliquer » qu'il affichait
   reprenait l'identifiant de l'ensemble, pas le nom du dossier `s3-<identifiant>`
   créé à l'étape 5, et omettait `--pull-images` (déduit du code, vérifié par des

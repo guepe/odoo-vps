@@ -231,7 +231,8 @@ scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --
 manifest, the state **of each component** (blank: no data, no secret outside
 `secrets/backup`, no `odoo-vps-*` container), the required images (present,
 loadable from the set, recoverable from S3 for local IDs, pullable by digest, or
-blocking, including a site's own image when its `site.env` sets one) and the disk space (twice the set size, an estimate), then prints what
+blocking, including a site's own image when its `site.env` sets one) and the disk space (twice the set size, an estimate; images to pull or load are
+not counted, the plan says so), then prints what
 `apply` would do, with the command to run (same argument as given to the plan,
 `--pull-images` if an image must be pulled). Exit code 0 if possible, 1 otherwise.
 

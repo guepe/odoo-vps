@@ -163,8 +163,10 @@ Observed limits of the plan:
   ```bash
   grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<set-id>/wordpress/
   ```
-- The announced disk space does not include images: five images (MariaDB,
-  WordPress, WP-CLI, Odoo, PostgreSQL) took about 5.4 GB, against 714 MB announced.
+- The announced disk space (twice the set) does not include images: five images
+  (MariaDB, WordPress, WP-CLI, Odoo, PostgreSQL) took about 5.4 GB, against 714 MB
+  announced. The plan now says so (`N image(s) à télécharger ou charger : taille
+  non comptée`) without giving a figure: allow for it on top.
 - Until the next fix, the "to apply" command it printed reused the set
   identifier, not the `s3-<set-id>` folder name created in step 5, and left out
   `--pull-images` (deduced from the code, checked by tests, not on the VM). It

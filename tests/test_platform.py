@@ -1236,6 +1236,15 @@ class RestorePlanImagesTest(FakeEngine, PlatformCase):
         result = self.run_script("platform-restore.sh", "plan", set_id)
         self.assertIn(f"--confirm={set_id} --pull-images", result.stderr)
 
+    def test_disk_estimate_says_images_to_fetch_are_not_counted(self):
+        set_id = self.couchdb_set()
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertNotIn("taille non comptée", result.stderr)
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|couchdb@sha256:7*) [ ! -f'))
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertIn("1 image(s) à télécharger ou charger : taille non comptée", result.stderr)
+
     def test_suggested_apply_has_no_pull_images_when_images_are_present(self):
         set_id = self.couchdb_set()
         result = self.run_script("platform-restore.sh", "plan", set_id)
