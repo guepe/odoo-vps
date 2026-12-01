@@ -18,10 +18,11 @@ Compose 5.8.1), then what remains to be done.
 | Prove the set is restorable (Odoo, WordPress, CouchDB) | tested, throwaway environment |
 | Actually restore Odoo into the root | tested (`apply --only odoo`: 92 modules and 786 attachments checked, then moved into place) |
 | Actually restore WordPress into the root | tested (`apply --only wordpress:<site>`: 40 tables and `siteurl` checked, then moved into place; a real MariaDB reopens the placed folder) |
-| Start services, Caddy and HTTPS, DNS cutover | **not done** |
+| Start the services (MariaDB, WordPress, Odoo, CouchDB) | tested (`start`: healthy containers, Odoo `/web/health` at 200) |
+| End-to-end HTTP checks, Caddy and HTTPS, DNS cutover | **not done** |
 
-At this point the procedure shows that a set **is restorable**. It does not yet
-put Odoo and WordPress back into service.
+At this point the procedure restores a set and starts the services, **without
+Caddy**: the service is neither back in front of the public nor checked end to end.
 
 ## Keep outside the server
 
@@ -226,9 +227,37 @@ present, `/web/health` and `/web/login` at 200; WordPress 40 tables and
 `backups/restore-tests.log`. A missing image makes the test fail midway with the
 raw Docker error (`No such image`): pull it and run again.
 
+### 10. Start the services
+
+```bash
+scripts/platform-restore.sh /srv/docker start s3-<set-id> \
+  --only wordpress:<site>,odoo,couchdb --confirm=<set-id>
+```
+
+`start` only starts components **already restored from this set** (marker
+`backups/.restored`) and refuses any component already running. It creates the
+missing Docker networks, then starts in order: MariaDB (if a site is requested and
+it is not running), the WordPress sites, Odoo, CouchDB, and Caddy only with
+`--only caddy`. Each project is launched with `up -d --wait`: its Compose health
+checks are awaited, nothing more. Nothing is downloaded: the images must already be
+there (step 7). `backups/restore-runs.log` gets one line per started project
+(`start:mariadb`, `start:wp-<site>`, `start:odoo`, `start:couchdb`).
+
+Observed on the VM (our set): five containers started in 30 s, MariaDB, WordPress,
+PostgreSQL and CouchDB `healthy`; Odoo has no Compose health check (`--wait` only
+waits for it to be running), `/web/health` answers 200; CouchDB `/_up` answers 401,
+because the production administrator is restored: it proves anonymous access is
+refused, not a failure.
+
+**Caddy**: `--only caddy` first prints the domains of the `Caddyfile` and
+`sites/*.caddy` and warns that it will request **real certificates** for them. On a
+test server these are the production domains: do not start it (it was not tried on
+the VM). There is no `stop` phase: to stop, `docker compose … down` per project.
+
 ## What remains
 
-- `start` and `verify` phases: starting services, HTTP checks.
+- `verify` phase: end-to-end HTTP checks (Odoo login, `wp-login.php`, CouchDB with
+  its credentials).
 - Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
   before starting Caddy.
 - A complete timed recovery, up to service restored, has not been performed.

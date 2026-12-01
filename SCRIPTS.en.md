@@ -220,14 +220,15 @@ identifier, source, result, duration, details) to
 ## `platform-restore.sh`
 
 Rebuilds the platform on a **blank** server from a backup set, without Komodo
-and without access to the original server. Two phases for now (`start` and
-`verify` will follow), and components restored one at a time: `socle`
+and without access to the original server. Three phases
+(`plan`, `apply`, `start`; `verify` will follow), and components restored one at a time: `socle`
 (secrets, `.env`, Caddy), `couchdb`, `odoo` (PostgreSQL database, filestore,
 addons), then `wordpress:<site>` (the site's database and user in the shared MariaDB, files).
 
 ```bash
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
 ```
 
 `plan` is **read-only**: it checks the checksums, the completeness against the
@@ -280,6 +281,18 @@ not accept. Only then is the container removed, and `mariadb/data`, each site's
 rename. The plan refuses an already initialised MariaDB (to add a site to a running
 platform: `wordpress.sh import`) and warns when only some of the set's sites are
 selected. On failure nothing is placed. WordPress itself is never started.
+
+**`start` phase.** Starts the components already restored from the set (marker
+`backups/.restored`), downloading nothing and reading only the set's identifier from
+it: networks (`platform-networks.sh`), MariaDB (if a site is requested and it is not
+running), WordPress sites, Odoo, CouchDB, then Caddy **only** with `--only caddy`.
+Each project is launched with `up -d --wait` (Compose health checks). It requires
+`--only` and `--confirm`, refuses an unknown component, one not restored from this
+set or already running, and never starts `platform-monitor.sh` or cron. For Caddy it
+first prints the domains of the `Caddyfile` and `sites/*.caddy` and warns that real
+certificates will be requested. Journal: one `start:<project>` line per project
+(`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) in `backups/restore-runs.log`. No
+HTTP check: that is the `verify` phase, to come.
 
 ## `platform-monitor.sh`
 

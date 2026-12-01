@@ -562,20 +562,21 @@ sequenceDiagram
     V->>V: images : docker pull ou load-image
     V->>V: platform-restore.sh apply, socle, CouchDB, Odoo et WordPress
     V->>V: platform-restore-test.sh (environnement jetable)
-    Note over V: pas encore : démarrage, vérification, DNS
+    V->>V: platform-restore.sh start (sans Caddy)
+    Note over V: pas encore : vérification HTTP, Caddy, DNS
 ```
 
 ```mermaid
 flowchart LR
     subgraph fait["Existe et testé"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>sans Caddy"]
     end
     subgraph reste["À écrire"]
         direction LR
-        R2["start"] --> R3["verify"] --> R4["DNS"]
+        R3["verify"] --> R4["DNS"]
     end
-    F4 -.-> R2
+    F5 -.-> R3
 ```
 
 Ce qui a été constaté lors d'une reprise réelle sur une VM vierge, et qui explique

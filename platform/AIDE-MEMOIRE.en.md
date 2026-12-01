@@ -104,13 +104,14 @@ scripts/platform-restore.sh "$R" plan s3-<identifier>  # read-only: checksums, i
 docker pull <image>@sha256:<digest>                    # image with a digest (listed by the plan)
 scripts/platform-fetch.sh "$R" load-image sha256:<ID>  # local-ID image: Odoo, PostgreSQL
 scripts/platform-restore.sh "$R" apply s3-<identifier> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifier> [--pull-images]
+scripts/platform-restore.sh "$R" start s3-<identifier> --only wordpress:<site>,odoo,couchdb --confirm=<identifier>   # starts, no Caddy
 scripts/check-platform.sh "$R"                         # only after the base is restored
 scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifier>"   # throwaway Odoo, WordPress, CouchDB
 ```
 
 On a test server: read-only S3 key, no `platform-backup.sh`, no Caddy, no
-`platform-monitor.sh`. `apply` only handles `socle`, `couchdb` and `odoo` and starts no
-service.
+`platform-monitor.sh`. `apply` starts no service; `start` starts what is restored, Caddy
+only with `--only caddy` (avoid it on a test server).
 
 ## Monitoring and scheduled tasks
 

@@ -224,14 +224,15 @@ identifiant, source, résultat, durée, détails) à
 ## `platform-restore.sh`
 
 Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
-sauvegarde, sans Komodo ni accès au serveur d'origine. Deux phases pour
-l'instant (`start` et `verify` suivront), et des composants restaurés un par un :
+sauvegarde, sans Komodo ni accès au serveur d'origine. Trois phases
+(`plan`, `apply`, `start` ; `verify` suivra), et des composants restaurés un par un :
 `socle` (secrets, `.env`, Caddy), `couchdb`, `odoo` (base PostgreSQL, filestore,
 addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB commune, fichiers).
 
 ```bash
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
 ```
 
 `plan` est en **lecture seule** : il vérifie les empreintes, la complétude d'après
@@ -288,6 +289,18 @@ conteneur est supprimé, puis `mariadb/data`, le `html` de chaque site et enfin 
 MariaDB déjà initialisée (pour ajouter un site à une plateforme en marche : `wordpress.sh
 import`) et avertit si seule une partie des sites de l'ensemble est choisie. En cas
 d'échec, rien n'est posé. WordPress lui-même n'est jamais démarré.
+
+**Phase `start`.** Démarre les composants déjà restaurés depuis l'ensemble (témoin
+`backups/.restored`), sans rien télécharger ni lire de l'ensemble que son identifiant :
+réseaux (`platform-networks.sh`), MariaDB (si un site est demandé et qu'elle ne tourne
+pas), sites WordPress, Odoo, CouchDB, puis Caddy **seulement** avec `--only caddy`.
+Chaque projet est lancé par `up -d --wait` (contrôles de santé Compose). Elle exige
+`--only` et `--confirm`, refuse un composant inconnu, non restauré depuis cet ensemble
+ou déjà en marche, et ne démarre jamais `platform-monitor.sh` ni le cron. Pour Caddy,
+elle affiche d'abord les domaines du `Caddyfile` et de `sites/*.caddy` et prévient
+que de vrais certificats seront demandés. Journal : une ligne `start:<projet>` par
+projet (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) dans
+`backups/restore-runs.log`. Aucun contrôle HTTP : c'est la phase `verify`, à venir.
 
 ## `platform-monitor.sh`
 

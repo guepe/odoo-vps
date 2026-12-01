@@ -18,10 +18,11 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Prouver que l'ensemble est restaurable (Odoo, WordPress, CouchDB) | testé, environnement jetable |
 | Restaurer réellement Odoo dans la racine | testé (`apply --only odoo` : 92 modules et 786 fichiers joints contrôlés, puis déplacés en place) |
 | Restaurer réellement WordPress dans la racine | testé (`apply --only wordpress:<site>` : 40 tables et `siteurl` contrôlés, puis déplacés en place ; un vrai MariaDB rouvre le dossier posé) |
-| Démarrer les services, Caddy et HTTPS, bascule DNS | **non fait** |
+| Démarrer les services (MariaDB, WordPress, Odoo, CouchDB) | testé (`start` : conteneurs sains, Odoo `/web/health` à 200) |
+| Contrôles HTTP de bout en bout, Caddy et HTTPS, bascule DNS | **non fait** |
 
-À ce stade, la procédure démontre qu'un ensemble **est restaurable**. Elle ne
-remet pas encore Odoo et WordPress en service.
+À ce stade, la procédure restaure un ensemble et démarre les services, **sans
+Caddy** : le service n'est pas encore rendu au public ni contrôlé de bout en bout.
 
 ## À conserver hors du serveur
 
@@ -233,9 +234,38 @@ joints présents, `/web/health` et `/web/login` à 200 ; WordPress 40 tables et
 `backups/restore-tests.log`. Une image absente fait échouer le test au milieu
 avec l'erreur Docker brute (`No such image`) : la télécharger et relancer.
 
+### 10. Démarrer les services
+
+```bash
+scripts/platform-restore.sh /srv/docker start s3-<identifiant> \
+  --only wordpress:<site>,odoo,couchdb --confirm=<identifiant>
+```
+
+`start` ne démarre que des composants **déjà restaurés depuis cet ensemble** (témoin
+`backups/.restored`) et refuse tout composant déjà en marche. Il crée les réseaux
+Docker manquants, puis démarre dans l'ordre : MariaDB (si un site est demandé et
+qu'elle ne tourne pas), les sites WordPress, Odoo, CouchDB, et Caddy seulement avec
+`--only caddy`. Chaque projet est lancé par `up -d --wait` : on attend ses contrôles
+de santé Compose, rien de plus. Rien n'est téléchargé : les images doivent déjà être
+là (étape 7). Le journal `backups/restore-runs.log` reçoit une ligne par projet
+démarré (`start:mariadb`, `start:wp-<site>`, `start:odoo`, `start:couchdb`).
+
+Constaté sur la VM (notre ensemble) : cinq conteneurs démarrés en 30 s, MariaDB,
+WordPress, PostgreSQL et CouchDB `healthy` ; Odoo n'a pas de contrôle de santé
+Compose (`--wait` attend seulement qu'il tourne), `/web/health` répond 200 ;
+CouchDB `/_up` répond 401, car l'administrateur de la production est restauré :
+c'est la preuve que l'accès anonyme est refusé, pas une panne.
+
+**Caddy** : `--only caddy` affiche d'abord les domaines du `Caddyfile` et de
+`sites/*.caddy` et prévient qu'il va demander de **vrais certificats** pour eux.
+Sur un serveur de test, ce sont les domaines de la production : ne pas le démarrer
+(il n'a pas été essayé sur la VM). Il n'existe pas de phase `stop` : pour arrêter,
+`docker compose … down` par projet.
+
 ## Ce qui reste à faire
 
-- Phases `start` et `verify` : démarrage des services, contrôle HTTP.
+- Phase `verify` : contrôles HTTP de bout en bout (connexion Odoo, `wp-login.php`,
+  CouchDB avec ses identifiants).
 - Caddy et HTTPS, puis DNS. Sur un serveur de test, neutraliser les domaines
   de production avant de démarrer Caddy.
 - Une reprise complète chronométrée, jusqu'au service rendu, n'a pas été réalisée.
