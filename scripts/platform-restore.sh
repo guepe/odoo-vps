@@ -224,12 +224,13 @@ verify_running() {
 	fi
 }
 # verify_http <libellé> <url> <codes acceptés> [arguments wget] : jusqu'à 15 essais.
+# wget sort en erreur hors 2xx (401 compris) : le code HTTP se lit dans sa sortie, pas dans son statut.
 verify_http() {
 	local label="$1" url="$2" accepted="$3" code="" attempt
 	shift 3
 	for attempt in $(seq 1 15); do
 		code="$(docker run --rm --pull never --network odoo-vps-proxy --entrypoint wget "$(env_var CADDY_IMAGE)" \
-			-q -S -O /dev/null -T 10 "$@" "${url}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}')"
+			-q -S -O /dev/null -T 10 "$@" "${url}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}' || true)"
 		case " ${accepted} " in
 			*" ${code} "*) log "${label} : HTTP ${code}"; return 0 ;;
 		esac

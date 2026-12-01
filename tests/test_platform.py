@@ -1665,10 +1665,11 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
 	run)
 		# Sonde : l'état HTTP est lu dans $FAKE_DIR/http (« motif code »), 404 sinon.
 		while read -r pattern code; do
-			case "$*" in *"$pattern"*) echo "  HTTP/1.1 $code X"; exit 0 ;; esac
+			# Comme wget : hors 2xx, la réponse est affichée mais le code de sortie est 8.
+			case "$*" in *"$pattern"*) echo "  HTTP/1.1 $code X"; case "$code" in 2*) exit 0 ;; *) exit 8 ;; esac ;; esac
 		done < "$FAKE_DIR/http"
 		echo "  HTTP/1.1 404 Not Found"
-		exit 0 ;;
+		exit 8 ;;
 """
     RUNNING = "\n".join([
         "odoo-vps-odoo-odoo-1 Up 2 minutes",
