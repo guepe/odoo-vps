@@ -32,12 +32,20 @@ set -euo pipefail
 #          Exige --only et --confirm. Refuse un composant déjà en marche. Attend
 #          les contrôles de santé Compose ; aucun contrôle HTTP (phase verify).
 #
+#   verify Contrôle les composants démarrés : conteneurs en marche et sains, puis
+#          une requête HTTP par composant (Odoo /web/health et /web/login,
+#          WordPress wp-login.php, CouchDB /_up : 200 ou 401), par une sonde sur le
+#          réseau Docker (ni Caddy, ni DNS). Exige --only (odoo, couchdb,
+#          wordpress:<site>), ne modifie rien (seul le journal), code 1 au moindre
+#          échec. Caddy, DNS et certificats ne sont pas vérifiés.
+#
 # Usage :
 #   scripts/platform-restore.sh <racine> plan  <latest|identifiant|chemin> [--only c1,c2]
 #   scripts/platform-restore.sh <racine> apply <latest|identifiant|chemin> --only c1,c2 \
 #       --confirm=<identifiant> [--pull-images]
 #   scripts/platform-restore.sh <racine> start <latest|identifiant|chemin> --only c1,c2 \
 #       --confirm=<identifiant>
+#   scripts/platform-restore.sh <racine> verify <latest|identifiant|chemin> --only c1,c2
 #   latest      : dernier ensemble local complet
 #   identifiant : ensemble local <racine>/backups/<id>
 #   chemin      : ensemble récupéré par scripts/platform-fetch.sh
@@ -58,7 +66,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 AVAILABLE_APPLY="socle couchdb odoo wordpress"
 usage() {
-	die "usage : scripts/platform-restore.sh <racine> plan|apply|start <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
+	die "usage : scripts/platform-restore.sh <racine> plan|apply|start|verify <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
 }
 
 [[ $# -ge 3 ]] || usage
@@ -67,8 +75,8 @@ PHASE="$2"
 SET_ARG="$3"
 shift 3
 case "${PHASE}" in
-	plan | apply | start) ;;
-	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply, start)" ;;
+	plan | apply | start | verify) ;;
+	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply, start, verify)" ;;
 esac
 ONLY=""
 CONFIRM=""
@@ -83,7 +91,7 @@ while [[ $# -gt 0 ]]; do
 			ONLY="${1#--only=}"
 			shift ;;
 		--confirm=*)
-			[[ "${PHASE}" != "plan" ]] || die "--confirm ne s'utilise qu'avec apply ou start"
+			[[ "${PHASE}" == "apply" || "${PHASE}" == "start" ]] || die "--confirm ne s'utilise qu'avec apply ou start"
 			CONFIRM="${1#--confirm=}"
 			shift ;;
 		--pull-images)
@@ -191,6 +199,101 @@ phase_start() {
 if [[ "${PHASE}" == "start" ]]; then
 	phase_start
 	exit 0
+fi
+
+# =====================================================================
+# verify : les composants démarrés tournent et répondent. Rien n'est modifié
+# (seule écriture : le journal). Les requêtes passent par une sonde sur le
+# réseau Docker de la plateforme : ni Caddy, ni DNS. Chaque composant : ses
+# conteneurs en marche et sains, puis une requête HTTP.
+# =====================================================================
+COMP_OK=1
+verify_problem() {
+	COMP_OK=0
+	log "ÉCHEC : $*"
+}
+verify_running() {
+	local label="$1" prefix="$2" lines
+	lines="$(docker ps --filter "name=^${prefix}" --format '{{.Names}} {{.Status}}')"
+	if [[ -z "${lines}" ]]; then
+		verify_problem "${label} : aucun conteneur en marche (${prefix}*)"
+	elif grep -qE 'unhealthy|Restarting' <<< "${lines}"; then
+		verify_problem "${label} : conteneur en mauvaise santé ($(grep -E 'unhealthy|Restarting' <<< "${lines}" | head -n 1))"
+	else
+		log "${label} : conteneurs en marche"
+	fi
+}
+# verify_http <libellé> <url> <codes acceptés> [arguments wget] : jusqu'à 15 essais.
+verify_http() {
+	local label="$1" url="$2" accepted="$3" code="" attempt
+	shift 3
+	for attempt in $(seq 1 15); do
+		code="$(docker run --rm --pull never --network odoo-vps-proxy --entrypoint wget "$(env_var CADDY_IMAGE)" \
+			-q -S -O /dev/null -T 10 "$@" "${url}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}')"
+		case " ${accepted} " in
+			*" ${code} "*) log "${label} : HTTP ${code}"; return 0 ;;
+		esac
+		sleep "${VERIFY_RETRY_DELAY:-2}"
+	done
+	verify_problem "${label} : HTTP ${code} (attendu : ${accepted})"
+}
+verify_component() {
+	local comp="$1" site domain
+	COMP_OK=1
+	case "${comp}" in
+		odoo)
+			verify_running "Odoo" odoo-vps-odoo-
+			verify_http "Odoo /web/health" "http://odoo-app:8069/web/health?db_server_status=1" 200
+			verify_http "Odoo /web/login" "http://odoo-app:8069/web/login" 200 ;;
+		couchdb)
+			# 401 : l'administrateur de la production est restauré, l'accès anonyme est refusé.
+			verify_running "CouchDB" odoo-vps-couchdb-
+			verify_http "CouchDB /_up" "http://couchdb-app:5984/_up" "200 401" ;;
+		wordpress:*)
+			site="${comp#wordpress:}"
+			domain="$(get_var "$(site_env "${site}")" WP_DOMAINS)"
+			domain="${domain%% *}"
+			domain="${domain#*://}"
+			domain="${domain%%/*}"
+			verify_running "WordPress ${site}" "odoo-vps-wp-${site}-"
+			verify_http "WordPress ${site} wp-login.php" "http://wp-${site}/wp-login.php" 200 \
+				--header "Host: ${domain}" --header "X-Forwarded-Proto: https" ;;
+	esac
+	if [[ "${COMP_OK}" -eq 1 ]]; then
+		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=SUCCÈS\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \
+			>> "${ROOT}/backups/restore-runs.log"
+	else
+		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=ÉCHEC\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \
+			>> "${ROOT}/backups/restore-runs.log"
+	fi
+}
+phase_verify() {
+	local comp failed=0
+	[[ -n "${ONLY}" ]] || die "--only obligatoire avec verify (composants : odoo, couchdb, wordpress:<site>)"
+	require_docker
+	[[ -n "$(env_var CADDY_IMAGE)" ]] || die "CADDY_IMAGE absent du .env : la sonde HTTP en a besoin"
+	for comp in ${ONLY//,/ }; do
+		case "${comp}" in
+			odoo | couchdb) ;;
+			wordpress:?*) [[ -f "$(site_env "${comp#wordpress:}")" ]] || die "site WordPress ${comp#wordpress:} absent (${ROOT}/wordpress/${comp#wordpress:}/site.env)" ;;
+			*) die "composant inconnu : ${comp} (vérifiables : odoo, couchdb, wordpress:<site>)" ;;
+		esac
+	done
+	for comp in ${ONLY//,/ }; do
+		log "=== vérification de ${comp} ==="
+		verify_component "${comp}"
+		[[ "${COMP_OK}" -eq 1 ]] || failed=$((failed + 1))
+	done
+	if [[ "${failed}" -eq 0 ]]; then
+		log "tout est conforme : conteneurs en marche, services qui répondent (Caddy, DNS et certificats non vérifiés)"
+	else
+		log "${failed} composant(s) en échec"
+		return 1
+	fi
+}
+if [[ "${PHASE}" == "verify" ]]; then
+	phase_verify
+	exit $?
 fi
 
 BLOCKERS=()
