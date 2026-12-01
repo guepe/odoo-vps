@@ -29,7 +29,7 @@ those documents are translated (`*.en.md`).
 12. [Scheduling](#12-scheduling)
 13. [The scripts and their dependencies](#13-the-scripts-and-their-dependencies)
 14. [Recovery on a blank server](#14-recovery-on-a-blank-server)
-15. [Terminal UI (read-only)](#15-terminal-ui-read-only)
+15. [Terminal UI](#15-terminal-ui)
 
 ---
 
@@ -602,7 +602,7 @@ What a real recovery on a blank VM showed, and why the steps are in this order:
   requests) nor `platform-monitor.sh` (real alerts), and never run
   `platform-backup.sh`: restic pruning is per host name.
 
-## 15. Terminal UI (read-only)
+## 15. Terminal UI
 
 [`tui/`](../tui/README.md) (French only) is an **observation** layer on top of
 the scripts: it holds no platform logic. It runs existing scripts with an argument

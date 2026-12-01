@@ -28,7 +28,7 @@ les scripts dans [SCRIPTS.md](../SCRIPTS.md).
 12. [Planification](#12-planification)
 13. [Les scripts et leurs dépendances](#13-les-scripts-et-leurs-dépendances)
 14. [Reprise sur un serveur vierge](#14-reprise-sur-un-serveur-vierge)
-15. [Interface terminal (lecture seule)](#15-interface-terminal-lecture-seule)
+15. [Interface terminal](#15-interface-terminal)
 
 ---
 
@@ -602,7 +602,7 @@ l'ordre des étapes :
   demandes de certificats réelles) ni `platform-monitor.sh` (alertes réelles), et
   ne jamais lancer `platform-backup.sh` : l'élagage restic est par nom d'hôte.
 
-## 15. Interface terminal (lecture seule)
+## 15. Interface terminal
 
 [`tui/`](../tui/README.md) est une couche d'**observation** posée au-dessus des
 scripts : elle ne contient aucune logique de plateforme. Elle lance des scripts
