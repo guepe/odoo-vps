@@ -64,7 +64,10 @@ Docker : utilise uniquement `docker compose config`. Impose le fichier et le
 nom de chacun des trois projets et rejette les références d'images mutables.
 Valide aussi chaque site WordPress présent (`wordpress/<site>/site.env`) :
 secret non vide, modèle Compose, images WordPress et WP-CLI immuables.
-Ne charge jamais le `.env` comme un script shell.
+Ne charge jamais le `.env` comme un script shell. Un fichier requis est signalé
+« absent ou vide » ou, si un dossier n'est pas traversable pour l'utilisateur
+courant (UID différent après une restauration), « illisible (accès refusé à
+<dossier> …) ».
 
 Idempotent et en lecture seule. Retourne un code non nul si la préparation
 est incomplète ou invalide. Cette validation ne confirme pas la présence des
@@ -237,8 +240,10 @@ le manifeste, l'état **de chaque composant** (vierge : ni données, ni secret h
 chargeable depuis l'ensemble, récupérable depuis S3 pour les IDs locaux,
 téléchargeable par digest, ou bloquante, y compris l'image propre à un site
 quand son `site.env` en fixe une) et l'espace disque (2 fois la taille de
-l'ensemble, estimation), puis affiche ce que `apply` ferait. Code 0 si c'est
-possible, 1 sinon.
+l'ensemble, estimation ; les images à télécharger ou charger ne sont pas
+comptées, le plan le signale), puis affiche ce que `apply` ferait, avec la commande à
+lancer (même argument que celui donné au plan, `--pull-images` si une image est
+à télécharger). Code 0 si c'est possible, 1 sinon.
 
 `apply` restaure les **fichiers** et charge les images, **sans démarrer ni arrêter
 aucun service**. Il exige `--only` et `--confirm=<identifiant de l'ensemble>`,

@@ -63,7 +63,8 @@ usermod -aG docker odoo
 
 `apply` rétablit les propriétaires d'origine des fichiers. Si l'utilisateur
 d'exploitation n'a pas le bon UID, il ne peut plus lire `secrets/` (mode 700) et
-`check-platform.sh` répond `fichier absent ou vide`, alors que le fichier existe.
+`check-platform.sh` répondait `fichier absent ou vide` alors que le fichier existe
+(il répond désormais `fichier illisible (accès refusé à …)`).
 
 Si l'UID 1000 est déjà pris (utilisateur créé à l'installation de la VM), le
 renuméroter d'abord, puis aligner `odoo`. Ces commandes échouent tant que
@@ -167,12 +168,15 @@ Limites du plan constatées :
   ```bash
   grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<identifiant>/wordpress/
   ```
-- L'espace disque annoncé ne compte pas les images : cinq images (MariaDB,
-  WordPress, WP-CLI, Odoo, PostgreSQL) ont pris environ 5,4 Go, contre 714 Mo annoncés.
-- La commande « pour appliquer » qu'il affiche reprend l'identifiant de l'ensemble,
-  pas le nom du dossier `s3-<identifiant>` créé à l'étape 5, et ne contient pas
-  `--pull-images` (déduit du code, non vérifié par exécution : la commande
-  de l'étape 8 a été testée). Utiliser celle de l'étape 8.
+- L'espace disque annoncé (2 fois l'ensemble) ne compte pas les images : cinq
+  images (MariaDB, WordPress, WP-CLI, Odoo, PostgreSQL) ont pris environ 5,4 Go,
+  contre 714 Mo annoncés. Le plan le dit désormais (`N image(s) à télécharger ou
+  charger : taille non comptée`) sans chiffrer : à prévoir en plus.
+- Jusqu'à la correction suivante, la commande « pour appliquer » qu'il affichait
+  reprenait l'identifiant de l'ensemble, pas le nom du dossier `s3-<identifiant>`
+  créé à l'étape 5, et omettait `--pull-images` (déduit du code, vérifié par des
+  tests, pas sur la VM). Elle reprend désormais l'argument donné au plan et ajoute
+  `--pull-images` si besoin ; avec un script plus ancien, utiliser celle de l'étape 8.
 - Il peut répondre PRÊT avec Docker injoignable (simple avertissement).
 
 ### 7. Les images
