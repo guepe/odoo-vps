@@ -1,6 +1,6 @@
 import { createSignal, For, onMount, Show } from "solid-js"
 import { useKeyboard, useRenderer } from "@opentui/solid"
-import { THEMES, autreTheme, type ThemeName } from "./theme"
+import { THEMES, autreTheme, icone, type ThemeName } from "./theme"
 import { ACTIONS, COMPOSANTS, commandeTexte, type Action, type Profile, type Selection } from "./actions"
 import { SCENARIOS, SITES_DEMO, runDemo, type Scenario } from "./demo"
 import { lancer, lireFichier, type Ligne } from "./runner"
@@ -112,8 +112,14 @@ export function App(props: Props) {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={t().fond}>
-      <box backgroundColor={reel() ? t().reelFond : t().bandeauFond} paddingLeft={1} height={1}>
-        <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{bandeau()}</text>
+      <box flexDirection="row" backgroundColor={reel() ? t().reelFond : t().bandeauFond} paddingLeft={1} height={1}>
+        <box flexGrow={1} height={1}>
+          <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{bandeau()}</text>
+        </box>
+        {/* Bascule lune/soleil : un clic ou la touche t, comme dans Komodo. */}
+        <box width={12} height={1} onMouseDown={() => setThemeName(autreTheme)}>
+          <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{" " + icone(themeName()) + " " + themeName() + " "}</text>
+        </box>
       </box>
       <box flexDirection="row" flexGrow={1}>
         <box border borderColor={t().bordure} backgroundColor={t().fond} title="Actions" width={38} flexDirection="column" padding={1}>

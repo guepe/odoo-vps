@@ -59,6 +59,31 @@ test("vérifier et lister affichent leur code", async () => {
   expect(t.captureCharFrame()).toContain("3 snapshots")
 })
 
+// Position (colonne, ligne) d'un texte dans l'écran affiché.
+function position(t: Ecran, texte: string): { x: number; y: number } {
+  const lignes = t.captureCharFrame().split("\n")
+  for (let y = 0; y < lignes.length; y++) {
+    const x = lignes[y]!.indexOf(texte)
+    if (x >= 0) return { x, y }
+  }
+  throw new Error("introuvable : " + texte)
+}
+
+test("bascule lune/soleil dans le bandeau : la touche t et le clic changent de thème", async () => {
+  const t = await ecran()
+  expect(t.captureCharFrame()).toContain("☾ sombre")
+  await touche(t, "t")
+  expect(t.captureCharFrame()).toContain("☀ clair")
+  expect(t.captureCharFrame()).not.toContain("☾ sombre")
+  // Un clic sur l'icône revient au thème sombre.
+  const { x, y } = position(t, "☀ clair")
+  await t.mockMouse.click(x + 1, y)
+  await Bun.sleep(30)
+  await t.renderOnce()
+  expect(t.captureCharFrame()).toContain("☾ sombre")
+  expect(fondHex(t)).toBe(THEMES.sombre.fond)
+})
+
 // Couleur de fond (RGBA 0..1) de la première cellule du journal, en hex.
 function fondHex(t: Ecran): string {
   const spans = t.captureSpans()
