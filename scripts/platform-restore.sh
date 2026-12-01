@@ -639,10 +639,14 @@ apply_couchdb() {
 # puis le conteneur est supprimé et postgres, filestore et addons sont déplacés
 # par renommage. Rien n'arrive dans la racine avant la fin des contrôles.
 apply_odoo() {
-	local pg_image pg_user db out errors attempt ready modules result total missing
+	local pg_image pg_user pg_db db out errors attempt ready modules result total missing
 	pg_image="$(get_var "${SET}/platform.env" POSTGRES_IMAGE)"
 	pg_user="$(get_var "${SET}/platform.env" POSTGRES_USER)"
 	[[ -n "${pg_user}" ]] || pg_user=odoo
+	# Comme platform/odoo/compose.yaml : sans POSTGRES_DB, l'image crée une base du
+	# nom de l'utilisateur et l'import d'un dump --create échoue (« already exists »).
+	pg_db="$(get_var "${SET}/platform.env" POSTGRES_DB)"
+	[[ -n "${pg_db}" ]] || pg_db=postgres
 	[[ -s "${ROOT}/secrets/odoo/postgres_password" ]] \
 		|| die "Odoo : secrets/odoo/postgres_password absent ou illisible (socle restauré avec un autre UID que le vôtre ?)"
 	mkdir -p "${STAGE}/odoo-filestore" "${STAGE}/odoo-addons" "${STAGE}/odoo-postgres"
@@ -653,7 +657,7 @@ apply_odoo() {
 	PG_NAME="odoo-vps-restore-pg-$$"
 	log "Odoo : PostgreSQL temporaire, sans réseau"
 	docker run -d --pull never --name "${PG_NAME}" --network none \
-		-e POSTGRES_USER="${pg_user}" -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
+		-e POSTGRES_USER="${pg_user}" -e POSTGRES_DB="${pg_db}" -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
 		-v "${ROOT}/secrets/odoo/postgres_password:/run/secrets/postgres_password:ro" \
 		-v "${STAGE}/odoo-postgres:/var/lib/postgresql/data" \
 		"${pg_image}" > /dev/null

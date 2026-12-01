@@ -1298,6 +1298,9 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
     # Complète le faux docker : conteneur jetable, psql, contrôle des fichiers joints, déplacement.
     FAKE_ODOO = r"""
 	run)
+		# L'image PostgreSQL crée une base du nom de POSTGRES_USER si POSTGRES_DB n'est pas fixé :
+		# l'import d'un dump --create échoue alors (« database already exists »).
+		case " $* " in *" -d "*) case "$*" in *POSTGRES_DB=postgres*) ;; *) touch "$FAKE_DIR/db-preexists" ;; esac ;; esac
 		case "$*" in *"/list:ro"*) echo "${FAKE_ATTACH:-2 0}" ;; esac
 		case "$*" in *rmdir*)
 			prev=""; last=""
@@ -1314,6 +1317,9 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
 			*pg_isready*) exit 0 ;;
 			*"count(*)"*) echo "${FAKE_MODULES:-3}"; exit 0 ;;
 			*store_fname*) cat "$FAKE_DIR/attachments" 2> /dev/null; exit 0 ;;
+			*ON_ERROR_STOP*)
+				[ ! -f "$FAKE_DIR/db-preexists" ] || { echo 'ERROR:  database "odoo" already exists' >&2; exit 3; }
+				exit 0 ;;
 			*"-d postgres"*) [ -f "$FAKE_DIR/globals.out" ] && cat "$FAKE_DIR/globals.out"; exit 0 ;;
 		esac
 		exit 0 ;;
@@ -1350,6 +1356,8 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
         calls = self.calls()
         # PostgreSQL jetable : sans réseau, avec l'utilisateur et le secret de l'ensemble, jamais par Compose.
         self.assertRegex(calls, r"run -d .*--network none .*POSTGRES_USER=odoo")
+        # Même réglage que le Compose : aucune base du nom de l'utilisateur n'est créée à l'avance.
+        self.assertIn("POSTGRES_DB=postgres", calls)
         self.assertNotIn("compose", calls)
         # Rôles, puis chaque base, dans l'ordre ; puis arrêt et suppression du conteneur.
         self.assertLess(calls.index("STDIN roles"), calls.index("STDIN dump"))
