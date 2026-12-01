@@ -194,7 +194,7 @@ phase_start() {
 	[[ "${want_odoo}" -eq 0 ]] || start_up odoo platform_compose odoo
 	[[ "${want_couch}" -eq 0 ]] || start_up couchdb platform_compose couchdb
 	[[ "${want_caddy}" -eq 0 ]] || start_up caddy platform_compose caddy
-	log "terminé : composants démarrés (${ONLY}), conteneurs sains selon leurs contrôles Compose. Aucun contrôle HTTP : phase verify à venir."
+	log "terminé : composants démarrés (${ONLY}), conteneurs sains selon leurs contrôles Compose. Aucun contrôle HTTP ici : lancer la phase verify."
 }
 if [[ "${PHASE}" == "start" ]]; then
 	phase_start
