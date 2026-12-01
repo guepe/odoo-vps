@@ -33,6 +33,8 @@ export function App(props: Props) {
   const [selected, setSelected] = createSignal(0)
   const [scenario, setScenario] = createSignal<Scenario>("reussi")
   const [themeName, setThemeName] = createSignal<ThemeName>("sombre")
+  // Menu replié : seules les icônes restent, le journal prend la place.
+  const [replie, setReplie] = createSignal(false)
   const [run, setRun] = createSignal<Run | null>(null)
   const [sites, setSites] = createSignal<string[]>(reel() ? [props.profile!.site] : SITES_DEMO)
   const [siteIdx, setSiteIdx] = createSignal(0)
@@ -97,6 +99,7 @@ export function App(props: Props) {
     else if (key.name === "s") setSiteIdx((i) => (i + 1) % Math.max(1, sites().length))
     else if (key.name === "o") setCompIdx((i) => (i + 1) % COMPOSANTS.length)
     else if (key.name === "t") setThemeName(autreTheme)
+    else if (key.name === "b") setReplie((r) => !r)
     else if (key.name === "x") abandon?.abort()
     else if (key.name === "return" || key.name === "enter") void lancerAction()
     else if (key.name === "q" || (key.ctrl && key.name === "c")) {
@@ -122,26 +125,33 @@ export function App(props: Props) {
         </box>
       </box>
       <box flexDirection="row" flexGrow={1}>
-        <box border borderColor={t().bordure} backgroundColor={t().fond} title="Actions" width={38} flexDirection="column" padding={1}>
+        <box border borderColor={t().bordure} backgroundColor={t().fond} title={replie() ? "" : "Actions"} width={replie() ? 7 : 38} flexDirection="column" padding={1}>
+          {/* Bouton ☰ : un clic ou la touche b replie et déplie le menu. */}
+          <box height={1} onMouseDown={() => setReplie((r) => !r)}>
+            <text fg={t().accent}>{replie() ? "☰" : "☰ Menu (b)"}</text>
+          </box>
+          <text> </text>
           <For each={ACTIONS}>
             {(a, i) => (
               <text
                 fg={selected() === i() ? t().selectionTexte : t().texte}
                 bg={selected() === i() ? t().selectionFond : undefined}
               >
-                {(selected() === i() ? "> " : "  ") + a.label}
+                {replie() ? " " + a.icone + " " : (selected() === i() ? "> " : "  ") + a.icone + " " + a.label}
               </text>
             )}
           </For>
-          <text> </text>
-          <text fg={t().texte}>{"Site : " + (sel().site || "aucun") + " (s)"}</text>
-          <text fg={t().texte}>{"Composant : " + sel().composant + " (o)"}</text>
-          <text fg={t().discret}>site : vérification, plan, verify ; composant : plan, verify</text>
-          <text> </text>
-          <Show when={!reel()}>
-            <text fg={t().discret}>{"Cas simulé : " + SCENARIOS[scenario()]}</text>
+          <Show when={!replie()}>
+            <text> </text>
+            <text fg={t().texte}>{"Site : " + (sel().site || "aucun") + " (s)"}</text>
+            <text fg={t().texte}>{"Composant : " + sel().composant + " (o)"}</text>
+            <text fg={t().discret}>site : vérification, plan, verify ; composant : plan, verify</text>
+            <text> </text>
+            <Show when={!reel()}>
+              <text fg={t().discret}>{"Cas simulé : " + SCENARIOS[scenario()]}</text>
+            </Show>
+            <text fg={t().discret}>{"Thème : " + themeName()}</text>
           </Show>
-          <text fg={t().discret}>{"Thème : " + themeName()}</text>
         </box>
         <box border borderColor={t().bordure} backgroundColor={t().fond} title="Journal" flexGrow={1} flexDirection="column" padding={1}>
           <Show when={run()} fallback={<text flexShrink={0} fg={t().discret}>Choisir une action et appuyer sur Entrée.</text>}>
@@ -187,7 +197,9 @@ export function App(props: Props) {
       </box>
       <box height={1} paddingLeft={1}>
         <text fg={t().discret}>
-          {"↑/↓ choisir · Entrée lancer · s site · o composant · " + (reel() ? "x interrompre" : "c cas") + " · t thème · q quitter"}
+          {replie()
+            ? "Site : " + (sel().site || "aucun") + " · Composant : " + sel().composant + " · Entrée lancer · b menu · t thème · q quitter"
+            : "↑/↓ choisir · Entrée lancer · s site · o composant · b menu · " + (reel() ? "x interrompre" : "c cas") + " · t thème · q quitter"}
         </text>
       </box>
     </box>

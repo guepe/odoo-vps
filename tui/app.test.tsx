@@ -7,7 +7,7 @@ type Ecran = Awaited<ReturnType<typeof ecran>>
 
 // Les touches simulées passent par un flux : on laisse la boucle les traiter
 // avant de redessiner.
-async function touche(t: Ecran, k: "down" | "up" | "enter" | "c" | "t") {
+async function touche(t: Ecran, k: "down" | "up" | "enter" | "c" | "t" | "b") {
   if (k === "down" || k === "up") t.mockInput.pressArrow(k)
   else if (k === "enter") t.mockInput.pressEnter()
   else t.mockInput.pressKey(k)
@@ -82,6 +82,47 @@ test("bascule lune/soleil dans le bandeau : la touche t et le clic changent de t
   await t.renderOnce()
   expect(t.captureCharFrame()).toContain("☾ sombre")
   expect(fondHex(t)).toBe(THEMES.sombre.fond)
+})
+
+test("menu : replié il ne garde que les icônes, le journal s'élargit, `b` ou un clic le rouvre", async () => {
+  const t = await ecran()
+  let f = t.captureCharFrame()
+  expect(f).toContain("Vérifier la configuration")
+  expect(f).toContain("✓")
+  const largeurOuvert = position(t, "Journal").x
+
+  await touche(t, "b")
+  f = t.captureCharFrame()
+  expect(f).not.toContain("Vérifier la configuration")
+  expect(f).not.toContain("Lister les sauvegardes S3")
+  for (const i of ["✓", "≡", "▣", "◇", "◉", "▤", "↻"]) expect(f, i).toContain(i)
+  expect(position(t, "Journal").x).toBeLessThan(largeurOuvert - 20)
+
+  await touche(t, "b")
+  expect(t.captureCharFrame()).toContain("Vérifier la configuration")
+  expect(position(t, "Journal").x).toBe(largeurOuvert)
+
+  // Le bouton ☰ du menu fait la même chose à la souris.
+  const { x, y } = position(t, "☰")
+  await t.mockMouse.click(x, y)
+  await Bun.sleep(30)
+  await t.renderOnce()
+  expect(t.captureCharFrame()).not.toContain("Vérifier la configuration")
+})
+
+test("menu replié : la navigation au clavier et le lancement fonctionnent, le site reste visible", async () => {
+  const t = await ecran()
+  await touche(t, "b")
+  for (let i = 0; i < 3; i++) await touche(t, "down")
+  await touche(t, "enter")
+  const f = t.captureCharFrame()
+  expect(f).toContain("Plan sans blocage signalé")
+  // Site et composant, cachés avec le menu, passent dans la barre du bas.
+  expect(f).toContain("Site : blog")
+  expect(f).toContain("Composant : wordpress")
+  expect(f).not.toContain("Site : blog (s)")
+  // La barre du bas reste lisible en entier, jusqu'à « quitter ».
+  expect(f).toContain("q quitter")
 })
 
 // Couleur de fond (RGBA 0..1) de la première cellule du journal, en hex.
