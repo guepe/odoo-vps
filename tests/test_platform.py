@@ -1652,5 +1652,113 @@ class RestoreStartTest(FakeEngine, PlatformCase):
         self.assertIn("composant=start:odoo\tresultat=ÉCHEC", (self.root / "backups/restore-runs.log").read_text())
 
 
+class RestoreVerifyTest(FakeEngine, PlatformCase):
+    """Phase verify : conteneurs en marche et une requête HTTP par composant (faux docker, aucun moteur)."""
+
+    make_set = RestorePlanTest.make_set
+    FAKE_VERIFY = r"""
+	ps)
+		filter=""
+		for a in "$@"; do case "$a" in name=*) filter="${a#name=^}" ;; esac; done
+		echo "$FAKE_RUNNING" | grep "^$filter" || true
+		exit 0 ;;
+	run)
+		# Sonde : l'état HTTP est lu dans $FAKE_DIR/http (« motif code »), 404 sinon.
+		while read -r pattern code; do
+			# Comme wget : hors 2xx, la réponse est affichée mais le code de sortie est 8.
+			case "$*" in *"$pattern"*) echo "  HTTP/1.1 $code X"; case "$code" in 2*) exit 0 ;; *) exit 8 ;; esac ;; esac
+		done < "$FAKE_DIR/http"
+		echo "  HTTP/1.1 404 Not Found"
+		exit 8 ;;
+"""
+    RUNNING = "\n".join([
+        "odoo-vps-odoo-odoo-1 Up 2 minutes",
+        "odoo-vps-odoo-postgres-1 Up 3 minutes (healthy)",
+        "odoo-vps-couchdb-couchdb-1 Up 2 minutes (healthy)",
+        "odoo-vps-wp-blog-wordpress-1 Up 3 minutes (healthy)",
+    ])
+    HTTP = ("odoo-app:8069/web/health 200\nodoo-app:8069/web/login 200\n"
+            "couchdb-app:5984/_up 401\nwp-blog/wp-login.php 200\n")
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)\n", self.FAKE_VERIFY + "\tcompose)\n", 1)
+        (self.fake / "docker").write_text(script)
+        (self.fake / "http").write_text(self.HTTP)
+        self.env["FAKE_RUNNING"] = self.RUNNING
+        self.env["VERIFY_RETRY_DELAY"] = "0"
+        self.provide_fixtures()
+        self.set_id = self.make_set(files={
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+        }, manifest_extra=["attendu=couchdb", "attendu=wordpress:blog"])
+        (self.root / "wordpress/blog").mkdir(parents=True)
+        (self.root / "wordpress/blog/site.env").write_text("WP_SITE=blog\nWP_DOMAINS=blog.exemple.be www.blog.exemple.be\n")
+
+    ALL = ("odoo", "couchdb", "wordpress:blog")
+
+    def verify(self, *components, success=True):
+        args = ["--only", ",".join(components)] if components else []
+        return self.run_script("platform-restore.sh", "verify", self.set_id, *args, success=success)
+
+    def journal(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_everything_up_and_answering_passes_and_is_journaled(self):
+        result = self.verify(*self.ALL)
+        for component in self.ALL:
+            self.assertIn(f"composant=verify:{component}\tresultat=SUCCÈS", self.journal())
+        self.assertIn("tout est conforme", result.stderr)
+        calls = self.calls()
+        # Sonde sur le réseau proxy (sans Caddy ni DNS), sans téléchargement, avec le domaine du site.
+        self.assertRegex(calls, r"run --rm --pull never --network odoo-vps-proxy --entrypoint wget")
+        self.assertIn("Host: blog.exemple.be", calls)
+        self.assertIn("X-Forwarded-Proto: https", calls)
+        self.assertNotIn("pull ", calls.replace("--pull never", ""))
+
+    def test_failing_http_check_is_reported_but_other_components_are_still_checked(self):
+        (self.fake / "http").write_text(self.HTTP.replace("login 200", "login 500"))
+        result = self.verify(*self.ALL, success=False)
+        self.assertIn("Odoo /web/login : HTTP 500", result.stderr)
+        self.assertIn("composant=verify:odoo\tresultat=ÉCHEC", self.journal())
+        self.assertIn("composant=verify:couchdb\tresultat=SUCCÈS", self.journal())
+        self.assertIn("1 composant(s) en échec", result.stderr)
+
+    def test_missing_or_unhealthy_container_fails(self):
+        self.env["FAKE_RUNNING"] = self.RUNNING.replace("odoo-vps-wp-blog-wordpress-1 Up 3 minutes (healthy)", "")
+        result = self.verify("wordpress:blog", success=False)
+        self.assertIn("WordPress blog : aucun conteneur en marche", result.stderr)
+        self.env["FAKE_RUNNING"] = self.RUNNING.replace("Up 2 minutes (healthy)", "Up 2 minutes (unhealthy)")
+        result = self.verify("couchdb", success=False)
+        self.assertIn("CouchDB : conteneur en mauvaise santé", result.stderr)
+
+    def test_no_http_request_is_made_for_a_component_without_running_containers(self):
+        self.env["FAKE_RUNNING"] = ""
+        result = self.verify("odoo", "couchdb", success=False)
+        self.assertIn("Odoo : aucun conteneur en marche", result.stderr)
+        self.assertIn("2 composant(s) en échec", result.stderr)
+        self.assertNotIn("run --rm", self.calls())
+
+    def test_couchdb_accepts_200_and_401_but_not_a_server_error(self):
+        (self.fake / "http").write_text(self.HTTP.replace("_up 401", "_up 200"))
+        self.verify("couchdb")
+        (self.fake / "http").write_text(self.HTTP.replace("_up 401", "_up 500"))
+        result = self.verify("couchdb", success=False)
+        self.assertIn("CouchDB /_up : HTTP 500", result.stderr)
+
+    def test_only_is_mandatory_and_unknown_component_refused(self):
+        self.assertIn("--only obligatoire avec verify", self.verify(success=False).stderr)
+        self.assertIn("composant inconnu", self.verify("caddy", success=False).stderr)
+
+    def test_verify_changes_nothing_but_the_journal(self):
+        before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        self.verify(*self.ALL)
+        after = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        self.assertEqual(after, sorted(before + ["backups/restore-runs.log"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
