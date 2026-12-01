@@ -158,8 +158,12 @@ de chaque composant, les images et l'espace disque. Les composants annoncés
 
 Limites du plan constatées :
 
-- Il ne contrôle que l'image WordPress **commune**. Un site peut avoir sa propre
-  image dans son `site.env` : la lire avant de continuer.
+- Jusqu'à la correction livrée avec cette procédure, il ne contrôlait que
+  l'image WordPress **commune** : un site avec sa propre image dans son
+  `site.env` passait pour prêt, et le test de l'étape 9 échouait ensuite sur
+  `No such image`. Le plan contrôle désormais l'image de chaque site
+  (`image WORDPRESS_IMAGE (site <site>)`) : avec un script plus ancien, la lire à
+  la main :
   ```bash
   grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<identifiant>/wordpress/
   ```

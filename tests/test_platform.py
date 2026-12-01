@@ -1212,6 +1212,29 @@ class RestorePlanImagesTest(FakeEngine, PlatformCase):
         result = self.plan(success=False)
         self.assertIn("RESTIC_IMAGE absente", result.stderr)
 
+    def wordpress_set(self, site_env):
+        return self.make_set(with_odoo=False, files={
+            "platform.env": self.platform_env,
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": site_env,
+        }, manifest_extra=["attendu=wordpress:blog"])
+
+    def test_site_image_override_is_checked(self):
+        site_image = "wordpress@sha256:" + "9" * 64
+        set_id = self.wordpress_set(f"WP_SITE=blog\nWORDPRESS_IMAGE={site_image}\n")
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|wordpress@sha256:9*) [ ! -f'))
+        result = self.run_script("platform-restore.sh", "plan", set_id, "--only", "wordpress:blog")
+        self.assertIn("image WORDPRESS_IMAGE (site blog) absente", result.stderr)
+        self.assertIn(site_image, result.stderr)
+        self.assertIn("--pull-images", result.stderr)
+
+    def test_site_without_override_adds_no_image(self):
+        set_id = self.wordpress_set("WP_SITE=blog\nWORDPRESS_IMAGE=\n")
+        result = self.run_script("platform-restore.sh", "plan", set_id, "--only", "wordpress:blog")
+        self.assertNotIn("(site blog)", result.stderr)
+        self.assertIn("PRÊT", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

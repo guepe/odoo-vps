@@ -235,7 +235,8 @@ scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --
 le manifeste, l'état **de chaque composant** (vierge : ni données, ni secret hors
 `secrets/backup`, ni conteneur `odoo-vps-*`), les images nécessaires (présente,
 chargeable depuis l'ensemble, récupérable depuis S3 pour les IDs locaux,
-téléchargeable par digest, ou bloquante) et l'espace disque (2 fois la taille de
+téléchargeable par digest, ou bloquante, y compris l'image propre à un site
+quand son `site.env` en fixe une) et l'espace disque (2 fois la taille de
 l'ensemble, estimation), puis affiche ce que `apply` ferait. Code 0 si c'est
 possible, 1 sinon.
 

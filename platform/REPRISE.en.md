@@ -155,8 +155,11 @@ and `odoo` are **not** applicable (see below).
 
 Observed limits of the plan:
 
-- It only checks the **common** WordPress image. A site can have its own image
-  in its `site.env`: read it before going on.
+- Until the fix shipped with this procedure, it only checked the **common**
+  WordPress image: a site with its own image in its `site.env` looked ready, and
+  the step 9 test then failed with `No such image`. The plan now checks each
+  site's image (`image WORDPRESS_IMAGE (site <site>)`); with an older script,
+  read it by hand:
   ```bash
   grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<set-id>/wordpress/
   ```
