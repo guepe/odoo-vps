@@ -1544,5 +1544,113 @@ class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
         self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
 
 
+class RestoreStartTest(FakeEngine, PlatformCase):
+    """Phase start : démarrage ordonné des composants restaurés (faux docker, aucun moteur)."""
+
+    make_set = RestorePlanTest.make_set
+    FAKE_START = r"""
+	network)
+		case "$2" in inspect) case "$*" in *-db) echo "bridge true" ;; *) echo "bridge false" ;; esac; exit 0 ;; esac
+		exit 0 ;;
+	ps)
+		filter=""
+		for a in "$@"; do case "$a" in name=*) filter="${a#name=^}" ;; esac; done
+		[ -z "$FAKE_RUNNING" ] || echo "$FAKE_RUNNING" | grep "^$filter" || true
+		exit 0 ;;
+	compose)
+		case " $* " in *" up "*) [ -z "$FAKE_UP_FAIL" ] || exit 1; exit 0 ;; esac
+"""
+    CADDYFILE = "{\n\temail ops@example.org\n}\n\nexemple.be, www.exemple.be {\n\treverse_proxy odoo-app:8069\n}\n\nimport /etc/caddy/sites/*.caddy\n"
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)\n", self.FAKE_START, 1)
+        (self.fake / "docker").write_text(script)
+        self.provide_fixtures()
+        self.set_id = self.make_set(files={
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+        }, manifest_extra=["attendu=couchdb", "attendu=wordpress:blog"])
+        (self.root / "wordpress/blog").mkdir(parents=True)
+        (self.root / "wordpress/blog/site.env").write_text("WP_SITE=blog\n")
+        (self.root / "caddy/Caddyfile").write_text(self.CADDYFILE)
+        (self.root / "caddy/sites/blog.caddy").write_text("blog.exemple.be {\n\treverse_proxy wp-blog:80\n}\n")
+        (self.root / "backups").mkdir(exist_ok=True)
+        self.mark("socle", "odoo", "couchdb", "wordpress:blog")
+
+    def mark(self, *components):
+        with (self.root / "backups/.restored").open("a") as stream:
+            for component in components:
+                stream.write(f"{self.set_id}\t{component}\t2026-12-01T00:00:00Z\n")
+
+    def start(self, *components, success=True, confirm=True):
+        extra = [f"--confirm={self.set_id}"] if confirm else []
+        return self.run_script("platform-restore.sh", "start", self.set_id, "--only", ",".join(components),
+                               *extra, success=success)
+
+    def ups(self):
+        return [line for line in self.calls().splitlines() if " up -d --wait" in line]
+
+    def test_components_start_in_order_with_mariadb_before_the_sites_and_caddy_last(self):
+        result = self.start("caddy", "couchdb", "odoo", "wordpress:blog")
+        projects = [line.split("--project-name ")[1].split()[0] for line in self.ups()]
+        self.assertEqual(projects, ["odoo-vps-mariadb", "odoo-vps-wp-blog", "odoo-vps-odoo",
+                                    "odoo-vps-couchdb", "odoo-vps-caddy"])
+        self.assertIn("composant=start:odoo\tresultat=SUCCÈS", (self.root / "backups/restore-runs.log").read_text())
+        self.assertIn("phase verify", result.stderr)
+        calls = self.calls()
+        self.assertNotIn("pull", calls)
+
+    def test_networks_are_ensured_before_anything_starts(self):
+        self.start("odoo")
+        calls = self.calls()
+        self.assertLess(calls.index("network inspect"), calls.index(" up -d --wait"))
+
+    def test_only_and_confirm_are_mandatory(self):
+        result = self.run_script("platform-restore.sh", "start", self.set_id, success=False)
+        self.assertIn("--only obligatoire avec start", result.stderr)
+        result = self.start("odoo", confirm=False, success=False)
+        self.assertIn(f"--confirm={self.set_id}", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_unknown_component_is_refused(self):
+        result = self.start("nimporte", success=False)
+        self.assertIn("composant inconnu", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_component_not_restored_from_this_set_is_refused(self):
+        (self.root / "backups/.restored").write_text(f"{self.set_id}\tsocle\t2026-12-01T00:00:00Z\n")
+        result = self.start("odoo", success=False)
+        self.assertIn("odoo n'a pas été restauré depuis cet ensemble", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_component_already_running_is_refused(self):
+        self.env["FAKE_RUNNING"] = "odoo-vps-odoo-odoo-1"
+        result = self.start("odoo", success=False)
+        self.assertIn("déjà en marche", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_running_mariadb_is_reused_for_another_site(self):
+        self.env["FAKE_RUNNING"] = "odoo-vps-mariadb-mariadb-1"
+        self.start("wordpress:blog")
+        projects = [line.split("--project-name ")[1].split()[0] for line in self.ups()]
+        self.assertEqual(projects, ["odoo-vps-wp-blog"])
+
+    def test_caddy_shows_the_production_domains_before_starting(self):
+        result = self.start("caddy")
+        self.assertIn("exemple.be", result.stderr)
+        self.assertIn("www.exemple.be", result.stderr)
+        self.assertIn("blog.exemple.be", result.stderr)
+        self.assertIn("certificats", result.stderr)
+
+    def test_start_failure_is_recorded_and_reported(self):
+        self.env["FAKE_UP_FAIL"] = "1"
+        result = self.start("odoo", success=False)
+        self.assertIn("démarrage de odoo en échec", result.stderr)
+        self.assertIn("composant=start:odoo\tresultat=ÉCHEC", (self.root / "backups/restore-runs.log").read_text())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

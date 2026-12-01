@@ -25,10 +25,19 @@ set -euo pipefail
 #          --confirm=<identifiant de l'ensemble>. Un composant déjà restauré
 #          depuis cet ensemble est ignoré (témoin <racine>/backups/.restored).
 #
+#   start  Démarre les composants déjà restaurés depuis cet ensemble (témoin
+#          backups/.restored), sans rien télécharger : réseaux, MariaDB, sites
+#          WordPress, Odoo, CouchDB, puis Caddy seulement s'il est demandé
+#          (--only caddy : vrais certificats pour les domaines de l'ensemble).
+#          Exige --only et --confirm. Refuse un composant déjà en marche. Attend
+#          les contrôles de santé Compose ; aucun contrôle HTTP (phase verify).
+#
 # Usage :
 #   scripts/platform-restore.sh <racine> plan  <latest|identifiant|chemin> [--only c1,c2]
 #   scripts/platform-restore.sh <racine> apply <latest|identifiant|chemin> --only c1,c2 \
 #       --confirm=<identifiant> [--pull-images]
+#   scripts/platform-restore.sh <racine> start <latest|identifiant|chemin> --only c1,c2 \
+#       --confirm=<identifiant>
 #   latest      : dernier ensemble local complet
 #   identifiant : ensemble local <racine>/backups/<id>
 #   chemin      : ensemble récupéré par scripts/platform-fetch.sh
@@ -49,7 +58,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 AVAILABLE_APPLY="socle couchdb odoo wordpress"
 usage() {
-	die "usage : scripts/platform-restore.sh <racine> plan|apply <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
+	die "usage : scripts/platform-restore.sh <racine> plan|apply|start <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
 }
 
 [[ $# -ge 3 ]] || usage
@@ -58,8 +67,8 @@ PHASE="$2"
 SET_ARG="$3"
 shift 3
 case "${PHASE}" in
-	plan | apply) ;;
-	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply)" ;;
+	plan | apply | start) ;;
+	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply, start)" ;;
 esac
 ONLY=""
 CONFIRM=""
@@ -74,7 +83,7 @@ while [[ $# -gt 0 ]]; do
 			ONLY="${1#--only=}"
 			shift ;;
 		--confirm=*)
-			[[ "${PHASE}" == "apply" ]] || die "--confirm ne s'utilise qu'avec apply"
+			[[ "${PHASE}" != "plan" ]] || die "--confirm ne s'utilise qu'avec apply ou start"
 			CONFIRM="${1#--confirm=}"
 			shift ;;
 		--pull-images)
@@ -98,6 +107,91 @@ fi
 SET="$(cd "${SET}" && pwd -P)"
 MANIFEST="${SET}/manifest.txt"
 SET_ID="$(get_var "${MANIFEST}" id)"
+
+# =====================================================================
+# start : démarre les composants déjà restaurés depuis cet ensemble.
+# Ne lit rien de l'ensemble que son identifiant (les empreintes ont été
+# contrôlées par plan et apply). Ordre : réseaux, MariaDB, sites WordPress,
+# Odoo, CouchDB, puis Caddy, seulement s'il est demandé.
+# =====================================================================
+start_component_restored() {
+	local marker="$1"
+	[[ -f "${ROOT}/backups/.restored" ]] || return 1
+	awk -F'\t' -v id="${SET_ID}" -v c="${marker}" '$1 == id && $2 == c { found = 1 } END { exit !found }' \
+		"${ROOT}/backups/.restored"
+}
+start_running() {
+	docker ps --filter "name=^$1" --format '{{.Names}}' | tr '\n' ' '
+}
+# Domaines servis par Caddy : adresses de site (lignes « adresse {  ») du Caddyfile et de sites/*.caddy.
+caddy_domains() {
+	awk '/^[^ \t#}({]/ && /\{[ \t]*$/ { sub(/[ \t]*\{[ \t]*$/, ""); gsub(/,[ \t]*/, " "); print }' \
+		"${ROOT}/caddy/Caddyfile" "${ROOT}"/caddy/sites/*.caddy 2> /dev/null | tr '\n' ' '
+}
+start_record() {
+	printf '%s\tensemble=%s\tcomposant=start:%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"${SET_ID}" "$1" "$2" >> "${ROOT}/backups/restore-runs.log"
+}
+start_up() {
+	local label="$1"
+	shift
+	log "démarrage de ${label}"
+	if ! "$@" up -d --wait > /dev/null 2>&1; then
+		start_record "${label}" "ÉCHEC"
+		die "démarrage de ${label} en échec (docker compose logs : projet odoo-vps-${label})"
+	fi
+	start_record "${label}" "SUCCÈS"
+}
+phase_start() {
+	local comp site project running sites="" want_odoo=0 want_couch=0 want_caddy=0 want_maria=0 domains
+	[[ "$(id -u)" -ne 0 ]] || die "ne pas lancer avec sudo ni en root : utiliser l'utilisateur du groupe docker"
+	[[ -n "${ONLY}" ]] || die "--only obligatoire avec start (composants : odoo, couchdb, wordpress:<site>, caddy)"
+	require_docker
+	for comp in ${ONLY//,/ }; do
+		case "${comp}" in
+			odoo) want_odoo=1; project=odoo ;;
+			couchdb) want_couch=1; project=couchdb ;;
+			caddy) want_caddy=1; project=caddy ;;
+			wordpress:?*)
+				sites="${sites:+${sites} }${comp#wordpress:}"
+				want_maria=1
+				project="wp-${comp#wordpress:}"
+				[[ -f "$(site_env "${comp#wordpress:}")" ]] || die "site WordPress ${comp#wordpress:} absent (${ROOT}/wordpress/${comp#wordpress:}/site.env)" ;;
+			*) die "composant inconnu : ${comp} (démarrables : odoo, couchdb, wordpress:<site>, caddy)" ;;
+		esac
+		if [[ "${comp}" == caddy ]]; then
+			start_component_restored socle || die "caddy : le socle n'a pas été restauré depuis cet ensemble (backups/.restored)"
+		else
+			start_component_restored "${comp}" || die "${comp} n'a pas été restauré depuis cet ensemble (backups/.restored)"
+		fi
+		running="$(start_running "odoo-vps-${project}-")"
+		[[ -z "${running}" ]] || die "${comp} est déjà en marche (${running% }) : start ne redémarre rien"
+	done
+	if [[ "${want_caddy}" -eq 1 ]]; then
+		[[ -f "${ROOT}/caddy/Caddyfile" && -n "$(env_var CADDY_IMAGE)" ]] || die "caddy : Caddyfile ou CADDY_IMAGE absent"
+		domains="$(caddy_domains)"
+		log "attention : Caddy va demander de vrais certificats pour : ${domains:-aucun domaine détecté}"
+		log "attention : sur un serveur de test, ces domaines sont ceux de la production"
+	fi
+	[[ "${CONFIRM}" == "${SET_ID}" ]] \
+		|| die "confirmation requise : relancer avec --confirm=${SET_ID} (après avoir lu ce qui précède)"
+
+	"${SCRIPT_DIR}/platform-networks.sh" > /dev/null
+	if [[ "${want_maria}" -eq 1 && -z "$(start_running odoo-vps-mariadb-)" ]]; then
+		start_up mariadb platform_compose mariadb
+	fi
+	for site in ${sites}; do
+		start_up "wp-${site}" wp_compose "${site}"
+	done
+	[[ "${want_odoo}" -eq 0 ]] || start_up odoo platform_compose odoo
+	[[ "${want_couch}" -eq 0 ]] || start_up couchdb platform_compose couchdb
+	[[ "${want_caddy}" -eq 0 ]] || start_up caddy platform_compose caddy
+	log "terminé : composants démarrés (${ONLY}), conteneurs sains selon leurs contrôles Compose. Aucun contrôle HTTP : phase verify à venir."
+}
+if [[ "${PHASE}" == "start" ]]; then
+	phase_start
+	exit 0
+fi
 
 BLOCKERS=()
 WARNINGS=()
