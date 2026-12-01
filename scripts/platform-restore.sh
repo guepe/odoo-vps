@@ -205,7 +205,8 @@ fi
 # verify : les composants démarrés tournent et répondent. Rien n'est modifié
 # (seule écriture : le journal). Les requêtes passent par une sonde sur le
 # réseau Docker de la plateforme : ni Caddy, ni DNS. Chaque composant : ses
-# conteneurs en marche et sains, puis une requête HTTP.
+# conteneurs en marche et sains, puis une requête HTTP (sautée si les conteneurs
+# ne vont pas : elle ne peut pas répondre).
 # =====================================================================
 COMP_OK=1
 verify_problem() {
@@ -217,8 +218,10 @@ verify_running() {
 	lines="$(docker ps --filter "name=^${prefix}" --format '{{.Names}} {{.Status}}')"
 	if [[ -z "${lines}" ]]; then
 		verify_problem "${label} : aucun conteneur en marche (${prefix}*)"
+		return 1
 	elif grep -qE 'unhealthy|Restarting' <<< "${lines}"; then
 		verify_problem "${label} : conteneur en mauvaise santé ($(grep -E 'unhealthy|Restarting' <<< "${lines}" | head -n 1))"
+		return 1
 	else
 		log "${label} : conteneurs en marche"
 	fi
@@ -243,22 +246,23 @@ verify_component() {
 	COMP_OK=1
 	case "${comp}" in
 		odoo)
-			verify_running "Odoo" odoo-vps-odoo-
-			verify_http "Odoo /web/health" "http://odoo-app:8069/web/health?db_server_status=1" 200
-			verify_http "Odoo /web/login" "http://odoo-app:8069/web/login" 200 ;;
+			verify_running "Odoo" odoo-vps-odoo- && {
+				verify_http "Odoo /web/health" "http://odoo-app:8069/web/health?db_server_status=1" 200
+				verify_http "Odoo /web/login" "http://odoo-app:8069/web/login" 200
+			} ;;
 		couchdb)
 			# 401 : l'administrateur de la production est restauré, l'accès anonyme est refusé.
-			verify_running "CouchDB" odoo-vps-couchdb-
-			verify_http "CouchDB /_up" "http://couchdb-app:5984/_up" "200 401" ;;
+			verify_running "CouchDB" odoo-vps-couchdb- \
+				&& verify_http "CouchDB /_up" "http://couchdb-app:5984/_up" "200 401" ;;
 		wordpress:*)
 			site="${comp#wordpress:}"
 			domain="$(get_var "$(site_env "${site}")" WP_DOMAINS)"
 			domain="${domain%% *}"
 			domain="${domain#*://}"
 			domain="${domain%%/*}"
-			verify_running "WordPress ${site}" "odoo-vps-wp-${site}-"
-			verify_http "WordPress ${site} wp-login.php" "http://wp-${site}/wp-login.php" 200 \
-				--header "Host: ${domain}" --header "X-Forwarded-Proto: https" ;;
+			verify_running "WordPress ${site}" "odoo-vps-wp-${site}-" \
+				&& verify_http "WordPress ${site} wp-login.php" "http://wp-${site}/wp-login.php" 200 \
+					--header "Host: ${domain}" --header "X-Forwarded-Proto: https" ;;
 	esac
 	if [[ "${COMP_OK}" -eq 1 ]]; then
 		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=SUCCÈS\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \

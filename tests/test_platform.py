@@ -1735,6 +1735,13 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
         result = self.verify("couchdb", success=False)
         self.assertIn("CouchDB : conteneur en mauvaise santé", result.stderr)
 
+    def test_no_http_request_is_made_for_a_component_without_running_containers(self):
+        self.env["FAKE_RUNNING"] = ""
+        result = self.verify("odoo", "couchdb", success=False)
+        self.assertIn("Odoo : aucun conteneur en marche", result.stderr)
+        self.assertIn("2 composant(s) en échec", result.stderr)
+        self.assertNotIn("run --rm", self.calls())
+
     def test_couchdb_accepts_200_and_401_but_not_a_server_error(self):
         (self.fake / "http").write_text(self.HTTP.replace("_up 401", "_up 200"))
         self.verify("couchdb")
