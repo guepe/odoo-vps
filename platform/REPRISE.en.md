@@ -165,10 +165,11 @@ Observed limits of the plan:
   ```
 - The announced disk space does not include images: five images (MariaDB,
   WordPress, WP-CLI, Odoo, PostgreSQL) took about 5.4 GB, against 714 MB announced.
-- The "to apply" command it prints reuses the set identifier, not the
-  `s3-<set-id>` folder name created in step 5, and has no `--pull-images`
-  (deduced from the code, not checked by running it: the step 8 command was
-  tested). Use the one in step 8.
+- Until the next fix, the "to apply" command it printed reused the set
+  identifier, not the `s3-<set-id>` folder name created in step 5, and left out
+  `--pull-images` (deduced from the code, checked by tests, not on the VM). It
+  now reuses the argument given to the plan and adds `--pull-images` when needed;
+  with an older script, use the one in step 8.
 - It can answer READY (PRÊT) with Docker unreachable (a mere warning).
 
 ### 7. Images

@@ -169,10 +169,11 @@ Limites du plan constatées :
   ```
 - L'espace disque annoncé ne compte pas les images : cinq images (MariaDB,
   WordPress, WP-CLI, Odoo, PostgreSQL) ont pris environ 5,4 Go, contre 714 Mo annoncés.
-- La commande « pour appliquer » qu'il affiche reprend l'identifiant de l'ensemble,
-  pas le nom du dossier `s3-<identifiant>` créé à l'étape 5, et ne contient pas
-  `--pull-images` (déduit du code, non vérifié par exécution : la commande
-  de l'étape 8 a été testée). Utiliser celle de l'étape 8.
+- Jusqu'à la correction suivante, la commande « pour appliquer » qu'il affichait
+  reprenait l'identifiant de l'ensemble, pas le nom du dossier `s3-<identifiant>`
+  créé à l'étape 5, et omettait `--pull-images` (déduit du code, vérifié par des
+  tests, pas sur la VM). Elle reprend désormais l'argument donné au plan et ajoute
+  `--pull-images` si besoin ; avec un script plus ancien, utiliser celle de l'étape 8.
 - Il peut répondre PRÊT avec Docker injoignable (simple avertissement).
 
 ### 7. Les images

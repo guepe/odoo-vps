@@ -983,6 +983,17 @@ class RestorePlanTest(PlatformCase):
         self.assertEqual(self.snapshot(), before)
         self.assertFalse((self.root / "backups/restore-runs.log").exists())
 
+    def test_suggested_apply_keeps_the_given_set_argument(self):
+        # Ensemble récupéré de S3 : le dossier s'appelle s3-<id>, l'identifiant est celui du manifeste.
+        set_id = self.make_set()
+        (self.root / "backups" / set_id).rename(self.root / "backups" / f"s3-{set_id}")
+        result = self.plan(f"s3-{set_id}")
+        self.assertIn(f"apply s3-{set_id} --only", result.stderr)
+        self.assertIn(f"--confirm={set_id}", result.stderr)
+        # « latest » est remplacé par l'identifiant, sans surprise si un ensemble plus récent apparaît.
+        (self.root / "backups" / f"s3-{set_id}").rename(self.root / "backups" / set_id)
+        self.assertIn(f"apply {set_id} --only", self.plan("latest").stderr)
+
     def test_latest_picks_the_newest_complete_set(self):
         self.make_set("20261101T020000Z")
         self.make_set("20261112T020000Z")
@@ -1211,6 +1222,25 @@ class RestorePlanImagesTest(FakeEngine, PlatformCase):
             self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|restic/*) [ ! -f'))
         result = self.plan(success=False)
         self.assertIn("RESTIC_IMAGE absente", result.stderr)
+
+    def couchdb_set(self):
+        return self.make_set(with_odoo=False, files={
+            "platform.env": self.platform_env,
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+        }, manifest_extra=["attendu=couchdb"])
+
+    def test_suggested_apply_adds_pull_images_when_an_image_must_be_pulled(self):
+        set_id = self.couchdb_set()
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|couchdb@sha256:7*) [ ! -f'))
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertIn(f"--confirm={set_id} --pull-images", result.stderr)
+
+    def test_suggested_apply_has_no_pull_images_when_images_are_present(self):
+        set_id = self.couchdb_set()
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertIn(f"--confirm={set_id}\n", result.stderr)
+        self.assertNotIn("--confirm=" + set_id + " --pull-images", result.stderr)
 
     def wordpress_set(self, site_env):
         return self.make_set(with_odoo=False, files={
