@@ -1,11 +1,11 @@
 import { createSignal, For, onMount, Show } from "solid-js"
 import { useKeyboard, useRenderer } from "@opentui/solid"
-import { THEMES, autreTheme, type ThemeName } from "./theme"
+import { THEMES, autreTheme, icone, type ThemeName } from "./theme"
 import { ACTIONS, COMPOSANTS, commandeTexte, type Action, type Profile, type Selection } from "./actions"
 import { SCENARIOS, SITES_DEMO, runDemo, type Scenario } from "./demo"
 import { lancer, lireFichier, type Ligne } from "./runner"
 import { listerSites } from "./sites"
-import { countWarnings, lineKind, siteStatus, verdict, type LineKind } from "./verdict"
+import { countWarnings, lineKind, niveau, siteStatus, verdict, type LineKind, type Niveau } from "./verdict"
 
 interface Run {
   action: Action
@@ -33,6 +33,10 @@ export function App(props: Props) {
   const [selected, setSelected] = createSignal(0)
   const [scenario, setScenario] = createSignal<Scenario>("reussi")
   const [themeName, setThemeName] = createSignal<ThemeName>("sombre")
+  // Menu replié : seules les icônes restent, le journal prend la place.
+  const [replie, setReplie] = createSignal(false)
+  // Dernier niveau de résultat de chaque action (pastille du menu).
+  const [dernier, setDernier] = createSignal<Partial<Record<Action["id"], Niveau>>>({})
   const [run, setRun] = createSignal<Run | null>(null)
   const [sites, setSites] = createSignal<string[]>(reel() ? [props.profile!.site] : SITES_DEMO)
   const [siteIdx, setSiteIdx] = createSignal(0)
@@ -50,6 +54,17 @@ export function App(props: Props) {
 
   const t = () => THEMES[themeName()]
   const couleur = (k: LineKind) => (k === "bloquant" ? t().bloquant : k === "attention" ? t().attention : t().texte)
+  const couleurNiveau = (n: Niveau | undefined) =>
+    n === "ok" ? t().ok : n === "attention" ? t().attention : n === "ko" ? t().bloquant : t().discret
+  const noter = (action: Action, code: number | null, lignes: Ligne[]) =>
+    setDernier((d) => ({ ...d, [action.id]: niveau(action.id, code, lignes.map((l) => l.text)) }))
+  const MOTS: Record<Niveau, string> = {
+    ok: "✔ SUCCÈS",
+    attention: "✔ SUCCÈS AVEC AVERTISSEMENTS",
+    ko: "✘ ÉCHEC",
+    interrompu: "■ INTERROMPU",
+    vide: "○ AUCUNE DONNÉE",
+  }
   const enCours = () => run()?.code === undefined && run() !== null
 
   // Dans un script réel, une ligne d'erreur d'une action non-plan n'a pas de
@@ -69,6 +84,7 @@ export function App(props: Props) {
         action, mode: "demo", scenario: scenario(), site: sel().site, commande: commandeTexte(action),
         lignes: o.lines.map((text) => ({ text, stream: "err" as const })), code: o.code,
       })
+      noter(action, o.code, o.lines.map((text) => ({ text, stream: "err" as const })))
       return
     }
     if (enCours()) return
@@ -79,6 +95,7 @@ export function App(props: Props) {
     if (action.type === "fichier") {
       const res = await lireFichier(action.fichier!(p))
       setRun({ ...base, lignes: res.lignes, code: res.code, duree: res.duree })
+      noter(action, res.code, res.lignes)
       return
     }
     const res = await lancer(action.script, action.argv(p, sel()), {
@@ -88,6 +105,7 @@ export function App(props: Props) {
       onLigne: (l) => setRun((r) => (r && r.action === action && r.code === undefined ? { ...r, lignes: [...r.lignes, l] } : r)),
     })
     setRun({ ...base, lignes: res.lignes, code: res.code, raison: res.raison, duree: res.duree })
+    noter(action, res.code, res.lignes)
   }
 
   useKeyboard((key) => {
@@ -97,6 +115,7 @@ export function App(props: Props) {
     else if (key.name === "s") setSiteIdx((i) => (i + 1) % Math.max(1, sites().length))
     else if (key.name === "o") setCompIdx((i) => (i + 1) % COMPOSANTS.length)
     else if (key.name === "t") setThemeName(autreTheme)
+    else if (key.name === "b") setReplie((r) => !r)
     else if (key.name === "x") abandon?.abort()
     else if (key.name === "return" || key.name === "enter") void lancerAction()
     else if (key.name === "q" || (key.ctrl && key.name === "c")) {
@@ -112,30 +131,57 @@ export function App(props: Props) {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={t().fond}>
-      <box backgroundColor={reel() ? t().reelFond : t().bandeauFond} paddingLeft={1} height={1}>
-        <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{bandeau()}</text>
+      <box flexDirection="row" backgroundColor={reel() ? t().reelFond : t().bandeauFond} paddingLeft={1} height={1}>
+        <box flexGrow={1} height={1}>
+          <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{bandeau()}</text>
+        </box>
+        {/* Bascule lune/soleil : un clic ou la touche t, comme dans Komodo. */}
+        <box width={12} height={1} onMouseDown={() => setThemeName(autreTheme)}>
+          <text fg={reel() ? t().reelTexte : t().bandeauTexte}>{" " + icone(themeName()) + " " + themeName() + " "}</text>
+        </box>
       </box>
       <box flexDirection="row" flexGrow={1}>
-        <box border borderColor={t().bordure} backgroundColor={t().fond} title="Actions" width={38} flexDirection="column" padding={1}>
+        <box border borderColor={t().bordure} backgroundColor={t().fond} title={replie() ? "" : "Actions"} width={replie() ? 7 : 44} flexDirection="column" padding={1}>
+          {/* Bouton ☰ : un clic ou la touche b replie et déplie le menu. */}
+          <box height={1} onMouseDown={() => setReplie((r) => !r)}>
+            <text fg={t().accent}>{replie() ? "☰" : "☰ Menu (b)"}</text>
+          </box>
+          <text> </text>
           <For each={ACTIONS}>
             {(a, i) => (
-              <text
-                fg={selected() === i() ? t().selectionTexte : t().texte}
-                bg={selected() === i() ? t().selectionFond : undefined}
-              >
-                {(selected() === i() ? "> " : "  ") + a.label}
-              </text>
+              <>
+                <Show when={i() > 0 && ACTIONS[i() - 1]!.groupe !== a.groupe}>
+                  <text> </text>
+                </Show>
+                <Show when={!replie() && (i() === 0 || ACTIONS[i() - 1]!.groupe !== a.groupe)}>
+                  <text fg={t().discret}>{a.groupe}</text>
+                </Show>
+                <box flexDirection="row" height={1} backgroundColor={selected() === i() ? t().selectionFond : undefined}>
+                  <text
+                    fg={selected() === i() ? t().selectionTexte : replie() ? couleurNiveau(dernier()[a.id]) : t().texte}
+                    bg={selected() === i() ? t().selectionFond : undefined}
+                  >
+                    {replie() ? " " + a.icone + " " : (selected() === i() ? "> " : "  ") + a.icone + " " + a.label}
+                  </text>
+                  <box flexGrow={1} />
+                  <Show when={!replie()}>
+                    <text fg={dernier()[a.id] ? couleurNiveau(dernier()[a.id]) : t().discret}>{dernier()[a.id] ? "●" : " "}</text>
+                  </Show>
+                </box>
+              </>
             )}
           </For>
-          <text> </text>
-          <text fg={t().texte}>{"Site : " + (sel().site || "aucun") + " (s)"}</text>
-          <text fg={t().texte}>{"Composant : " + sel().composant + " (o)"}</text>
-          <text fg={t().discret}>site : vérification, plan, verify ; composant : plan, verify</text>
-          <text> </text>
-          <Show when={!reel()}>
-            <text fg={t().discret}>{"Cas simulé : " + SCENARIOS[scenario()]}</text>
+          <Show when={!replie()}>
+            <text> </text>
+            <text fg={t().texte}>{"Site : " + (sel().site || "aucun") + " (s)"}</text>
+            <text fg={t().texte}>{"Composant : " + sel().composant + " (o)"}</text>
+            <text fg={t().discret}>site : vérification, plan, verify ; composant : plan, verify</text>
+            <text> </text>
+            <Show when={!reel()}>
+              <text fg={t().discret}>{"Cas simulé : " + SCENARIOS[scenario()]}</text>
+            </Show>
+            <text fg={t().discret}>{"Thème : " + themeName()}</text>
           </Show>
-          <text fg={t().discret}>{"Thème : " + themeName()}</text>
         </box>
         <box border borderColor={t().bordure} backgroundColor={t().fond} title="Journal" flexGrow={1} flexDirection="column" padding={1}>
           <Show when={run()} fallback={<text flexShrink={0} fg={t().discret}>Choisir une action et appuyer sur Entrée.</text>}>
@@ -151,6 +197,21 @@ export function App(props: Props) {
                 <scrollbox flexGrow={1} minHeight={0}>
                   <For each={r().lignes}>{(l) => <text flexShrink={0} fg={couleur(genre(r(), l))}>{l.text}</text>}</For>
                 </scrollbox>
+                <Show when={r().code !== undefined}>
+                  {/* Grand verdict : couleur et mot, fondés sur le niveau du résultat. */}
+                  <box
+                    flexShrink={0}
+                    height={3}
+                    marginTop={1}
+                    justifyContent="center"
+                    alignItems="center"
+                    backgroundColor={couleurNiveau(niveau(r().action.id, r().code ?? null, r().lignes.map((l) => l.text)))}
+                  >
+                    <text fg={t().fond}>
+                      {MOTS[niveau(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))] + "  ·  " + verdict(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))}
+                    </text>
+                  </box>
+                </Show>
                 <text flexShrink={0}> </text>
                 <Show when={r().code === undefined}>
                   <text flexShrink={0} fg={t().attention}>En cours… (x pour interrompre)</text>
@@ -181,7 +242,9 @@ export function App(props: Props) {
       </box>
       <box height={1} paddingLeft={1}>
         <text fg={t().discret}>
-          {"↑/↓ choisir · Entrée lancer · s site · o composant · " + (reel() ? "x interrompre" : "c cas") + " · t thème · q quitter"}
+          {replie()
+            ? "Site : " + (sel().site || "aucun") + " · Composant : " + sel().composant + " · Entrée lancer · b menu · t thème · q quitter"
+            : "↑/↓ choisir · Entrée lancer · s site · o composant · b menu · " + (reel() ? "x interrompre" : "c cas") + " · t thème · q quitter"}
         </text>
       </box>
     </box>

@@ -12,6 +12,20 @@ export function countWarnings(lines: string[]): number {
   return lines.filter((l) => lineKind(l) === "attention").length
 }
 
+export type Niveau = "ok" | "attention" | "ko" | "interrompu" | "vide"
+
+// Niveau d'un résultat, pour la pastille et le grand verdict. Un journal lu avec
+// succès (code 0) n'est un succès que si sa dernière opération en est un.
+export function niveau(action: ActionId, code: number | null, lines: string[]): Niveau {
+  if (code === null) return "interrompu"
+  if (action === "tests" || action === "reprise") {
+    if (code !== 0) return "vide"
+    return (lines[lines.length - 1] ?? "").includes("resultat=SUCCÈS") ? "ok" : "ko"
+  }
+  if (code !== 0) return "ko"
+  return countWarnings(lines) > 0 ? "attention" : "ok"
+}
+
 // Libellé de verdict : pour le plan, « Plan sans blocage signalé » seulement
 // si le code vaut 0 (ce n'est pas une garantie de reprise).
 export function verdict(action: ActionId, code: number | null, lines: string[]): string {

@@ -33,7 +33,7 @@ afterEach(async () => {
 })
 
 async function ecran(p: Profile | undefined = profile) {
-  const t = await testRender(() => <App profile={p} scriptsDir={dir} />, { width: 120, height: 32 })
+  const t = await testRender(() => <App profile={p} scriptsDir={dir} />, { width: 130, height: 32 })
   ouverts.push(t)
   await t.renderOnce()
   return t

@@ -29,6 +29,10 @@ export interface Selection {
 export interface Action {
   id: ActionId
   label: string
+  // Un caractère Unicode courant (largeur 1) : seul visible quand le menu est replié.
+  icone: string
+  // Titre sous lequel l'action est rangée dans le menu (actions consécutives).
+  groupe: string
   // Un script du dépôt, ou la lecture d'un fichier (journal des tests).
   type: "script" | "fichier"
   script: string
@@ -43,10 +47,12 @@ const composantsVerify = (s: Selection) =>
   s.composant === "tous" || s.composant === "socle" ? `odoo,couchdb,wordpress:${s.site}` : nomComposant(s)
 
 export const ACTIONS: Action[] = [
-  { id: "check", label: "Vérifier la configuration", type: "script", script: "check-platform.sh", argv: (p) => [p.racine] },
+  { id: "check", label: "Vérifier la configuration", icone: "✓", groupe: "Configuration", type: "script", script: "check-platform.sh", argv: (p) => [p.racine] },
   {
     id: "list",
     label: "Lister les sauvegardes S3",
+    icone: "≡",
+    groupe: "Sauvegardes S3",
     type: "script",
     script: "platform-fetch.sh",
     argv: (p) => [p.racine, "list"],
@@ -54,6 +60,8 @@ export const ACTIONS: Action[] = [
   {
     id: "images",
     label: "Lister les images sauvegardées",
+    icone: "▣",
+    groupe: "Sauvegardes S3",
     type: "script",
     script: "platform-fetch.sh",
     argv: (p) => [p.racine, "list-images"],
@@ -61,6 +69,8 @@ export const ACTIONS: Action[] = [
   {
     id: "plan",
     label: "Afficher un plan de restauration",
+    icone: "◇",
+    groupe: "Reprise",
     type: "script",
     script: "platform-restore.sh",
     argv: (p, s) => [p.racinePlan, "plan", p.ensemble, ...(s.composant === "tous" ? [] : ["--only", nomComposant(s)])],
@@ -69,6 +79,8 @@ export const ACTIONS: Action[] = [
     // Contrôle les services démarrés de la plateforme (racine), pas la racine de plan.
     id: "verify",
     label: "Vérifier les services démarrés",
+    icone: "◉",
+    groupe: "Reprise",
     type: "script",
     script: "platform-restore.sh",
     argv: (p, s) => [p.racine, "verify", p.ensemble, "--only", composantsVerify(s)],
@@ -76,6 +88,8 @@ export const ACTIONS: Action[] = [
   {
     id: "tests",
     label: "Journal des tests de restauration",
+    icone: "▤",
+    groupe: "Journaux",
     type: "fichier",
     script: "",
     argv: () => [],
@@ -83,7 +97,9 @@ export const ACTIONS: Action[] = [
   },
   {
     id: "reprise",
-    label: "Journal de reprise (apply, start, verify)",
+    label: "Journal de reprise",
+    icone: "↻",
+    groupe: "Journaux",
     type: "fichier",
     script: "",
     argv: () => [],
