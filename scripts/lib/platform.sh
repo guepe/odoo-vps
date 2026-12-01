@@ -118,6 +118,13 @@ pg_has_data() {
 	[[ -f "${dir}/PG_VERSION" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
 }
 
+# Données MariaDB présentes ? Même règle : le dossier appartient à l'utilisateur
+# du conteneur, illisible veut dire initialisé.
+maria_has_data() {
+	local dir="${ROOT}/mariadb/data"
+	[[ -f "${dir}/ibdata1" || -d "${dir}/mysql" ]] || [[ -d "${dir}" && ! -r "${dir}" ]]
+}
+
 # Données CouchDB (Obsidian) présentes ? Même règle que PostgreSQL : le dossier
 # appartient à l'utilisateur du conteneur, illisible veut dire initialisé.
 couchdb_has_data() {
