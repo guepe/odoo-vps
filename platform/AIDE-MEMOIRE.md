@@ -92,6 +92,27 @@ tail -50 ~/platform-backup.log                         # journal de la sauvegard
 Avant toute opération risquée (mise à jour d'image, de modules, import) :
 une sauvegarde manuelle d'abord.
 
+## Reprise sur un serveur vierge
+
+Procédure complète et pièges : [REPRISE.md](REPRISE.md). Opérateur avec le même
+UID que l'ancien serveur, dépôt cloné, `secrets/backup/` posés, puis :
+
+```bash
+scripts/platform-image.sh "$R" RESTIC_IMAGE restic/restic:0.18.1   # une fois : image restic
+scripts/platform-fetch.sh "$R" list                    # l'identifiant est dans le tag set:<identifiant>
+scripts/platform-fetch.sh "$R" <identifiant>           # écrit backups/s3-<identifiant>/
+scripts/platform-restore.sh "$R" plan s3-<identifiant> # lecture seule : empreintes, images, espace
+docker pull <image>@sha256:<digest>                    # image avec digest (liste dans le plan)
+scripts/platform-fetch.sh "$R" load-image sha256:<ID>  # image à ID local : Odoo, PostgreSQL
+scripts/platform-restore.sh "$R" apply s3-<identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
+scripts/check-platform.sh "$R"                         # après le socle seulement
+scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifiant>"   # Odoo, WordPress, CouchDB jetables
+```
+
+Sur un serveur de test : clé S3 en lecture seule, ni `platform-backup.sh`, ni
+Caddy, ni `platform-monitor.sh`. `apply` ne gère que `socle` et `couchdb` et ne
+démarre aucun service.
+
 ## Monitoring et tâches planifiées
 
 ```bash
