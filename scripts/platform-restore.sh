@@ -11,14 +11,17 @@ set -euo pipefail
 # Composants (restaurés un par un, dans cet ordre) :
 #   socle           secrets, .env commun, Caddy (configuration, certificats)
 #   couchdb         données et réglages CouchDB
-#   wordpress:<site>, odoo   (pas encore disponibles pour apply)
+#   odoo            base PostgreSQL (rôles, bases), filestore, addons
+#   wordpress:<site>   (pas encore disponible pour apply)
 #
 # Phases :
 #   plan   LECTURE SEULE. Vérifie l'ensemble (empreintes, complétude), l'état
 #          de chaque composant (doit être vierge), les images, l'espace disque,
 #          puis affiche ce que apply ferait. Code de sortie 0 si possible, 1 sinon.
 #   apply  Restaure les FICHIERS des composants choisis et charge les images
-#          nécessaires. Ne démarre et n'arrête aucun service. Exige --only et
+#          nécessaires. Ne démarre et n'arrête aucun service (pour Odoo, un
+#          PostgreSQL jetable sans réseau importe les bases, puis est supprimé :
+#          rien ne reste en marche). Exige --only et
 #          --confirm=<identifiant de l'ensemble>. Un composant déjà restauré
 #          depuis cet ensemble est ignoré (témoin <racine>/backups/.restored).
 #
@@ -44,7 +47,7 @@ LOG_PREFIX="platform-restore"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-AVAILABLE_APPLY="socle couchdb"
+AVAILABLE_APPLY="socle couchdb odoo"
 usage() {
 	die "usage : scripts/platform-restore.sh <racine> plan|apply <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
 }
@@ -269,9 +272,15 @@ check_wordpress() {
 	action "WordPress ${site} : créer base et utilisateur, importer la base, extraire les fichiers"
 }
 check_odoo() {
+	local dir
 	if pg_has_data; then
 		blocker "cible non vierge : données PostgreSQL présentes (${ROOT}/odoo/postgres)"
 	fi
+	for dir in odoo/filestore odoo/addons; do
+		if dir_has_entries "${ROOT}/${dir}"; then
+			blocker "cible non vierge : ${ROOT}/${dir} n'est pas vide"
+		fi
+	done
 	no_containers odoo-vps-odoo-
 	action "Odoo : importer les rôles et la base ${databases//$'\n'/, } dans une PostgreSQL neuve, extraire filestore et addons"
 }
@@ -480,12 +489,16 @@ STAGE="${ROOT}/backups/.restore-${SET_ID}-$$"
 LOCKED=0
 CURRENT=""
 START=0
+PG_NAME=""
 record() {
 	printf '%s\tensemble=%s\tcomposant=%s\tresultat=%s\tduree=%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 		"${SET_ID}" "$1" "$2" "$(($(date +%s) - START))" >> "${ROOT}/backups/restore-runs.log"
 }
 cleanup() {
 	local status=$?
+	if [[ -n "${PG_NAME}" ]]; then
+		docker rm -f "${PG_NAME}" > /dev/null 2>&1 || true
+	fi
 	if [[ -d "${STAGE}" ]]; then
 		docker run --rm --pull never --network none -v "${ROOT}/backups:/parent" --entrypoint rm \
 			"${TOOL_IMAGE}" -rf "/parent/$(basename "${STAGE}")" > /dev/null 2>&1 || true
@@ -620,6 +633,86 @@ apply_couchdb() {
 	log "CouchDB : fichiers en place"
 }
 
+# Odoo : un PostgreSQL jetable (sans réseau) travaille sur un dossier de travail ;
+# les rôles puis chaque base y sont importés et contrôlés (au moins un module
+# installé, chaque fichier joint référencé présent dans le filestore extrait),
+# puis le conteneur est supprimé et postgres, filestore et addons sont déplacés
+# par renommage. Rien n'arrive dans la racine avant la fin des contrôles.
+apply_odoo() {
+	local pg_image pg_user db out errors attempt ready modules result total missing
+	pg_image="$(get_var "${SET}/platform.env" POSTGRES_IMAGE)"
+	pg_user="$(get_var "${SET}/platform.env" POSTGRES_USER)"
+	[[ -n "${pg_user}" ]] || pg_user=odoo
+	[[ -s "${ROOT}/secrets/odoo/postgres_password" ]] \
+		|| die "Odoo : secrets/odoo/postgres_password absent ou illisible (socle restauré avec un autre UID que le vôtre ?)"
+	mkdir -p "${STAGE}/odoo-filestore" "${STAGE}/odoo-addons" "${STAGE}/odoo-postgres"
+	log "Odoo : filestore et addons"
+	root_extract "${SET}/odoo/filestore.tar" "${STAGE}/odoo-filestore"
+	root_extract "${SET}/odoo/addons.tar" "${STAGE}/odoo-addons"
+
+	PG_NAME="odoo-vps-restore-pg-$$"
+	log "Odoo : PostgreSQL temporaire, sans réseau"
+	docker run -d --pull never --name "${PG_NAME}" --network none \
+		-e POSTGRES_USER="${pg_user}" -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
+		-v "${ROOT}/secrets/odoo/postgres_password:/run/secrets/postgres_password:ro" \
+		-v "${STAGE}/odoo-postgres:/var/lib/postgresql/data" \
+		"${pg_image}" > /dev/null
+	ready=0
+	for attempt in $(seq 1 60); do
+		if docker exec "${PG_NAME}" pg_isready -U "${pg_user}" -h 127.0.0.1 -q > /dev/null 2>&1; then
+			ready=1
+			break
+		fi
+		sleep 1
+	done
+	[[ "${ready}" -eq 1 ]] || die "Odoo : PostgreSQL temporaire injoignable (docker logs ${PG_NAME})"
+
+	log "Odoo : rôles"
+	# Le rôle de POSTGRES_USER existe déjà dans la base neuve : seule erreur tolérée.
+	out="$(docker exec -i "${PG_NAME}" psql -U "${pg_user}" -q -d postgres < "${SET}/odoo/globals.sql" 2>&1 || true)"
+	errors="$(printf '%s\n' "${out}" | grep -i 'error' | grep -vF "role \"${pg_user}\" already exists" || true)"
+	[[ -z "${errors}" ]] || die "Odoo : import des rôles en erreur : ${errors}"
+	for db in ${databases}; do
+		log "Odoo : base ${db}"
+		docker exec -i "${PG_NAME}" psql -U "${pg_user}" -v ON_ERROR_STOP=1 -q -d postgres \
+			< "${SET}/odoo/db-${db}.sql" > /dev/null || die "Odoo : import de la base ${db} en erreur"
+	done
+
+	for db in ${databases}; do
+		modules="$(docker exec "${PG_NAME}" psql -U "${pg_user}" -AtX -d "${db}" \
+			-c "SELECT count(*) FROM ir_module_module WHERE state='installed'")"
+		[[ "${modules}" =~ ^[0-9]+$ && "${modules}" -gt 0 ]] || die "Odoo ${db} : aucun module installé"
+		docker exec "${PG_NAME}" psql -U "${pg_user}" -AtX -d "${db}" \
+			-c "SELECT DISTINCT store_fname FROM ir_attachment WHERE store_fname IS NOT NULL" > "${STAGE}/attachments-${db}.txt"
+		# Le filestore extrait appartient à d'autres utilisateurs : le contrôle se fait en conteneur root.
+		result="$(docker run --rm --pull never --network none \
+			-v "${STAGE}/odoo-filestore:/fs:ro" -v "${STAGE}/attachments-${db}.txt:/list:ro" \
+			--entrypoint sh "${TOOL_IMAGE}" -c '
+total=0; missing=0
+while IFS= read -r name; do
+	[ -n "$name" ] || continue
+	total=$((total + 1))
+	[ -f "/fs/filestore/$1/$name" ] || missing=$((missing + 1))
+done < /list
+echo "$total $missing"' sh "${db}")"
+		total="${result% *}"
+		missing="${result#* }"
+		[[ "${missing}" -eq 0 ]] || die "Odoo ${db} : ${missing}/${total} fichiers joints absents du filestore"
+		log "Odoo ${db} : ${modules} modules installés, ${total} fichiers joints tous présents"
+	done
+
+	log "Odoo : arrêt du PostgreSQL temporaire"
+	docker stop -t 120 "${PG_NAME}" > /dev/null
+	docker rm "${PG_NAME}" > /dev/null
+	PG_NAME=""
+	root_swap "${STAGE}/odoo-postgres" "${ROOT}/odoo/postgres"
+	root_swap "${STAGE}/odoo-filestore" "${ROOT}/odoo/filestore"
+	root_swap "${STAGE}/odoo-addons" "${ROOT}/odoo/addons"
+	pg_has_data || die "Odoo : données PostgreSQL absentes après la restauration"
+	mark_restored odoo
+	log "Odoo : fichiers et base en place"
+}
+
 mkdir -p "${STAGE}"
 for comp in ${PENDING}; do
 	CURRENT="${comp}"
@@ -632,6 +725,9 @@ for comp in ${PENDING}; do
 		couchdb)
 			load_images_for COUCHDB_IMAGE
 			apply_couchdb ;;
+		odoo)
+			load_images_for ODOO_IMAGE POSTGRES_IMAGE
+			apply_odoo ;;
 	esac
 	record "${comp}" "SUCCÈS"
 	CURRENT=""

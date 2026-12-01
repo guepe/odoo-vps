@@ -990,6 +990,7 @@ class RestorePlanTest(PlatformCase):
         self.assertIn("empreintes : conformes", result.stderr)
         self.assertIn("PRÊT", result.stderr)
         self.assertIn("Odoo : importer les rôles et la base odoo", result.stderr)
+        self.assertIn("--only socle,odoo ", result.stderr)
         # La commande suggérée met la racine entre guillemets (chemins avec espaces).
         self.assertIn('platform-restore.sh "', result.stderr)
         self.assertEqual(self.snapshot(), before)
@@ -1108,10 +1109,13 @@ class RestoreApplyTest(FakeEngine, PlatformCase):
         self.assertIn("composant inconnu ou absent", self.apply("--only", "nimporte", success=False).stderr)
 
     def test_unavailable_component_is_refused_before_any_write(self):
-        set_id = self.make_set("20261115T020000Z")
-        result = self.run_script("platform-restore.sh", "apply", set_id, "--only", "odoo",
+        set_id = self.make_set("20261115T020000Z", with_odoo=False, files={
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+        }, manifest_extra=["attendu=wordpress:blog"])
+        result = self.run_script("platform-restore.sh", "apply", set_id, "--only", "wordpress:blog",
                                  f"--confirm={set_id}", success=False)
-        self.assertIn("apply n'est pas encore disponible pour : odoo", result.stderr)
+        self.assertIn("apply n'est pas encore disponible pour : wordpress:blog", result.stderr)
         self.assertFalse((self.root / "backups/.restored").exists())
 
     def test_confirmation_is_required_and_must_match(self):
@@ -1285,6 +1289,117 @@ class RestorePlanImagesTest(FakeEngine, PlatformCase):
         result = self.run_script("platform-restore.sh", "plan", set_id, "--only", "wordpress:blog")
         self.assertNotIn("(site blog)", result.stderr)
         self.assertIn("PRÊT", result.stderr)
+
+
+class RestoreApplyOdooTest(FakeEngine, PlatformCase):
+    """apply --only odoo : PostgreSQL jetable, import, contrôles, puis déplacement (faux docker)."""
+
+    make_set = RestorePlanTest.make_set
+    # Complète le faux docker : conteneur jetable, psql, contrôle des fichiers joints, déplacement.
+    FAKE_ODOO = r"""
+	run)
+		case "$*" in *"/list:ro"*) echo "${FAKE_ATTACH:-2 0}" ;; esac
+		case "$*" in *rmdir*)
+			prev=""; last=""
+			for a in "$@"; do prev="$last"; last="$a"; done
+			host=""
+			while [ $# -gt 0 ]; do [ "$1" = -v ] && case "$2" in *:/platform) host="${2%:/platform}" ;; esac; shift; done
+			mkdir -p "$host${last#/platform}"
+			case "$last" in */odoo/postgres) touch "$host${last#/platform}/PG_VERSION" ;; esac ;;
+		esac
+		exit 0 ;;
+	exec)
+		case " $* " in *" -i "*) echo "STDIN $(head -c 12)" >> "$FAKE_DIR/calls.log" ;; esac
+		case "$*" in
+			*pg_isready*) exit 0 ;;
+			*"count(*)"*) echo "${FAKE_MODULES:-3}"; exit 0 ;;
+			*store_fname*) cat "$FAKE_DIR/attachments" 2> /dev/null; exit 0 ;;
+			*"-d postgres"*) [ -f "$FAKE_DIR/globals.out" ] && cat "$FAKE_DIR/globals.out"; exit 0 ;;
+		esac
+		exit 0 ;;
+	stop | rm) exit 0 ;;
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)", self.FAKE_ODOO + "\tcompose)", 1)
+        (self.fake / "docker").write_text(script)
+        (self.fake / "attachments").write_text("ab/ab12\ncd/cd34\n")
+        self.set_id = self.make_set(files={"odoo/db-second.sql": "dump2"}, manifest_extra=["odoo_database=second"])
+        # Le socle est déjà restauré (le faux moteur n'extrait aucune archive) : secret et témoin en place.
+        (self.root / "secrets/odoo").mkdir(parents=True, exist_ok=True)
+        (self.root / "secrets/odoo/postgres_password").write_text("x\n")
+        (self.root / "backups").mkdir(exist_ok=True)
+        (self.root / "backups/.restored").write_text("20261001T000000Z\tsocle\t2026-10-01T00:00:00Z\n")
+
+    def apply(self, *components, success=True):
+        return self.run_script("platform-restore.sh", "apply", self.set_id, "--only", ",".join(components),
+                               f"--confirm={self.set_id}", success=success)
+
+    def log_text(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_odoo_is_restored_in_a_throwaway_postgres_then_moved_in_place(self):
+        result = self.apply("odoo")
+        self.assertIn("Odoo : rôles", result.stderr)
+        self.assertIn("composant=odoo\tresultat=SUCCÈS", self.log_text())
+        self.assertIn(f"{self.set_id}\todoo\t", (self.root / "backups/.restored").read_text())
+        self.assertTrue((self.root / "odoo/postgres/PG_VERSION").exists())
+        calls = self.calls()
+        # PostgreSQL jetable : sans réseau, avec l'utilisateur et le secret de l'ensemble, jamais par Compose.
+        self.assertRegex(calls, r"run -d .*--network none .*POSTGRES_USER=odoo")
+        self.assertNotIn("compose", calls)
+        # Rôles, puis chaque base, dans l'ordre ; puis arrêt et suppression du conteneur.
+        self.assertLess(calls.index("STDIN roles"), calls.index("STDIN dump"))
+        self.assertIn("STDIN dump2", calls)
+        self.assertLess(calls.index("STDIN dump2"), calls.index("\nstop "))
+        self.assertLess(calls.index("\nstop "), calls.index("\nrm "))
+
+    def test_role_already_exists_for_the_postgres_user_is_tolerated(self):
+        (self.fake / "globals.out").write_text('ERROR:  role "odoo" already exists\n')
+        self.apply("odoo")
+        self.assertIn("composant=odoo\tresultat=SUCCÈS", self.log_text())
+
+    def test_other_role_error_fails_without_placing_anything(self):
+        (self.fake / "globals.out").write_text('ERROR:  syntax error at or near "ROLE"\n')
+        result = self.apply("odoo", success=False)
+        self.assertIn("import des rôles en erreur", result.stderr)
+        self.assertIn("composant=odoo\tresultat=ÉCHEC", self.log_text())
+        self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
+        self.assertNotIn("\todoo\t", (self.root / "backups/.restored").read_text())
+        # Le conteneur jetable est supprimé même en cas d'échec.
+        self.assertIn("\nrm ", self.calls())
+
+    def test_database_without_installed_modules_is_refused(self):
+        self.env["FAKE_MODULES"] = "0"
+        result = self.apply("odoo", success=False)
+        self.assertIn("aucun module installé", result.stderr)
+        self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
+
+    def test_missing_attachments_are_refused(self):
+        self.env["FAKE_ATTACH"] = "5 2"
+        result = self.apply("odoo", success=False)
+        self.assertIn("2/5 fichiers joints absents du filestore", result.stderr)
+        self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
+        self.assertIn("composant=odoo\tresultat=ÉCHEC", self.log_text())
+
+    def test_non_blank_filestore_or_addons_is_refused_before_any_write(self):
+        (self.root / "odoo/filestore/x").write_text("x")
+        result = self.apply("odoo", success=False)
+        self.assertIn(f"cible non vierge : {self.root}/odoo/filestore n'est pas vide", result.stderr)
+        (self.root / "odoo/filestore/x").unlink()
+        (self.root / "odoo/addons/y").write_text("y")
+        result = self.apply("odoo", success=False)
+        self.assertIn(f"cible non vierge : {self.root}/odoo/addons n'est pas vide", result.stderr)
+        self.assertNotIn("\todoo\t", (self.root / "backups/.restored").read_text())
+        self.assertNotIn("run -d", self.calls())
+
+    def test_odoo_needs_the_socle_first(self):
+        (self.root / "backups/.restored").unlink()
+        result = self.apply("odoo", success=False)
+        self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,8 @@ Compose 5.8.1), then what remains to be done.
 | Restore the base (secrets, `.env`, Caddy) and CouchDB | tested |
 | Load images (pull by digest, reload from S3) | tested |
 | Prove the set is restorable (Odoo, WordPress, CouchDB) | tested, throwaway environment |
-| Actually restore Odoo and WordPress into the root | **no script**: `apply` only handles `socle` and `couchdb` |
+| Actually restore Odoo into the root | `apply --only odoo` writes; **to be validated on a VM** (tested with a fake engine only) |
+| Actually restore WordPress into the root | **no script**: `apply` does not handle `wordpress:<site>` |
 | Start services, Caddy and HTTPS, DNS cutover | **not done** |
 
 At this point the procedure shows that a set **is restorable**. It does not yet
@@ -225,10 +226,10 @@ raw Docker error (`No such image`): pull it and run again.
 
 ## What remains
 
-- Restore Odoo and WordPress into the root: `apply` lacks these components. By
-  hand this would mean importing `odoo/globals.sql` and the databases into
-  PostgreSQL, extracting `filestore.tar` and `addons.tar`, importing each
-  WordPress site's database with its own user, extracting its files.
+- Restore WordPress into the root: `apply` lacks `wordpress:<site>`. By hand this
+  would mean importing each site's database with its own user and extracting its
+  files. Odoo now has `apply --only odoo` (step 8: add it to `--only socle,couchdb`),
+  but it has not been validated on a VM yet.
 - `start` and `verify` phases: starting services, HTTP checks.
 - Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
   before starting Caddy.

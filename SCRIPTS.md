@@ -226,8 +226,8 @@ identifiant, source, résultat, durée, détails) à
 Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
 sauvegarde, sans Komodo ni accès au serveur d'origine. Deux phases pour
 l'instant (`start` et `verify` suivront), et des composants restaurés un par un :
-`socle` (secrets, `.env`, Caddy), `couchdb`, puis `wordpress:<site>` et `odoo`
-(pas encore disponibles pour `apply`).
+`socle` (secrets, `.env`, Caddy), `couchdb`, `odoo` (base PostgreSQL, filestore,
+addons), puis `wordpress:<site>` (pas encore disponible pour `apply`).
 
 ```bash
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
@@ -246,7 +246,8 @@ lancer (même argument que celui donné au plan, `--pull-images` si une image es
 à télécharger). Code 0 si c'est possible, 1 sinon.
 
 `apply` restaure les **fichiers** et charge les images, **sans démarrer ni arrêter
-aucun service**. Il exige `--only` et `--confirm=<identifiant de l'ensemble>`,
+aucun service** (pour `odoo`, voir plus bas : un PostgreSQL jetable, sans réseau,
+importe les bases puis est supprimé : rien ne reste en marche). Il exige `--only` et `--confirm=<identifiant de l'ensemble>`,
 refuse tout composant non vierge avant d'écrire, et n'écrase jamais l'existant :
 `secrets/backup` fourni par l'opérateur est conservé, l'ancien `.env` est gardé
 sous `.env.avant-restauration`, l'ancien Caddyfile sous
@@ -257,6 +258,19 @@ composants. Un composant déjà restauré depuis cet ensemble est ignoré (témo
 `backups/.restored`). Aucun téléchargement sans `--pull-images`, et seulement des
 références `@sha256`. Résultat par composant dans `backups/restore-runs.log`.
 Ne pas lancer en root.
+
+**Composant `odoo`.** Il exige le socle restauré (le mot de passe PostgreSQL vient
+de `secrets/odoo/`) et une cible vierge : ni données PostgreSQL, ni contenu dans
+`odoo/filestore` et `odoo/addons`, ni conteneur `odoo-vps-odoo-*`. `apply` extrait
+filestore et addons dans le dossier de travail, lance un PostgreSQL jetable
+(`docker run`, **sans réseau**, avec l'image, l'utilisateur et le secret de
+l'ensemble) sur un dossier de données de ce même dossier de travail, y importe les
+rôles (l'erreur « le rôle de `POSTGRES_USER` existe déjà » est la seule tolérée)
+puis chaque base, et les contrôle : au moins un module installé par base, chaque
+fichier joint référencé présent dans le filestore. Ensuite seulement le conteneur
+est supprimé et `postgres`, `filestore` et `addons` sont déplacés dans `odoo/` par
+renommage. En cas d'échec, `odoo/` reste vierge et le conteneur jetable est
+supprimé : on peut relancer. Odoo lui-même n'est jamais démarré.
 
 ## `platform-monitor.sh`
 

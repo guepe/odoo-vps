@@ -16,7 +16,8 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Restaurer le socle (secrets, `.env`, Caddy) et CouchDB | testé |
 | Charger les images (téléchargement par digest, rechargement depuis S3) | testé |
 | Prouver que l'ensemble est restaurable (Odoo, WordPress, CouchDB) | testé, environnement jetable |
-| Restaurer réellement Odoo et WordPress dans la racine | **pas de script** : `apply` ne gère que `socle` et `couchdb` |
+| Restaurer réellement Odoo dans la racine | `apply --only odoo` écrit ; **à valider sur une VM** (tests avec un faux moteur seulement) |
+| Restaurer réellement WordPress dans la racine | **pas de script** : `apply` ne gère pas `wordpress:<site>` |
 | Démarrer les services, Caddy et HTTPS, bascule DNS | **non fait** |
 
 À ce stade, la procédure démontre qu'un ensemble **est restaurable**. Elle ne
@@ -231,10 +232,10 @@ avec l'erreur Docker brute (`No such image`) : la télécharger et relancer.
 
 ## Ce qui reste à faire
 
-- Restaurer Odoo et WordPress dans la racine : `apply` n'a pas ces composants.
-  À la main, il faudrait importer `odoo/globals.sql` et les bases dans PostgreSQL,
-  extraire `filestore.tar` et `addons.tar`, importer la base de chaque site
-  WordPress avec son propre utilisateur, extraire ses fichiers.
+- Restaurer WordPress dans la racine : `apply` n'a pas `wordpress:<site>`. À la
+  main, il faudrait importer la base de chaque site avec son propre utilisateur et
+  extraire ses fichiers. Odoo a désormais `apply --only odoo` (étape 8 : l'ajouter à
+  `--only socle,couchdb`), mais il n'a pas encore été validé sur une VM.
 - Phases `start` et `verify` : démarrage des services, contrôle HTTP.
 - Caddy et HTTPS, puis DNS. Sur un serveur de test, neutraliser les domaines
   de production avant de démarrer Caddy.
