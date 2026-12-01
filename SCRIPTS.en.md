@@ -412,16 +412,19 @@ for `init` and `update`.
 ## Terminal UI (`tui/`)
 
 Not a platform script: [`tui/`](tui/README.md) (French only) is a **read-only**
-terminal interface that runs three existing scripts, without a shell and without
-ever modifying them:
+terminal interface that restores and starts nothing and runs existing scripts, without
+a shell and without ever modifying them (only write: `verify`'s line in
+`backups/restore-runs.log`):
 
 | Screen | Command run |
 |---|---|
 | Check the configuration | `check-platform.sh <root>` |
 | List S3 backups / images | `platform-fetch.sh <root> list` or `list-images` |
 | Restore plan | `platform-restore.sh <planRoot> plan <set> [--only <component>]` |
+| Started services | `platform-restore.sh <root> verify <set> --only <components>` |
+| Test and recovery logs | reads `backups/restore-tests.log` and `restore-runs.log` |
 
-The action registry is closed: `apply`, `load-image`, `--confirm` and
+The action registry is closed: `apply`, `start`, `load-image`, `--confirm` and
 `--pull-images` are rejected by a tested guard. The script's exit code is the
 only source of truth for the verdict. Details, profiles and troubleshooting:
 [tui/README.md](tui/README.md).

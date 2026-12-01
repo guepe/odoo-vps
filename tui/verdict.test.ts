@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { siteStatus, verdict } from "./verdict"
+import { lineKind, siteStatus, verdict } from "./verdict"
 
 const L = "[check-platform] wp-blog : configuration valide, images immuables"
 
@@ -21,4 +21,9 @@ test("une ligne copiée avec un suffixe n'est pas une confirmation", () => {
 
 test("code null (interrompu) : pas de verdict de réussite", () => {
   expect(verdict("plan", null, [])).toBe("Non exécuté ou interrompu")
+})
+
+test("une ligne « ÉCHEC : » de verify est un blocage", () => {
+  expect(lineKind("[platform-restore] ÉCHEC : Odoo /web/login : HTTP 500 (attendu : 200)")).toBe("bloquant")
+  expect(lineKind("[platform-restore] Odoo /web/login : HTTP 200")).toBe("normal")
 })

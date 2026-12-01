@@ -605,20 +605,22 @@ What a real recovery on a blank VM showed, and why the steps are in this order:
 ## 15. Terminal UI (read-only)
 
 [`tui/`](../tui/README.md) (French only) is an **observation** layer on top of
-the scripts: it holds no platform logic. It runs three existing scripts with an
-argument array (no shell), shows their output and exit code, and contacts
-nothing else. **DEMO** mode (the default) runs no script.
+the scripts: it holds no platform logic. It runs existing scripts with an argument
+array (no shell), shows their output and exit code, and contacts nothing else. It
+restores and starts nothing (`apply` and `start` are excluded); its only possible
+write is the line `verify` appends to the recovery log. **DEMO** mode (the
+default) runs no script.
 
 ```mermaid
 flowchart LR
     op(["Operator<br/>keyboard"]) --> tui["tui/<br/>OpenTUI + Bun"]
     tui -- "closed registry<br/>no shell" --> chk["check-platform.sh"]
     tui --> fet["platform-fetch.sh<br/>list, list-images"]
-    tui --> rst["platform-restore.sh<br/>plan"]
-    tui -. "read" .-> log[("backups/<br/>restore-tests.log")]
+    tui --> rst["platform-restore.sh<br/>plan, verify"]
+    tui -. "read" .-> log[("backups/<br/>restore-tests.log<br/>restore-runs.log")]
     fet -. "read" .-> s3[("S3 storage")]
     rst -. "missing image" .-> s3
-    tui ~~~ apply["Never run:<br/>apply, load-image,<br/>--confirm, --pull-images"]
+    tui ~~~ apply["Never run:<br/>apply, start, load-image,<br/>--confirm, --pull-images"]
 ```
 
 - A profile (`tui/profiles.json`, git-ignored) names the platform root and a
@@ -626,7 +628,7 @@ flowchart LR
 - The plan reads a **local** set: fetch it first with
   `platform-fetch.sh <root> <id>` (writes to disk, outside the UI).
 - "Plan without reported blocker" is not a recovery guarantee: warnings (Docker
-  unreachable, `site.env` image not checked) stay visible.
+  unreachable, partial components) stay visible.
 - Deployment: a standalone binary (Bun embedded) copied to the machine; nothing
   is required on a production server.
 

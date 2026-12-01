@@ -105,7 +105,7 @@ function plan(sc: Scenario, sel: Selection): Outcome {
         entete,
         `${P} sommes de contrôle : conformes`,
         `${P} attention : Docker injoignable, conteneurs et images non vérifiés`,
-        ...(wp ? [`${P} attention : image WORDPRESS_IMAGE du site.env non contrôlée (seule l'image commune l'est)`] : []),
+        ...(wp ? [`${P} attention : MariaDB n'est restaurée qu'une fois : les autres sites de l'ensemble (boutique) ne pourront plus l'être par apply, seulement par scripts/wordpress.sh import`] : []),
         `${P} --- ce que apply ferait (composants : ${comp.join(", ")}) ---`,
         ...comp.map((c) => `${P}   - ${c}`),
         `${P} --- verdict ---`,
@@ -127,6 +127,55 @@ function plan(sc: Scenario, sel: Selection): Outcome {
   }
 }
 
+function composantsDemo(sel: Selection): string[] {
+  if (sel.composant === "tous" || sel.composant === "socle") return ["odoo", "couchdb", `wordpress:${sel.site}`]
+  return [sel.composant === "wordpress" ? `wordpress:${sel.site}` : sel.composant]
+}
+
+function verify(sc: Scenario, sel: Selection): Outcome {
+  const comp = composantsDemo(sel)
+  const cible = (c: string) =>
+    c === "odoo"
+      ? ["Odoo : conteneurs en marche", "Odoo /web/health : HTTP 200", "Odoo /web/login : HTTP 200"]
+      : c === "couchdb"
+        ? ["CouchDB : conteneurs en marche", "CouchDB /_up : HTTP 401"]
+        : [`WordPress ${c.slice("wordpress:".length)} : conteneurs en marche`, `WordPress ${c.slice("wordpress:".length)} wp-login.php : HTTP 200`]
+  if (sc === "reussi")
+    return {
+      code: 0,
+      lines: [
+        ...comp.flatMap((c) => [`${P} === vérification de ${c} ===`, ...cible(c).map((l) => `${P} ${l}`)]),
+        `${P} tout est conforme : conteneurs en marche, services qui répondent (Caddy, DNS et certificats non vérifiés)`,
+      ],
+    }
+  return {
+    code: 1,
+    lines: [
+      ...comp.flatMap((c, i) =>
+        i === 0
+          ? [`${P} === vérification de ${c} ===`, `${P} ÉCHEC : ${c === "odoo" ? "Odoo" : c === "couchdb" ? "CouchDB" : "WordPress " + sel.site} : aucun conteneur en marche`]
+          : [`${P} === vérification de ${c} ===`, ...cible(c).map((l) => `${P} ${l}`)],
+      ),
+      `${P} 1 composant(s) en échec`,
+    ],
+  }
+}
+
+function reprise(sc: Scenario, sel: Selection): Outcome {
+  const l = (heure: string, comp: string, res: string, duree?: string) =>
+    `2026-11-29T${heure}Z\tensemble=20261129T020000Z\tcomposant=${comp}\tresultat=${res}${duree ? `\tduree=${duree}s` : ""}`
+  return {
+    code: 0,
+    lines: [
+      l("14:17:19", "socle", "SUCCÈS", "3"),
+      l("14:21:51", `wordpress:${sel.site}`, "SUCCÈS", "17"),
+      l("14:40:11", "odoo", "SUCCÈS", "27"),
+      l("14:40:36", "start:odoo", "SUCCÈS"),
+      l("15:12:11", `verify:wordpress:${sel.site}`, sc === "reussi" ? "SUCCÈS" : "ÉCHEC"),
+    ],
+  }
+}
+
 export function runDemo(action: ActionId, scenario: Scenario, sel: Selection = { site: "blog", composant: "wordpress" }): Outcome {
   switch (action) {
     case "check": return check(scenario)
@@ -134,5 +183,7 @@ export function runDemo(action: ActionId, scenario: Scenario, sel: Selection = {
     case "images": return images(scenario)
     case "tests": return tests(scenario)
     case "plan": return plan(scenario, sel)
+    case "verify": return verify(scenario, sel)
+    case "reprise": return reprise(scenario, sel)
   }
 }

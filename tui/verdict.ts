@@ -3,7 +3,7 @@ import type { ActionId } from "./actions"
 export type LineKind = "bloquant" | "attention" | "normal"
 
 export function lineKind(line: string): LineKind {
-  if (/\bBLOQUANT :|\bNON PRÊT\b|ERREUR :|Fatal:/.test(line)) return "bloquant"
+  if (/\bBLOQUANT :|\bNON PRÊT\b|ERREUR :|ÉCHEC :|Fatal:/.test(line)) return "bloquant"
   if (/\battention :/.test(line)) return "attention"
   return "normal"
 }
@@ -20,6 +20,13 @@ export function verdict(action: ActionId, code: number | null, lines: string[]):
   const avert = w > 0 ? ` — ${w} avertissement(s)` : ""
   if (action === "plan") return (code === 0 ? "Plan sans blocage signalé" : "Plan bloqué") + avert
   if (action === "check") return code === 0 ? "Validation statique réussie" : "Validation en échec"
+  if (action === "verify") return code === 0 ? "Tous les composants contrôlés répondent" : "Au moins un contrôle en échec"
+  if (action === "reprise") {
+    if (code !== 0) return "Aucune opération de reprise enregistrée"
+    const dernier = lines[lines.length - 1] ?? ""
+    const comp = /composant=(\S+)/.exec(dernier)?.[1]
+    return `Dernière opération de reprise : ${dernier.includes("resultat=SUCCÈS") ? "SUCCÈS" : "ÉCHEC"}${comp ? ` (${comp})` : ""}`
+  }
   if (action === "tests") {
     if (code !== 0) return "Aucun test de restauration enregistré"
     const dernier = lines[lines.length - 1] ?? ""

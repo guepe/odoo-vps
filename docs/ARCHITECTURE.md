@@ -605,9 +605,11 @@ l'ordre des étapes :
 ## 15. Interface terminal (lecture seule)
 
 [`tui/`](../tui/README.md) est une couche d'**observation** posée au-dessus des
-scripts : elle ne contient aucune logique de plateforme. Elle lance trois
-scripts existants avec un tableau d'arguments (sans shell), affiche leur sortie
-et leur code de retour, et ne contacte rien d'autre. Le mode **DÉMO** (par défaut)
+scripts : elle ne contient aucune logique de plateforme. Elle lance des scripts
+existants avec un tableau d'arguments (sans shell), affiche leur sortie et leur
+code de retour, et ne contacte rien d'autre. Elle ne restaure ni ne démarre rien
+(`apply` et `start` en sont exclus) ; seule écriture : la ligne que `verify` ajoute
+au journal de reprise. Le mode **DÉMO** (par défaut)
 n'exécute aucun script.
 
 ```mermaid
@@ -615,11 +617,11 @@ flowchart LR
     op(["Opérateur<br/>clavier"]) --> tui["tui/<br/>OpenTUI + Bun"]
     tui -- "registre fermé<br/>sans shell" --> chk["check-platform.sh"]
     tui --> fet["platform-fetch.sh<br/>list, list-images"]
-    tui --> rst["platform-restore.sh<br/>plan"]
-    tui -. "lecture" .-> log[("backups/<br/>restore-tests.log")]
+    tui --> rst["platform-restore.sh<br/>plan, verify"]
+    tui -. "lecture" .-> log[("backups/<br/>restore-tests.log<br/>restore-runs.log")]
     fet -. "lecture" .-> s3[("Stockage S3")]
     rst -. "image absente" .-> s3
-    tui ~~~ apply["Jamais lancés :<br/>apply, load-image,<br/>--confirm, --pull-images"]
+    tui ~~~ apply["Jamais lancés :<br/>apply, start, load-image,<br/>--confirm, --pull-images"]
 ```
 
 - Un profil (`tui/profiles.json`, ignoré par git) désigne la racine de la
@@ -627,7 +629,7 @@ flowchart LR
 - Le plan lit un ensemble **local** : l'ensemble doit être récupéré avant avec
   `platform-fetch.sh <racine> <id>` (écriture sur disque, hors de l'interface).
 - Le verdict « Plan sans blocage signalé » n'est pas une garantie de reprise :
-  les avertissements (Docker injoignable, image du `site.env` non contrôlée) restent affichés.
+  les avertissements (Docker injoignable, composants partiels) restent affichés.
 - Déploiement : un binaire autonome (Bun embarqué) à copier sur la machine ; rien
   n'est requis sur un serveur de production.
 

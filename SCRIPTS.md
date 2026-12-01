@@ -422,16 +422,19 @@ pour `init` et `update`.
 ## Interface terminal (`tui/`)
 
 Ce n'est pas un script de la plateforme : [`tui/`](tui/README.md) est une
-interface terminal en **lecture seule** qui lance trois scripts existants, sans
-shell et sans jamais les modifier :
+interface terminal qui ne restaure ni ne démarre rien et lance des scripts existants,
+sans shell et sans jamais les modifier (seule écriture : la ligne de `verify` dans
+`backups/restore-runs.log`) :
 
 | Écran | Commande lancée |
 |---|---|
 | Vérifier la configuration | `check-platform.sh <racine>` |
 | Lister les sauvegardes / les images S3 | `platform-fetch.sh <racine> list` ou `list-images` |
 | Plan de restauration | `platform-restore.sh <racinePlan> plan <ensemble> [--only <composant>]` |
+| Services démarrés | `platform-restore.sh <racine> verify <ensemble> --only <composants>` |
+| Journaux des tests et de reprise | lecture de `backups/restore-tests.log` et `restore-runs.log` |
 
-Registre d'actions fermé : `apply`, `load-image`, `--confirm` et `--pull-images`
+Registre d'actions fermé : `apply`, `start`, `load-image`, `--confirm` et `--pull-images`
 sont refusés par un garde-fou testé. Le code de retour du script est la seule
 source de vérité du verdict. Détails, profils et dépannage : [tui/README.md](tui/README.md).
 

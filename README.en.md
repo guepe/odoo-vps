@@ -51,7 +51,7 @@ Detailed diagrams (networks, UML classes, sequences, states):
 | Rehearsing the migration on a staging VPS | [platform/STAGING.en.md](platform/STAGING.en.md) |
 | Recovery on a blank server from S3 | [platform/REPRISE.en.md](platform/REPRISE.en.md) |
 | Reference of the `scripts/` | [SCRIPTS.en.md](SCRIPTS.en.md) |
-| Read-only terminal UI (demo, static check, restore plan), French only | [tui/README.md](tui/README.md) |
+| Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing, French only | [tui/README.md](tui/README.md) |
 | Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.en.md](legacy/README.en.md), [legacy/INSTALL.en.md](legacy/INSTALL.en.md), [legacy/SCRIPTS.en.md](legacy/SCRIPTS.en.md) |
 | Working rules of the repository | [AGENTS.md](AGENTS.md) |
 

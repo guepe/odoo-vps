@@ -1,7 +1,9 @@
 // Registre fermé des actions : la seule source de ce que l'interface peut
-// lancer ou lire. Toutes sont en lecture seule ; aucune ne modifie la plateforme.
+// lancer ou lire. Aucune ne restaure ni ne démarre quoi que ce soit : apply et
+// start restent à la ligne de commande. Seule écriture possible : la ligne que
+// `verify` ajoute au journal de reprise (backups/restore-runs.log).
 
-export type ActionId = "check" | "list" | "images" | "plan" | "tests"
+export type ActionId = "check" | "list" | "images" | "plan" | "verify" | "tests" | "reprise"
 
 export type Composant = "tous" | "socle" | "couchdb" | "odoo" | "wordpress"
 export const COMPOSANTS: Composant[] = ["tous", "socle", "couchdb", "odoo", "wordpress"]
@@ -36,6 +38,10 @@ export interface Action {
 
 const nomComposant = (s: Selection) => (s.composant === "wordpress" ? `wordpress:${s.site}` : s.composant)
 
+// Composants que verify sait contrôler : jamais le socle (rien à contrôler en HTTP).
+const composantsVerify = (s: Selection) =>
+  s.composant === "tous" || s.composant === "socle" ? `odoo,couchdb,wordpress:${s.site}` : nomComposant(s)
+
 export const ACTIONS: Action[] = [
   { id: "check", label: "Vérifier la configuration", type: "script", script: "check-platform.sh", argv: (p) => [p.racine] },
   {
@@ -60,6 +66,14 @@ export const ACTIONS: Action[] = [
     argv: (p, s) => [p.racinePlan, "plan", p.ensemble, ...(s.composant === "tous" ? [] : ["--only", nomComposant(s)])],
   },
   {
+    // Contrôle les services démarrés de la plateforme (racine), pas la racine de plan.
+    id: "verify",
+    label: "Vérifier les services démarrés",
+    type: "script",
+    script: "platform-restore.sh",
+    argv: (p, s) => [p.racine, "verify", p.ensemble, "--only", composantsVerify(s)],
+  },
+  {
     id: "tests",
     label: "Journal des tests de restauration",
     type: "fichier",
@@ -67,10 +81,18 @@ export const ACTIONS: Action[] = [
     argv: () => [],
     fichier: (p) => `${p.racine}/backups/restore-tests.log`,
   },
+  {
+    id: "reprise",
+    label: "Journal de reprise (apply, start, verify)",
+    type: "fichier",
+    script: "",
+    argv: () => [],
+    fichier: (p) => `${p.racine}/backups/restore-runs.log`,
+  },
 ]
 
-// Arguments qui écrivent, téléchargent ou appliquent : refusés quoi qu'il arrive.
-const INTERDITS = ["apply", "load-image", "--confirm", "--pull-images"]
+// Arguments qui écrivent, téléchargent, appliquent ou démarrent : refusés quoi qu'il arrive.
+const INTERDITS = ["apply", "start", "load-image", "--confirm", "--pull-images"]
 
 export function assertLectureSeule(argv: readonly string[]): void {
   for (const a of argv) {

@@ -58,6 +58,7 @@ test("bandeau RÉEL avec profil, racine et site", async () => {
   expect(f).toContain("MODE RÉEL")
   expect(f).toContain("/srv/test")
   expect(f).not.toContain("MODE DÉMO")
+  expect(f).toContain("verify ajoute une ligne au journal de reprise")
 })
 
 test("vérifier : lance le script, code 0, site confirmé", async () => {
@@ -96,6 +97,10 @@ async function racineTest() {
     await writeFile(join(racine, "wordpress", s, "site.env"), "X=1\n")
   }
   await mkdir(join(racine, "backups"), { recursive: true })
+  await writeFile(
+    join(racine, "backups", "restore-runs.log"),
+    "2026-12-01T14:40:42Z\tensemble=A\tcomposant=start:couchdb\tresultat=SUCCÈS\n2026-12-01T15:12:15Z\tensemble=A\tcomposant=verify:couchdb\tresultat=SUCCÈS\n",
+  )
   await writeFile(
     join(racine, "backups", "restore-tests.log"),
     "2026-11-28T03:30:00Z\tensemble=A\tresultat=SUCCÈS\tduree=210s\n2026-11-29T03:30:00Z\tensemble=B\tresultat=ÉCHEC\tduree=60s\n",
@@ -144,11 +149,36 @@ test("images : lance list-images", async () => {
 test("journal des tests : lecture du fichier, verdict sur la dernière ligne, aucun script lancé", async () => {
   const racine = await racineTest()
   const t = await ecran({ ...profile, racine, racinePlan: racine })
-  for (let i = 0; i < 4; i++) await touche(t, "down")
+  for (let i = 0; i < 5; i++) await touche(t, "down")
   await touche(t, "enter")
   const f = await attendre(t, "Code de retour : 0")
   expect(f).toContain("lecture de " + racine + "/backups/restore-tests.log")
   expect(f).toContain("resultat=ÉCHEC")
   expect(f).toContain("Dernier test de restauration : ÉCHEC")
+  await rm(racine, { recursive: true, force: true })
+})
+
+test("verify : racine de la plateforme, --only selon le composant, jamais de socle", async () => {
+  const t = await ecran()
+  for (let i = 0; i < 4; i++) await touche(t, "down")
+  await touche(t, "enter")
+  let f = await attendre(t, "Code de retour : 0")
+  expect(f).toContain("args: /srv/test verify latest --only wordpress:blog")
+  t.mockInput.pressKey("o") // wordpress -> tous
+  await Bun.sleep(30)
+  await touche(t, "enter")
+  f = await attendre(t, "--only odoo,couchdb,wordpress:blog")
+  expect(f).not.toContain("--only socle")
+})
+
+test("journal de reprise : lecture du fichier, verdict sur la dernière ligne, aucun script lancé", async () => {
+  const racine = await racineTest()
+  const t = await ecran({ ...profile, racine, racinePlan: racine })
+  for (let i = 0; i < 6; i++) await touche(t, "down")
+  await touche(t, "enter")
+  const f = await attendre(t, "Code de retour : 0")
+  expect(f).toContain("lecture de " + racine + "/backups/restore-runs.log")
+  expect(f).toContain("composant=verify:couchdb")
+  expect(f).toContain("Dernière opération de reprise : SUCCÈS (verify:couchdb)")
   await rm(racine, { recursive: true, force: true })
 })

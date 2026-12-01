@@ -56,7 +56,7 @@ export function App(props: Props) {
   // marqueur : après un échec, le diagnostic sur stderr est marqué comme blocage.
   function genre(r: Run, l: Ligne): LineKind {
     const k = lineKind(l.text)
-    if (k === "normal" && r.mode === "reel" && l.stream === "err" && r.action.id !== "plan" && typeof r.code === "number" && r.code !== 0)
+    if (k === "normal" && r.mode === "reel" && l.stream === "err" && r.action.id !== "plan" && r.action.id !== "verify" && typeof r.code === "number" && r.code !== 0)
       return "bloquant"
     return k
   }
@@ -107,7 +107,7 @@ export function App(props: Props) {
 
   const bandeau = () =>
     reel()
-      ? `MODE RÉEL · lecture seule · profil ${props.profile!.nom} · racine ${props.profile!.racine}`
+      ? `MODE RÉEL · lecture seule (verify ajoute une ligne au journal de reprise) · profil ${props.profile!.nom} · racine ${props.profile!.racine}`
       : "MODE DÉMO : sorties synthétiques, aucun script lancé, ni Docker, ni S3, ni serveur contacté"
 
   return (
@@ -130,7 +130,7 @@ export function App(props: Props) {
           <text> </text>
           <text fg={t().texte}>{"Site : " + (sel().site || "aucun") + " (s)"}</text>
           <text fg={t().texte}>{"Composant : " + sel().composant + " (o)"}</text>
-          <text fg={t().discret}>site : vérification, plan ; composant : plan</text>
+          <text fg={t().discret}>site : vérification, plan, verify ; composant : plan, verify</text>
           <text> </text>
           <Show when={!reel()}>
             <text fg={t().discret}>{"Cas simulé : " + SCENARIOS[scenario()]}</text>

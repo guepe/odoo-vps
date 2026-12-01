@@ -1,9 +1,18 @@
 # Interface terminal de la plateforme (OpenTUI)
 
-Un seul écran, pilotable au clavier, avec cinq actions en lecture seule :
-**Vérifier la configuration**, **Lister les sauvegardes S3**, **Lister les images
-sauvegardées**, **Afficher un plan de restauration** (par composant) et **Journal
-des tests de restauration**. Le journal affiche la sortie et le code de retour.
+Un seul écran, pilotable au clavier, avec sept actions qui ne restaurent ni ne
+démarrent rien : **Vérifier la configuration**, **Lister les sauvegardes S3**,
+**Lister les images sauvegardées**, **Afficher un plan de restauration** (par
+composant), **Vérifier les services démarrés** (`verify`), **Journal des tests de
+restauration** et **Journal de reprise** (`apply`, `start`, `verify`). Le journal
+affiche la sortie et le code de retour.
+
+`verify` contrôle la plateforme déjà démarrée (racine du profil) : ses conteneurs
+sont en marche et répondent en HTTP, sans Caddy ni DNS. Il n'écrit qu'une ligne,
+dans `backups/restore-runs.log`. Il prend le même ensemble que le plan (l'identifiant
+ne sert qu'au journal) ; `s` et `o` choisissent le site et le composant (`tous` et
+`socle` contrôlent Odoo, CouchDB et le site). `apply` et `start` restent à la ligne
+de commande : voir [platform/REPRISE.md](../platform/REPRISE.md).
 
 Deux modes, toujours annoncés par un bandeau :
 
@@ -106,9 +115,9 @@ Lecture des résultats :
 
 ## Garde-fous
 
-- **Registre fermé** (`actions.ts`) : cinq actions, rien d'autre ; la seule lecture
-  de fichier est celle du journal des tests.
-- **Arguments refusés** : `apply`, `load-image`, `--confirm`, `--pull-images`,
+- **Registre fermé** (`actions.ts`) : sept actions, rien d'autre ; les seules lectures
+  de fichier sont celles du journal des tests et du journal de reprise.
+- **Arguments refusés** : `apply`, `start`, `load-image`, `--confirm`, `--pull-images`,
   vérifiés avant tout lancement (testé).
 - **Pas de shell** : chemin absolu du script et tableau d'arguments ; aucune
   chaîne n'est interprétée (testé avec des métacaractères).
