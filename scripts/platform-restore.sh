@@ -301,7 +301,11 @@ for comp in ${SELECTED}; do
 			check_wordpress "${comp#wordpress:}"
 			add_image_var MARIADB_IMAGE
 			add_image_var WORDPRESS_IMAGE
-			add_image_var WORDPRESS_CLI_IMAGE ;;
+			add_image_var WORDPRESS_CLI_IMAGE
+			# Un site peut avoir sa propre image (site.env) : à contrôler aussi.
+			site_image="$(get_var "${SET}/wordpress/${comp#wordpress:}/site.env" WORDPRESS_IMAGE)"
+			[[ -z "${site_image}" || "${site_image}" == "$(get_var "${SET}/platform.env" WORDPRESS_IMAGE)" ]] \
+				|| add_image_var "WORDPRESS_IMAGE:${comp#wordpress:}" ;;
 		odoo)
 			check_odoo
 			add_image_var ODOO_IMAGE
@@ -362,28 +366,40 @@ image_kind() {
 	fi
 }
 
+PULL_VARS=""
+IMG_FETCH=0
 for var in ${IMAGE_VARS}; do
-	ref="$(get_var "${SET}/platform.env" "${var}")"
+	# WORDPRESS_IMAGE:<site> : image propre à un site (site.env), sinon platform.env.
+	if [[ "${var}" == *:* ]]; then
+		ref="$(get_var "${SET}/wordpress/${var#*:}/site.env" "${var%%:*}")"
+		label="${var%%:*} (site ${var#*:})"
+	else
+		ref="$(get_var "${SET}/platform.env" "${var}")"
+		label="${var}"
+	fi
 	if [[ -z "${ref}" ]]; then
-		blocker "${var} vide dans platform.env de l'ensemble"
+		blocker "${label} vide dans l'ensemble"
 		continue
 	fi
 	image_kind "${var}" "${ref}"
 	case "${IMG_KIND}" in
-		inconnu) log "image ${var} : ${ref} (non vérifiée, Docker injoignable)" ;;
-		present) log "image ${var} : présente (${ref})" ;;
+		inconnu) log "image ${label} : ${ref} (non vérifiée, Docker injoignable)" ;;
+		present) log "image ${label} : présente (${ref})" ;;
 		set)
-			log "image ${var} : à charger depuis l'ensemble (images/${var}.tar)"
-			action "image ${var} : docker image load depuis l'ensemble" ;;
+			log "image ${label} : à charger depuis l'ensemble (images/${var}.tar)"
+			action "image ${label} : docker image load depuis l'ensemble" ;;
 		s3)
-			log "image ${var} : récupérable depuis S3 (image:${ref})"
-			action "image ${var} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
-		s3-absent) blocker "image ${var} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
-		s3-inconnu) blocker "image ${var} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
+			IMG_FETCH=$((IMG_FETCH + 1))
+			log "image ${label} : récupérable depuis S3 (image:${ref})"
+			action "image ${label} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
+		s3-absent) blocker "image ${label} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
+		s3-inconnu) blocker "image ${label} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
 		pull)
-			warning "image ${var} absente : sera téléchargée par digest (${ref}), seulement avec --pull-images"
-			action "image ${var} : docker pull ${ref} (--pull-images)" ;;
-		*) blocker "image ${var} absente, non téléchargeable (${ref}) et absente de l'ensemble" ;;
+			IMG_FETCH=$((IMG_FETCH + 1))
+			PULL_VARS="${PULL_VARS} ${var} "
+			warning "image ${label} absente : sera téléchargée par digest (${ref}), seulement avec --pull-images"
+			action "image ${label} : docker pull ${ref} (--pull-images)" ;;
+		*) blocker "image ${label} absente, non téléchargeable (${ref}) et absente de l'ensemble" ;;
 	esac
 done
 
@@ -395,6 +411,10 @@ if [[ -n "${free_kb}" && "${free_kb}" -lt $((set_kb * 2)) ]]; then
 else
 	log "espace disque : $((free_kb / 1024)) Mo libres pour environ $((set_kb * 2 / 1024)) Mo estimés"
 fi
+# La taille d'une image à télécharger ou à charger depuis S3 n'est pas connue
+# avant de l'avoir : elle s'ajoute à l'estimation (plusieurs Go sur un cas réel).
+[[ "${IMG_FETCH}" -eq 0 ]] \
+	|| log "espace disque : ${IMG_FETCH} image(s) à télécharger ou charger : taille non comptée dans l'estimation ci-dessus"
 
 # --- 7. Versions : ce qui sera restauré ---
 for key in postgres_version odoo_version mariadb_version repo_commit; do
@@ -425,8 +445,19 @@ if [[ "${PHASE}" == "plan" ]]; then
 			*" ${comp} "*) available_selected="${available_selected:+${available_selected},}${comp}" ;;
 		esac
 	done
+	# Même argument que celui donné au plan (le dossier peut s'appeler s3-<id>),
+	# et --pull-images si une image d'un composant applicable est à télécharger.
+	hint_set="${SET_ARG}"
+	[[ "${hint_set}" != latest ]] || hint_set="${SET_ID}"
+	pull_flag=""
+	case ",${available_selected}," in
+		*,socle,*) [[ "${PULL_VARS}" != *" CADDY_IMAGE "* ]] || pull_flag=" --pull-images" ;;
+	esac
+	case ",${available_selected}," in
+		*,couchdb,*) [[ "${PULL_VARS}" != *" COUCHDB_IMAGE "* ]] || pull_flag=" --pull-images" ;;
+	esac
 	[[ -z "${available_selected}" ]] \
-		|| log "pour appliquer : scripts/platform-restore.sh \"${ROOT}\" apply ${SET_ID} --only ${available_selected} --confirm=${SET_ID}"
+		|| log "pour appliquer : scripts/platform-restore.sh \"${ROOT}\" apply $(printf '%q' "${hint_set}") --only ${available_selected} --confirm=${SET_ID}${pull_flag}"
 	exit 0
 fi
 

@@ -60,8 +60,9 @@ usermod -aG docker odoo
 ```
 
 `apply` restores the original file owners. If the operating user has the wrong
-UID, it cannot read `secrets/` (mode 700) and `check-platform.sh` reports
-`fichier absent ou vide` although the file exists.
+UID, it cannot read `secrets/` (mode 700) and `check-platform.sh` used to report
+`fichier absent ou vide` although the file exists (it now reports
+`fichier illisible (accès refusé à …)`).
 
 If UID 1000 is already taken (user created when the VM was installed),
 renumber it first, then align `odoo`. These commands fail while that user has an
@@ -155,17 +156,23 @@ and `odoo` are **not** applicable (see below).
 
 Observed limits of the plan:
 
-- It only checks the **common** WordPress image. A site can have its own image
-  in its `site.env`: read it before going on.
+- Until the fix shipped with this procedure, it only checked the **common**
+  WordPress image: a site with its own image in its `site.env` looked ready, and
+  the step 9 test then failed with `No such image`. The plan now checks each
+  site's image (`image WORDPRESS_IMAGE (site <site>)`); with an older script,
+  read it by hand:
   ```bash
   grep -r "^WORDPRESS_IMAGE=" /srv/docker/backups/s3-<set-id>/wordpress/
   ```
-- The announced disk space does not include images: five images (MariaDB,
-  WordPress, WP-CLI, Odoo, PostgreSQL) took about 5.4 GB, against 714 MB announced.
-- The "to apply" command it prints reuses the set identifier, not the
-  `s3-<set-id>` folder name created in step 5, and has no `--pull-images`
-  (deduced from the code, not checked by running it: the step 8 command was
-  tested). Use the one in step 8.
+- The announced disk space (twice the set) does not include images: five images
+  (MariaDB, WordPress, WP-CLI, Odoo, PostgreSQL) took about 5.4 GB, against 714 MB
+  announced. The plan now says so (`N image(s) à télécharger ou charger : taille
+  non comptée`) without giving a figure: allow for it on top.
+- Until the next fix, the "to apply" command it printed reused the set
+  identifier, not the `s3-<set-id>` folder name created in step 5, and left out
+  `--pull-images` (deduced from the code, checked by tests, not on the VM). It
+  now reuses the argument given to the plan and adds `--pull-images` when needed;
+  with an older script, use the one in step 8.
 - It can answer READY (PRÊT) with Docker unreachable (a mere warning).
 
 ### 7. Images

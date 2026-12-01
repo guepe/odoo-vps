@@ -64,7 +64,10 @@ Docker engine: it only uses `docker compose config`. Enforces the file and the
 name of each of the three projects, and rejects mutable image references.
 Also validates each WordPress site present (`wordpress/<site>/site.env`): non-empty
 secret, Compose template, immutable WordPress and WP-CLI images.
-Never loads the `.env` as a shell script.
+Never loads the `.env` as a shell script. A required file is reported as
+"absent ou vide" (absent or empty) or, when a directory cannot be traversed by
+the current user (different UID after a restore), as "illisible (accès refusé à
+<directory> …)" (unreadable).
 
 Idempotent and read-only. Returns a non-zero code if the preparation is
 incomplete or invalid. This validation does not confirm the presence of the
@@ -231,8 +234,10 @@ scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --
 manifest, the state **of each component** (blank: no data, no secret outside
 `secrets/backup`, no `odoo-vps-*` container), the required images (present,
 loadable from the set, recoverable from S3 for local IDs, pullable by digest, or
-blocking) and the disk space (twice the set size, an estimate), then prints what
-`apply` would do. Exit code 0 if possible, 1 otherwise.
+blocking, including a site's own image when its `site.env` sets one) and the disk space (twice the set size, an estimate; images to pull or load are
+not counted, the plan says so), then prints what
+`apply` would do, with the command to run (same argument as given to the plan,
+`--pull-images` if an image must be pulled). Exit code 0 if possible, 1 otherwise.
 
 `apply` restores the **files** and loads the images, **without starting or
 stopping any service**. It requires `--only` and `--confirm=<set identifier>`,
