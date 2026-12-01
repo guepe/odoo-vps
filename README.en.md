@@ -51,6 +51,7 @@ Detailed diagrams (networks, UML classes, sequences, states):
 | Rehearsing the migration on a staging VPS | [platform/STAGING.en.md](platform/STAGING.en.md) |
 | Recovery on a blank server from S3 | [platform/REPRISE.en.md](platform/REPRISE.en.md) |
 | Reference of the `scripts/` | [SCRIPTS.en.md](SCRIPTS.en.md) |
+| Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing, French only | [tui/README.md](tui/README.md) |
 | Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.en.md](legacy/README.en.md), [legacy/INSTALL.en.md](legacy/INSTALL.en.md), [legacy/SCRIPTS.en.md](legacy/SCRIPTS.en.md) |
 | Working rules of the repository | [AGENTS.md](AGENTS.md) |
 
@@ -60,6 +61,7 @@ Detailed diagrams (networks, UML classes, sequences, states):
 .
 ├── platform/            # Compose projects (odoo, caddy, mariadb, wordpress, backup) and docs
 ├── scripts/             # platform scripts (platform-*.sh, wordpress.sh, ...)
+├── tui/                 # read-only terminal UI (OpenTUI, Bun), see tui/README.md
 ├── docs/                # illustrated architecture (Mermaid diagrams)
 ├── tests/               # script tests (python3 -m unittest tests.test_platform)
 ├── legacy/              # legacy install: scripts, docs, disabled workflow

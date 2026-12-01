@@ -1,0 +1,158 @@
+# Interface terminal de la plateforme (OpenTUI)
+
+Un seul écran, pilotable au clavier, avec sept actions qui ne restaurent ni ne
+démarrent rien : **Vérifier la configuration**, **Lister les sauvegardes S3**,
+**Lister les images sauvegardées**, **Afficher un plan de restauration** (par
+composant), **Vérifier les services démarrés** (`verify`), **Journal des tests de
+restauration** et **Journal de reprise** (`apply`, `start`, `verify`). Le journal
+affiche la sortie et le code de retour.
+
+`verify` contrôle la plateforme déjà démarrée (racine du profil) : ses conteneurs
+sont en marche et répondent en HTTP, sans Caddy ni DNS. Il n'écrit qu'une ligne,
+dans `backups/restore-runs.log`. Il prend le même ensemble que le plan (l'identifiant
+ne sert qu'au journal) ; `s` et `o` choisissent le site et le composant (`tous` et
+`socle` contrôlent Odoo, CouchDB et le site). `apply` et `start` restent à la ligne
+de commande : voir [platform/REPRISE.md](../platform/REPRISE.md).
+
+Deux modes, toujours annoncés par un bandeau :
+
+| Mode | Lancement | Ce qui se passe |
+|---|---|---|
+| **DÉMO** (défaut) | `bun run demo` | Sorties synthétiques. Aucun script lancé, ni Docker, ni S3, ni serveur. |
+| **RÉEL** | `bun run start --profile <nom>` | Lance les scripts du dépôt, en lecture seule, sur la machine où tourne l'interface. |
+
+## Installer et lancer
+
+Prérequis : [Bun](https://bun.sh) ≥ 1.3, uniquement sur la machine qui exécute
+l'interface. Rien à installer dans les conteneurs ni sur un serveur de production
+qui n'utilise pas l'interface.
+
+```bash
+cd tui
+bun install
+bun run demo            # mode DÉMO
+```
+
+### Mode réel (VM de test ou staging)
+
+```bash
+cd tui
+cp profiles.example.json profiles.json    # puis adapter (fichier ignoré par git)
+bun run start --profile staging
+```
+
+Un profil décrit la cible :
+
+| Champ | Rôle |
+|---|---|
+| `racine` | Racine préparée de la plateforme : vérification, sauvegardes, journal des tests. |
+| `racinePlan` | Racine **vierge** pour le plan (défaut : `racine`). Sur une racine où le site existe déjà, le plan répond « NON PRÊT » : c'est voulu. |
+| `site` | Site WordPress par défaut. Les sites de la racine (`<racine>/wordpress/*/site.env`) sont détectés au lancement ; `s` permet d'en changer. |
+| `ensemble` | `latest`, un identifiant sous `<racinePlan>/backups/`, ou un chemin absolu d'ensemble déjà récupéré. Défaut : `latest`. |
+
+Le plan lit un ensemble **local** : il ne va pas chercher S3. Récupérer d'abord
+l'ensemble à la main (`scripts/platform-fetch.sh <racinePlan> <identifiant>`), ou
+viser un ensemble déjà présent.
+
+### Binaire autonome (sans installer Bun sur la machine cible)
+
+Un binaire embarque Bun et l'interface (100 à 135 Mo). On le compile sur le Mac,
+puis on le copie sur la machine cible, où seuls les scripts du dépôt sont requis.
+
+```bash
+cd tui
+bun install --os=linux --cpu=x64      # ajoute la partie native Linux (ne modifie pas bun.lock)
+bun run build bun-linux-x64           # produit build/odoo-vps-tui-linux-x64
+bun run build                         # binaire de la machine courante
+```
+
+Sur la machine cible (`uname -m` donne `x86_64` pour la cible `bun-linux-x64` ;
+pour `aarch64`, installer avec `--cpu=arm64` et compiler `bun-linux-arm64`) :
+
+```bash
+chmod +x odoo-vps-tui-linux-x64
+./odoo-vps-tui-linux-x64 --repo /chemin/du/depot --profiles /chemin/profiles.json --profile staging
+```
+
+Sans `--repo`, le dépôt est déduit de l'emplacement du binaire (`<dépôt>/tui/build/`).
+Le dossier `build/` est ignoré par git. Le binaire Linux n'a pas encore été
+exécuté sur une machine Linux.
+
+## Clavier
+
+| Touche | Effet |
+|---|---|
+| `↑` / `↓` (ou `k` / `j`) | choisir une action |
+| `Entrée` | lancer l'action |
+| `x` | interrompre l'action en cours (mode réel) |
+| `s` | site suivant (vérification : état du site ; plan : `wordpress:<site>`) |
+| `o` | composant du plan : tous, socle, couchdb, odoo, wordpress |
+| `c` | cas réussi / cas bloqué (mode démo) |
+| `t` | thème sombre (défaut) / clair |
+| `q` ou `Ctrl+C` | quitter (interrompt l'action en cours) |
+
+## Ce que fait chaque action en mode réel
+
+| Action | Commande lancée | Effets de bord |
+|---|---|---|
+| Vérifier la configuration | `scripts/check-platform.sh <racine>` | Aucun : `docker compose config`, sans démon. S'arrête à la première erreur. |
+| Lister les sauvegardes S3 | `scripts/platform-fetch.sh <racine> list` | Conteneur restic éphémère, **accès S3 en lecture**, verrou restic. |
+| Lister les images sauvegardées | `scripts/platform-fetch.sh <racine> list-images` | Comme la liste : conteneur restic éphémère, **accès S3 en lecture**. |
+| Afficher un plan de restauration | `scripts/platform-restore.sh <racinePlan> plan <ensemble> [--only <composant>]` | Aucune écriture dans la racine. `docker ps -a`, `image inspect`, et parfois un `restic snapshots` (accès S3). Composant « tous » : pas de `--only`. |
+| Journal des tests de restauration | lecture de `<racine>/backups/restore-tests.log` | Aucun script, aucun Docker, aucun S3 : lecture d'un fichier (50 dernières lignes). Le verdict est celui de la dernière ligne (`resultat=SUCCÈS` ou non). |
+
+Lecture des résultats :
+
+- Le code de retour est la seule donnée fiable ; le journal est affiché tel quel.
+- « Plan sans blocage signalé » (code 0) **n'est pas une garantie de reprise** : le
+  plan peut réussir avec Docker injoignable (avertissement seulement) et ne
+  contrôle que l'image WordPress commune, pas celle d'un `site.env`. `apply` ne
+  gère pas encore WordPress ni Odoo : le plan par composant les décrit, rien de plus.
+- Pour la vérification, « Site <site> : configuration valide (statique) » demande
+  la ligne `wp-<site>` du script **et** le code 0. Cela veut dire configuration
+  Compose valide et images par digest, pas site démarré ni joignable. Si le script
+  échoue après avoir validé le site, l'écran le dit.
+
+## Garde-fous
+
+- **Registre fermé** (`actions.ts`) : sept actions, rien d'autre ; les seules lectures
+  de fichier sont celles du journal des tests et du journal de reprise.
+- **Arguments refusés** : `apply`, `start`, `load-image`, `--confirm`, `--pull-images`,
+  vérifiés avant tout lancement (testé).
+- **Pas de shell** : chemin absolu du script et tableau d'arguments ; aucune
+  chaîne n'est interprétée (testé avec des métacaractères).
+- **Profil validé** : chemins absolus, nom de site restreint, pas d'option
+  déguisée ni de retour à la ligne.
+- **Délai de 120 s** et arrêt du groupe de processus à l'interruption.
+- Les droits sont ceux de l'utilisateur qui lance l'interface : sur une VM, un
+  membre du groupe `docker` est équivalent à root.
+
+## Vérifier
+
+```bash
+bun run test        # logique, lanceur (faux scripts), parcours clavier
+bun run typecheck
+```
+
+## Dépannage
+
+| Message ou symptôme | Cause | Remède |
+|---|---|---|
+| Bandeau « MODE DÉMO » alors que `--profile` est donné | `profiles.json` absent ou profil inconnu | Créer `tui/profiles.json` depuis l'exemple, vérifier le nom du profil. |
+| `PLATFORM_ROOT de …/.env ne correspond pas à la racine donnée` | Le `.env` de la racine contient un chemin différent du chemin réel (barre finale `/srv/x/`, lien symbolique, `.env` copié d'une autre racine) | Écrire la racine sans barre finale, corriger `PLATFORM_ROOT` dans son `.env`, ou la préparer avec `scripts/prepare-platform.sh`. |
+| `aucun ensemble complet dans <racine>/backups` (plan bloqué) | Aucun ensemble local : le plan ne lit pas S3 | Récupérer l'ensemble : `scripts/platform-fetch.sh <racinePlan> list`, puis `… <racinePlan> <id>`. Dans le profil, mettre `s3-<id>` : `latest` ne reconnaît que les dossiers `AAAAMMJJTHHMMSSZ`. |
+| `ensemble invalide ou incomplet` | `SHA256SUMS` ou `manifest.txt` manquant | Récupérer l'ensemble de nouveau. |
+| `S3 non configuré` | `<racine>/secrets/backup/restic_repository` absent | Ajouter les secrets de sauvegarde à cette racine (à la main, ce sont des secrets). |
+| `NON PRÊT` sur un site déjà présent | `racinePlan` n'est pas vierge | Utiliser une racine vierge : c'est voulu. |
+| Lignes du journal sur fond clair, ou dernière ligne coupée | Terminal à couleurs limitées ou trop court | Vérifier `echo $TERM` (256 couleurs ou plus attendu) et agrandir la fenêtre. |
+
+## Fichiers
+
+- `actions.ts` : registre des actions, profil, garde-fou, commande affichée ;
+- `runner.ts` : lancement d'un script (sans shell, flux en parallèle, délai) et lecture du journal ;
+- `sites.ts` : détection des sites WordPress d'une racine ;
+- `profile.ts` : lecture et validation des profils et des options ;
+- `verdict.ts` : couleurs, libellés de verdict, état du site ;
+- `demo.ts` : sorties synthétiques du mode démo ;
+- `app.tsx`, `index.tsx`, `theme.ts` : écran, point d'entrée, palettes ;
+- `*.test.ts(x)` : tests.

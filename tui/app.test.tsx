@@ -1,0 +1,123 @@
+import { afterEach, expect, test } from "bun:test"
+import { testRender } from "@opentui/solid"
+import { App } from "./app"
+import { THEMES } from "./theme"
+
+type Ecran = Awaited<ReturnType<typeof ecran>>
+
+// Les touches simulées passent par un flux : on laisse la boucle les traiter
+// avant de redessiner.
+async function touche(t: Ecran, k: "down" | "up" | "enter" | "c" | "t") {
+  if (k === "down" || k === "up") t.mockInput.pressArrow(k)
+  else if (k === "enter") t.mockInput.pressEnter()
+  else t.mockInput.pressKey(k)
+  await Bun.sleep(30)
+  await t.renderOnce()
+}
+
+const ouverts: { dispose: () => Promise<void> }[] = []
+afterEach(async () => {
+  while (ouverts.length) await ouverts.pop()!.dispose()
+})
+
+async function ecran() {
+  const t = await testRender(() => <App scriptsDir="/nonexistent" />, { width: 110, height: 30 })
+  ouverts.push(t)
+  await t.renderOnce()
+  return t
+}
+
+test("bandeau DÉMO visible dès le départ", async () => {
+  const t = await ecran()
+  expect(t.captureCharFrame()).toContain("MODE DÉMO")
+})
+
+test("parcours clavier : plan réussi, puis plan bloqué", async () => {
+  const t = await ecran()
+  for (let i = 0; i < 3; i++) await touche(t, "down")
+  await touche(t, "enter")
+  let f = t.captureCharFrame()
+  expect(f).toContain("Code de retour : 0")
+  expect(f).toContain("Plan sans blocage signalé")
+  expect(f).toContain("attention : Docker injoignable")
+
+  await touche(t, "c")
+  await touche(t, "enter")
+  f = t.captureCharFrame()
+  expect(f).toContain("Code de retour : 1")
+  expect(f).toContain("Plan bloqué")
+  expect(f).not.toContain("Plan sans blocage signalé")
+  expect(f).toContain("BLOQUANT")
+})
+
+test("vérifier et lister affichent leur code", async () => {
+  const t = await ecran()
+  await touche(t, "enter")
+  expect(t.captureCharFrame()).toContain("Code de retour : 0")
+  await touche(t, "down")
+  await touche(t, "enter")
+  expect(t.captureCharFrame()).toContain("3 snapshots")
+})
+
+// Couleur de fond (RGBA 0..1) de la première cellule du journal, en hex.
+function fondHex(t: Ecran): string {
+  const spans = t.captureSpans()
+  const bg = spans.lines[3]!.spans.find((s) => s.text.trim().length > 0)!.bg
+  const h = (v: number) => Math.round(v * 255).toString(16).padStart(2, "0")
+  return "#" + h(bg.r) + h(bg.g) + h(bg.b)
+}
+
+test("thème sombre par défaut, `t` bascule vers le clair et inversement", async () => {
+  const t = await ecran()
+  expect(t.captureCharFrame()).toContain("Thème : sombre")
+  expect(fondHex(t)).toBe(THEMES.sombre.fond)
+  await touche(t, "t")
+  expect(t.captureCharFrame()).toContain("Thème : clair")
+  expect(fondHex(t)).toBe(THEMES.clair.fond)
+  await touche(t, "t")
+  expect(fondHex(t)).toBe(THEMES.sombre.fond)
+})
+
+test("démo : `s` change de site, `o` de composant, le plan les reflète", async () => {
+  const t = await ecran()
+  t.mockInput.pressKey("s")
+  t.mockInput.pressKey("o") // wordpress -> tous
+  await Bun.sleep(30)
+  await t.renderOnce()
+  expect(t.captureCharFrame()).toContain("Site : boutique (s)")
+  expect(t.captureCharFrame()).toContain("Composant : tous (o)")
+  for (let i = 0; i < 3; i++) await touche(t, "down")
+  await touche(t, "enter")
+  const f = t.captureCharFrame()
+  expect(f).toContain("4 composant(s)")
+  expect(f).toContain("wordpress:boutique")
+})
+
+test("démo : images et journal des tests", async () => {
+  const t = await ecran()
+  await touche(t, "down")
+  await touche(t, "down")
+  await touche(t, "enter")
+  expect(t.captureCharFrame()).toContain("image:odoo-vps/odoo")
+  for (let i = 0; i < 3; i++) await touche(t, "down")
+  await touche(t, "enter")
+  expect(t.captureCharFrame()).toContain("Dernier test de restauration : SUCCÈS")
+})
+
+test("démo : vérification des services, réussie puis en échec, et journal de reprise", async () => {
+  const t = await ecran()
+  for (let i = 0; i < 4; i++) await touche(t, "down")
+  await touche(t, "enter")
+  let f = t.captureCharFrame()
+  expect(f).toContain("Code de retour : 0")
+  expect(f).toContain("Tous les composants contrôlés répondent")
+  await touche(t, "c")
+  await touche(t, "enter")
+  f = t.captureCharFrame()
+  expect(f).toContain("Code de retour : 1")
+  expect(f).toContain("Au moins un contrôle en échec")
+  expect(f).toContain("ÉCHEC")
+  for (let i = 0; i < 2; i++) await touche(t, "down")
+  await touche(t, "enter")
+  expect(t.captureCharFrame()).toContain("Dernière opération de reprise")
+})

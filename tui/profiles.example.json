@@ -1,0 +1,8 @@
+{
+  "staging": {
+    "racine": "/srv/odoo-vps",
+    "racinePlan": "/srv/odoo-vps-reprise",
+    "site": "blog",
+    "ensemble": "latest"
+  }
+}
