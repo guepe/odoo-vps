@@ -64,7 +64,10 @@ Docker : utilise uniquement `docker compose config`. Impose le fichier et le
 nom de chacun des trois projets et rejette les références d'images mutables.
 Valide aussi chaque site WordPress présent (`wordpress/<site>/site.env`) :
 secret non vide, modèle Compose, images WordPress et WP-CLI immuables.
-Ne charge jamais le `.env` comme un script shell.
+Ne charge jamais le `.env` comme un script shell. Un fichier requis est signalé
+« absent ou vide » ou, si un dossier n'est pas traversable pour l'utilisateur
+courant (UID différent après une restauration), « illisible (accès refusé à
+<dossier> …) ».
 
 Idempotent et en lecture seule. Retourne un code non nul si la préparation
 est incomplète ou invalide. Cette validation ne confirme pas la présence des

@@ -64,7 +64,10 @@ Docker engine: it only uses `docker compose config`. Enforces the file and the
 name of each of the three projects, and rejects mutable image references.
 Also validates each WordPress site present (`wordpress/<site>/site.env`): non-empty
 secret, Compose template, immutable WordPress and WP-CLI images.
-Never loads the `.env` as a shell script.
+Never loads the `.env` as a shell script. A required file is reported as
+"absent ou vide" (absent or empty) or, when a directory cannot be traversed by
+the current user (different UID after a restore), as "illisible (accès refusé à
+<directory> …)" (unreadable).
 
 Idempotent and read-only. Returns a non-zero code if the preparation is
 incomplete or invalid. This validation does not confirm the presence of the

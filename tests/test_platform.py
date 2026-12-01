@@ -116,6 +116,18 @@ class PlatformTest(PlatformCase):
         result = self.run_script("check-platform.sh", success=False)
         self.assertIn("fichier absent ou vide", result.stderr)
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignore les droits : le cas ne se produit pas")
+    def test_unreadable_secret_directory_is_not_reported_as_missing(self):
+        # Cas réel d'une reprise : secrets/ restaurés avec l'UID d'origine, illisibles pour l'opérateur.
+        self.provide_fixtures()
+        blocked = self.root / "secrets/odoo"
+        blocked.chmod(0o000)
+        self.addCleanup(blocked.chmod, 0o700)
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn("illisible", result.stderr)
+        self.assertIn(f"accès refusé à {blocked.resolve()}", result.stderr)
+        self.assertNotIn("absent ou vide", result.stderr)
+
     def test_valid_configuration_needs_no_docker_daemon(self):
         self.provide_fixtures()
         result = self.run_script("check-platform.sh")

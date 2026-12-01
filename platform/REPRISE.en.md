@@ -60,8 +60,9 @@ usermod -aG docker odoo
 ```
 
 `apply` restores the original file owners. If the operating user has the wrong
-UID, it cannot read `secrets/` (mode 700) and `check-platform.sh` reports
-`fichier absent ou vide` although the file exists.
+UID, it cannot read `secrets/` (mode 700) and `check-platform.sh` used to report
+`fichier absent ou vide` although the file exists (it now reports
+`fichier illisible (accès refusé à …)`).
 
 If UID 1000 is already taken (user created when the VM was installed),
 renumber it first, then align `odoo`. These commands fail while that user has an

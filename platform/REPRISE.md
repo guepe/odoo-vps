@@ -63,7 +63,8 @@ usermod -aG docker odoo
 
 `apply` rétablit les propriétaires d'origine des fichiers. Si l'utilisateur
 d'exploitation n'a pas le bon UID, il ne peut plus lire `secrets/` (mode 700) et
-`check-platform.sh` répond `fichier absent ou vide`, alors que le fichier existe.
+`check-platform.sh` répondait `fichier absent ou vide` alors que le fichier existe
+(il répond désormais `fichier illisible (accès refusé à …)`).
 
 Si l'UID 1000 est déjà pris (utilisateur créé à l'installation de la VM), le
 renuméroter d'abord, puis aligner `odoo`. Ces commandes échouent tant que
