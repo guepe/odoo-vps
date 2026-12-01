@@ -225,7 +225,7 @@ identifiant, source, résultat, durée, détails) à
 
 Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
 sauvegarde, sans Komodo ni accès au serveur d'origine. Trois phases
-(`plan`, `apply`, `start` ; `verify` suivra), et des composants restaurés un par un :
+(`plan`, `apply`, `start`, `verify`), et des composants restaurés un par un :
 `socle` (secrets, `.env`, Caddy), `couchdb`, `odoo` (base PostgreSQL, filestore,
 addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB commune, fichiers).
 
@@ -233,6 +233,7 @@ addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB co
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
+scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>
 ```
 
 `plan` est en **lecture seule** : il vérifie les empreintes, la complétude d'après
@@ -300,7 +301,21 @@ ou déjà en marche, et ne démarre jamais `platform-monitor.sh` ni le cron. Pou
 elle affiche d'abord les domaines du `Caddyfile` et de `sites/*.caddy` et prévient
 que de vrais certificats seront demandés. Journal : une ligne `start:<projet>` par
 projet (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) dans
-`backups/restore-runs.log`. Aucun contrôle HTTP : c'est la phase `verify`, à venir.
+`backups/restore-runs.log`. Aucun contrôle HTTP : c'est la phase `verify`.
+
+**Phase `verify`.** Contrôle les composants démarrés, sans rien modifier (seule écriture :
+une ligne `verify:<composant>` dans `backups/restore-runs.log`) ni exiger `--confirm`.
+Pour chaque composant choisi (`odoo`, `couchdb`, `wordpress:<site>`, avec `--only`) :
+ses conteneurs tournent et ne sont ni `unhealthy` ni en redémarrage, puis une requête
+HTTP passe par une sonde (`wget` de l'image Caddy, sans téléchargement) sur le réseau
+`odoo-vps-proxy`, **sans Caddy ni DNS** : Odoo `/web/health` et `/web/login` à 200,
+WordPress `wp-login.php` à 200 (domaine du site en `Host`, `X-Forwarded-Proto: https`),
+CouchDB `/_up` à 200 ou 401 (401 : administrateur de la production restauré, accès
+anonyme refusé). Jusqu'à 15 essais espacés de 2 s par requête ; sautée si les
+conteneurs ne tournent pas. Tous les composants sont contrôlés, code de sortie 1 au
+moindre échec. Limites : les identifiants CouchDB restaurés sont hachés, la
+synchronisation Obsidian reste à essayer à la main ; Caddy, DNS et certificats ne sont
+pas vérifiés.
 
 ## `platform-monitor.sh`
 

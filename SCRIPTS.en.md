@@ -221,7 +221,7 @@ identifier, source, result, duration, details) to
 
 Rebuilds the platform on a **blank** server from a backup set, without Komodo
 and without access to the original server. Three phases
-(`plan`, `apply`, `start`; `verify` will follow), and components restored one at a time: `socle`
+(`plan`, `apply`, `start`, `verify`), and components restored one at a time: `socle`
 (secrets, `.env`, Caddy), `couchdb`, `odoo` (PostgreSQL database, filestore,
 addons), then `wordpress:<site>` (the site's database and user in the shared MariaDB, files).
 
@@ -229,6 +229,7 @@ addons), then `wordpress:<site>` (the site's database and user in the shared Mar
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
+scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>
 ```
 
 `plan` is **read-only**: it checks the checksums, the completeness against the
@@ -292,7 +293,20 @@ set or already running, and never starts `platform-monitor.sh` or cron. For Cadd
 first prints the domains of the `Caddyfile` and `sites/*.caddy` and warns that real
 certificates will be requested. Journal: one `start:<project>` line per project
 (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) in `backups/restore-runs.log`. No
-HTTP check: that is the `verify` phase, to come.
+HTTP check: that is the `verify` phase.
+
+**`verify` phase.** Checks the started components, changing nothing (only write: a
+`verify:<component>` line in `backups/restore-runs.log`) and without `--confirm`. For
+each chosen component (`odoo`, `couchdb`, `wordpress:<site>`, with `--only`): its
+containers run and are neither `unhealthy` nor restarting, then an HTTP request goes
+through a probe (the Caddy image's `wget`, no download) on the `odoo-vps-proxy`
+network, **without Caddy or DNS**: Odoo `/web/health` and `/web/login` at 200,
+WordPress `wp-login.php` at 200 (the site's domain as `Host`, `X-Forwarded-Proto:
+https`), CouchDB `/_up` at 200 or 401 (401: production administrator restored,
+anonymous access refused). Up to 15 attempts 2 s apart per request; skipped if the
+containers are not running. Every component is checked, exit code 1 on any failure.
+Limits: the restored CouchDB credentials are hashed, Obsidian synchronisation is still
+to be tried by hand; Caddy, DNS and certificates are not checked.
 
 ## `platform-monitor.sh`
 

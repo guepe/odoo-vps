@@ -19,10 +19,11 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Restaurer réellement Odoo dans la racine | testé (`apply --only odoo` : 92 modules et 786 fichiers joints contrôlés, puis déplacés en place) |
 | Restaurer réellement WordPress dans la racine | testé (`apply --only wordpress:<site>` : 40 tables et `siteurl` contrôlés, puis déplacés en place ; un vrai MariaDB rouvre le dossier posé) |
 | Démarrer les services (MariaDB, WordPress, Odoo, CouchDB) | testé (`start` : conteneurs sains, Odoo `/web/health` à 200) |
-| Contrôles HTTP de bout en bout, Caddy et HTTPS, bascule DNS | **non fait** |
+| Contrôler que les services répondent (`verify`) | testé (conteneurs sains, Odoo, WordPress et CouchDB répondent, par le réseau Docker) |
+| Caddy et HTTPS, bascule DNS | **non fait** |
 
 À ce stade, la procédure restaure un ensemble et démarre les services, **sans
-Caddy** : le service n'est pas encore rendu au public ni contrôlé de bout en bout.
+Caddy** : les services tournent et répondent, mais ne sont pas encore exposés au public.
 
 ## À conserver hors du serveur
 
@@ -262,10 +263,33 @@ Sur un serveur de test, ce sont les domaines de la production : ne pas le démar
 (il n'a pas été essayé sur la VM). Il n'existe pas de phase `stop` : pour arrêter,
 `docker compose … down` par projet.
 
-## Ce qui reste à faire
+### 11. Vérifier que les services répondent
 
-- Phase `verify` : contrôles HTTP de bout en bout (connexion Odoo, `wp-login.php`,
-  CouchDB avec ses identifiants).
+```bash
+scripts/platform-restore.sh /srv/docker verify s3-<identifiant> \
+  --only wordpress:<site>,odoo,couchdb
+```
+
+`verify` ne modifie rien (seule écriture : une ligne `verify:<composant>` dans
+`backups/restore-runs.log`) et n'exige pas `--confirm`. Pour chaque composant, il
+contrôle que ses conteneurs tournent et ne sont ni `unhealthy` ni en redémarrage, puis
+fait une requête HTTP par une sonde sur le réseau Docker de la plateforme, **sans
+Caddy ni DNS** : Odoo `/web/health` et `/web/login` à 200, WordPress `wp-login.php` à
+200 (avec le domaine du site en en-tête `Host`), CouchDB `/_up` à 200 ou 401. Chaque
+requête a jusqu'à 15 essais espacés de 2 s, car un service vient de démarrer ; si les
+conteneurs d'un composant ne tournent pas, sa requête est sautée. Tous les composants
+sont contrôlés même après un échec ; le code de sortie est 1 s'il y en a un.
+
+Constaté sur la VM : tout répond, `tout est conforme`, code 0 ; avec seulement
+WordPress en marche, `HTTP 500` (base arrêtée) et `aucun conteneur en marche` pour
+Odoo, code 1.
+
+**Ce que `verify` ne prouve pas.** CouchDB répond 401 parce que l'administrateur de
+la production est restauré : le mot de passe est haché, `verify` ne peut pas se
+connecter, donc ne prouve pas que les notes Obsidian se synchronisent (à essayer à la
+main depuis Obsidian). Caddy, le DNS et les certificats ne sont pas vérifiés.
+
+## Ce qui reste à faire
 - Caddy et HTTPS, puis DNS. Sur un serveur de test, neutraliser les domaines
   de production avant de démarrer Caddy.
 - Une reprise complète chronométrée, jusqu'au service rendu, n'a pas été réalisée.

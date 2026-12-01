@@ -19,10 +19,11 @@ Compose 5.8.1), then what remains to be done.
 | Actually restore Odoo into the root | tested (`apply --only odoo`: 92 modules and 786 attachments checked, then moved into place) |
 | Actually restore WordPress into the root | tested (`apply --only wordpress:<site>`: 40 tables and `siteurl` checked, then moved into place; a real MariaDB reopens the placed folder) |
 | Start the services (MariaDB, WordPress, Odoo, CouchDB) | tested (`start`: healthy containers, Odoo `/web/health` at 200) |
-| End-to-end HTTP checks, Caddy and HTTPS, DNS cutover | **not done** |
+| Check that the services answer (`verify`) | tested (containers healthy, Odoo, WordPress and CouchDB answer, through the Docker network) |
+| Caddy and HTTPS, DNS cutover | **not done** |
 
 At this point the procedure restores a set and starts the services, **without
-Caddy**: the service is neither back in front of the public nor checked end to end.
+Caddy**: the services run and answer, but are not exposed to the public yet.
 
 ## Keep outside the server
 
@@ -254,10 +255,33 @@ refused, not a failure.
 test server these are the production domains: do not start it (it was not tried on
 the VM). There is no `stop` phase: to stop, `docker compose … down` per project.
 
-## What remains
+### 11. Check that the services answer
 
-- `verify` phase: end-to-end HTTP checks (Odoo login, `wp-login.php`, CouchDB with
-  its credentials).
+```bash
+scripts/platform-restore.sh /srv/docker verify s3-<set-id> \
+  --only wordpress:<site>,odoo,couchdb
+```
+
+`verify` changes nothing (only write: a `verify:<component>` line in
+`backups/restore-runs.log`) and does not require `--confirm`. For each component it
+checks that its containers run and are neither `unhealthy` nor restarting, then makes
+one HTTP request through a probe on the platform's Docker network, **without Caddy or
+DNS**: Odoo `/web/health` and `/web/login` at 200, WordPress `wp-login.php` at 200
+(with the site's domain as `Host` header), CouchDB `/_up` at 200 or 401. Each request
+has up to 15 attempts 2 s apart, since a service has just started; if a component's
+containers are not running, its request is skipped. Every component is checked even
+after a failure; the exit code is 1 if there is one.
+
+Observed on the VM: everything answers, `tout est conforme`, code 0; with only
+WordPress running, `HTTP 500` (database stopped) and `aucun conteneur en marche` for
+Odoo, code 1.
+
+**What `verify` does not prove.** CouchDB answers 401 because the production
+administrator is restored: the password is hashed, `verify` cannot log in, so it does
+not prove that the Obsidian notes synchronise (to try by hand from Obsidian). Caddy,
+DNS and certificates are not checked.
+
+## What remains
 - Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
   before starting Caddy.
 - A complete timed recovery, up to service restored, has not been performed.

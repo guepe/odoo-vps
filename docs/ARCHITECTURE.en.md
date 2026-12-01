@@ -564,20 +564,21 @@ sequenceDiagram
     V->>V: platform-restore.sh apply, base, CouchDB, Odoo and WordPress
     V->>V: platform-restore-test.sh (throwaway environment)
     V->>V: platform-restore.sh start (without Caddy)
-    Note over V: not yet: HTTP verification, Caddy, DNS
+    V->>V: platform-restore.sh verify (containers and HTTP)
+    Note over V: not yet: Caddy, HTTPS, DNS
 ```
 
 ```mermaid
 flowchart LR
     subgraph done["Exists and tested"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>no Caddy"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>no Caddy"] --> F6["verify"]
     end
     subgraph todo["To be written"]
         direction LR
-        R3["verify"] --> R4["DNS"]
+        R4["Caddy / HTTPS"] --> R5["DNS"]
     end
-    F5 -.-> R3
+    F6 -.-> R4
 ```
 
 What a real recovery on a blank VM showed, and why the steps are in this order:
