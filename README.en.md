@@ -39,16 +39,17 @@ flowchart LR
 ```
 
 Detailed diagrams (networks, UML classes, sequences, states):
-[docs/ARCHITECTURE.en.en.md](docs/ARCHITECTURE.en.md).
+[docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md).
 
 ## Where to read what
 
 | Need | Document |
 |---|---|
-| Illustrated overview (diagrams, UML) | [docs/ARCHITECTURE.en.en.md](docs/ARCHITECTURE.en.md) ([FR](docs/ARCHITECTURE.md)) |
+| Illustrated overview (diagrams, UML) | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) ([FR](docs/ARCHITECTURE.md)) |
 | Architecture, secrets, procedures (migration, backup, monitoring, WordPress) | [platform/README.en.md](platform/README.en.md) |
 | Day-to-day commands | [platform/AIDE-MEMOIRE.en.md](platform/AIDE-MEMOIRE.en.md) |
 | Rehearsing the migration on a staging VPS | [platform/STAGING.en.md](platform/STAGING.en.md) |
+| Recovery on a blank server from S3 | [platform/REPRISE.en.md](platform/REPRISE.en.md) |
 | Reference of the `scripts/` | [SCRIPTS.en.md](SCRIPTS.en.md) |
 | Read-only terminal UI (demo, static check, restore plan), French only | [tui/README.md](tui/README.md) |
 | Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.en.md](legacy/README.en.md), [legacy/INSTALL.en.md](legacy/INSTALL.en.md), [legacy/SCRIPTS.en.md](legacy/SCRIPTS.en.md) |

@@ -116,6 +116,18 @@ class PlatformTest(PlatformCase):
         result = self.run_script("check-platform.sh", success=False)
         self.assertIn("fichier absent ou vide", result.stderr)
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignore les droits : le cas ne se produit pas")
+    def test_unreadable_secret_directory_is_not_reported_as_missing(self):
+        # Cas réel d'une reprise : secrets/ restaurés avec l'UID d'origine, illisibles pour l'opérateur.
+        self.provide_fixtures()
+        blocked = self.root / "secrets/odoo"
+        blocked.chmod(0o000)
+        self.addCleanup(blocked.chmod, 0o700)
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn("illisible", result.stderr)
+        self.assertIn(f"accès refusé à {blocked.resolve()}", result.stderr)
+        self.assertNotIn("absent ou vide", result.stderr)
+
     def test_valid_configuration_needs_no_docker_daemon(self):
         self.provide_fixtures()
         result = self.run_script("check-platform.sh")
@@ -978,10 +990,22 @@ class RestorePlanTest(PlatformCase):
         self.assertIn("empreintes : conformes", result.stderr)
         self.assertIn("PRÊT", result.stderr)
         self.assertIn("Odoo : importer les rôles et la base odoo", result.stderr)
+        self.assertIn("--only socle,odoo ", result.stderr)
         # La commande suggérée met la racine entre guillemets (chemins avec espaces).
         self.assertIn('platform-restore.sh "', result.stderr)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse((self.root / "backups/restore-runs.log").exists())
+
+    def test_suggested_apply_keeps_the_given_set_argument(self):
+        # Ensemble récupéré de S3 : le dossier s'appelle s3-<id>, l'identifiant est celui du manifeste.
+        set_id = self.make_set()
+        (self.root / "backups" / set_id).rename(self.root / "backups" / f"s3-{set_id}")
+        result = self.plan(f"s3-{set_id}")
+        self.assertIn(f"apply s3-{set_id} --only", result.stderr)
+        self.assertIn(f"--confirm={set_id}", result.stderr)
+        # « latest » est remplacé par l'identifiant, sans surprise si un ensemble plus récent apparaît.
+        (self.root / "backups" / f"s3-{set_id}").rename(self.root / "backups" / set_id)
+        self.assertIn(f"apply {set_id} --only", self.plan("latest").stderr)
 
     def test_latest_picks_the_newest_complete_set(self):
         self.make_set("20261101T020000Z")
@@ -1083,13 +1107,6 @@ class RestoreApplyTest(FakeEngine, PlatformCase):
         self.assertIn("--only obligatoire", self.apply(success=False).stderr)
         self.assertIn("composant inconnu ou absent", self.apply("--only", "odoo", success=False).stderr)
         self.assertIn("composant inconnu ou absent", self.apply("--only", "nimporte", success=False).stderr)
-
-    def test_unavailable_component_is_refused_before_any_write(self):
-        set_id = self.make_set("20261115T020000Z")
-        result = self.run_script("platform-restore.sh", "apply", set_id, "--only", "odoo",
-                                 f"--confirm={set_id}", success=False)
-        self.assertIn("apply n'est pas encore disponible pour : odoo", result.stderr)
-        self.assertFalse((self.root / "backups/.restored").exists())
 
     def test_confirmation_is_required_and_must_match(self):
         result = self.apply("--only", "socle", confirm=False, success=False)
@@ -1211,6 +1228,536 @@ class RestorePlanImagesTest(FakeEngine, PlatformCase):
             self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|restic/*) [ ! -f'))
         result = self.plan(success=False)
         self.assertIn("RESTIC_IMAGE absente", result.stderr)
+
+    def couchdb_set(self):
+        return self.make_set(with_odoo=False, files={
+            "platform.env": self.platform_env,
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+        }, manifest_extra=["attendu=couchdb"])
+
+    def test_suggested_apply_adds_pull_images_when_an_image_must_be_pulled(self):
+        set_id = self.couchdb_set()
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|couchdb@sha256:7*) [ ! -f'))
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertIn(f"--confirm={set_id} --pull-images", result.stderr)
+
+    def test_disk_estimate_says_images_to_fetch_are_not_counted(self):
+        set_id = self.couchdb_set()
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertNotIn("taille non comptée", result.stderr)
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|couchdb@sha256:7*) [ ! -f'))
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertIn("1 image(s) à télécharger ou charger : taille non comptée", result.stderr)
+
+    def test_suggested_apply_has_no_pull_images_when_images_are_present(self):
+        set_id = self.couchdb_set()
+        result = self.run_script("platform-restore.sh", "plan", set_id)
+        self.assertIn(f"--confirm={set_id}\n", result.stderr)
+        self.assertNotIn("--confirm=" + set_id + " --pull-images", result.stderr)
+
+    def wordpress_set(self, site_env):
+        return self.make_set(with_odoo=False, files={
+            "platform.env": self.platform_env,
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": site_env,
+        }, manifest_extra=["attendu=wordpress:blog"])
+
+    def test_site_image_override_is_checked(self):
+        site_image = "wordpress@sha256:" + "9" * 64
+        set_id = self.wordpress_set(f"WP_SITE=blog\nWORDPRESS_IMAGE={site_image}\n")
+        (self.fake / "docker").write_text(
+            self.FAKE_DOCKER.replace('sha256:*) [ ! -f', 'sha256:*|wordpress@sha256:9*) [ ! -f'))
+        result = self.run_script("platform-restore.sh", "plan", set_id, "--only", "wordpress:blog")
+        self.assertIn("image WORDPRESS_IMAGE (site blog) absente", result.stderr)
+        self.assertIn(site_image, result.stderr)
+        self.assertIn("--pull-images", result.stderr)
+
+    def test_site_without_override_adds_no_image(self):
+        set_id = self.wordpress_set("WP_SITE=blog\nWORDPRESS_IMAGE=\n")
+        result = self.run_script("platform-restore.sh", "plan", set_id, "--only", "wordpress:blog")
+        self.assertNotIn("(site blog)", result.stderr)
+        self.assertIn("PRÊT", result.stderr)
+
+
+class RestoreApplyOdooTest(FakeEngine, PlatformCase):
+    """apply --only odoo : PostgreSQL jetable, import, contrôles, puis déplacement (faux docker)."""
+
+    make_set = RestorePlanTest.make_set
+    # Complète le faux docker : conteneur jetable, psql, contrôle des fichiers joints, déplacement.
+    FAKE_ODOO = r"""
+	run)
+		# L'image PostgreSQL crée une base du nom de POSTGRES_USER si POSTGRES_DB n'est pas fixé :
+		# l'import d'un dump --create échoue alors (« database already exists »).
+		case " $* " in *" -d "*) case "$*" in *POSTGRES_DB=postgres*) ;; *) touch "$FAKE_DIR/db-preexists" ;; esac ;; esac
+		case "$*" in *"/list:ro"*) echo "${FAKE_ATTACH:-2 0}" ;; esac
+		case "$*" in *rmdir*)
+			prev=""; last=""
+			for a in "$@"; do prev="$last"; last="$a"; done
+			host=""
+			while [ $# -gt 0 ]; do [ "$1" = -v ] && case "$2" in *:/platform) host="${2%:/platform}" ;; esac; shift; done
+			mkdir -p "$host${last#/platform}"
+			case "$last" in */odoo/postgres) touch "$host${last#/platform}/PG_VERSION" ;; esac ;;
+		esac
+		exit 0 ;;
+	exec)
+		case " $* " in *" -i "*) echo "STDIN $(head -c 12)" >> "$FAKE_DIR/calls.log" ;; esac
+		case "$*" in
+			*pg_isready*) exit 0 ;;
+			*"count(*)"*) echo "${FAKE_MODULES:-3}"; exit 0 ;;
+			*store_fname*) cat "$FAKE_DIR/attachments" 2> /dev/null; exit 0 ;;
+			*ON_ERROR_STOP*)
+				[ ! -f "$FAKE_DIR/db-preexists" ] || { echo 'ERROR:  database "odoo" already exists' >&2; exit 3; }
+				exit 0 ;;
+			*"-d postgres"*) [ -f "$FAKE_DIR/globals.out" ] && cat "$FAKE_DIR/globals.out"; exit 0 ;;
+		esac
+		exit 0 ;;
+	stop | rm) exit 0 ;;
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)", self.FAKE_ODOO + "\tcompose)", 1)
+        (self.fake / "docker").write_text(script)
+        (self.fake / "attachments").write_text("ab/ab12\ncd/cd34\n")
+        self.set_id = self.make_set(files={"odoo/db-second.sql": "dump2"}, manifest_extra=["odoo_database=second"])
+        # Le socle est déjà restauré (le faux moteur n'extrait aucune archive) : secret et témoin en place.
+        (self.root / "secrets/odoo").mkdir(parents=True, exist_ok=True)
+        (self.root / "secrets/odoo/postgres_password").write_text("x\n")
+        (self.root / "backups").mkdir(exist_ok=True)
+        (self.root / "backups/.restored").write_text("20261001T000000Z\tsocle\t2026-10-01T00:00:00Z\n")
+
+    def apply(self, *components, success=True):
+        return self.run_script("platform-restore.sh", "apply", self.set_id, "--only", ",".join(components),
+                               f"--confirm={self.set_id}", success=success)
+
+    def log_text(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_odoo_is_restored_in_a_throwaway_postgres_then_moved_in_place(self):
+        result = self.apply("odoo")
+        self.assertIn("Odoo : rôles", result.stderr)
+        self.assertIn("composant=odoo\tresultat=SUCCÈS", self.log_text())
+        self.assertIn(f"{self.set_id}\todoo\t", (self.root / "backups/.restored").read_text())
+        self.assertTrue((self.root / "odoo/postgres/PG_VERSION").exists())
+        calls = self.calls()
+        # PostgreSQL jetable : sans réseau, avec l'utilisateur et le secret de l'ensemble, jamais par Compose.
+        self.assertRegex(calls, r"run -d .*--network none .*POSTGRES_USER=odoo")
+        # Même réglage que le Compose : aucune base du nom de l'utilisateur n'est créée à l'avance.
+        self.assertIn("POSTGRES_DB=postgres", calls)
+        self.assertNotIn("compose", calls)
+        # Rôles, puis chaque base, dans l'ordre ; puis arrêt et suppression du conteneur.
+        self.assertLess(calls.index("STDIN roles"), calls.index("STDIN dump"))
+        self.assertIn("STDIN dump2", calls)
+        self.assertLess(calls.index("STDIN dump2"), calls.index("\nstop "))
+        self.assertLess(calls.index("\nstop "), calls.index("\nrm "))
+
+    def test_role_already_exists_for_the_postgres_user_is_tolerated(self):
+        (self.fake / "globals.out").write_text('ERROR:  role "odoo" already exists\n')
+        self.apply("odoo")
+        self.assertIn("composant=odoo\tresultat=SUCCÈS", self.log_text())
+
+    def test_other_role_error_fails_without_placing_anything(self):
+        (self.fake / "globals.out").write_text('ERROR:  syntax error at or near "ROLE"\n')
+        result = self.apply("odoo", success=False)
+        self.assertIn("import des rôles en erreur", result.stderr)
+        self.assertIn("composant=odoo\tresultat=ÉCHEC", self.log_text())
+        self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
+        self.assertNotIn("\todoo\t", (self.root / "backups/.restored").read_text())
+        # Le conteneur jetable est supprimé même en cas d'échec.
+        self.assertIn("\nrm ", self.calls())
+
+    def test_database_without_installed_modules_is_refused(self):
+        self.env["FAKE_MODULES"] = "0"
+        result = self.apply("odoo", success=False)
+        self.assertIn("aucun module installé", result.stderr)
+        self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
+
+    def test_missing_attachments_are_refused(self):
+        self.env["FAKE_ATTACH"] = "5 2"
+        result = self.apply("odoo", success=False)
+        self.assertIn("2/5 fichiers joints absents du filestore", result.stderr)
+        self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
+        self.assertIn("composant=odoo\tresultat=ÉCHEC", self.log_text())
+
+    def test_non_blank_filestore_or_addons_is_refused_before_any_write(self):
+        (self.root / "odoo/filestore/x").write_text("x")
+        result = self.apply("odoo", success=False)
+        self.assertIn(f"cible non vierge : {self.root}/odoo/filestore n'est pas vide", result.stderr)
+        (self.root / "odoo/filestore/x").unlink()
+        (self.root / "odoo/addons/y").write_text("y")
+        result = self.apply("odoo", success=False)
+        self.assertIn(f"cible non vierge : {self.root}/odoo/addons n'est pas vide", result.stderr)
+        self.assertNotIn("\todoo\t", (self.root / "backups/.restored").read_text())
+        self.assertNotIn("run -d", self.calls())
+
+    def test_odoo_needs_the_socle_first(self):
+        (self.root / "backups/.restored").unlink()
+        result = self.apply("odoo", success=False)
+        self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
+
+
+class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
+    """apply --only wordpress:<site> : MariaDB jetable commune, import par site, puis déplacement (faux docker)."""
+
+    make_set = RestorePlanTest.make_set
+    FAKE_WP = r"""
+	run)
+		case "$*" in *rmdir*)
+			last=""
+			for a in "$@"; do last="$a"; done
+			host=""
+			while [ $# -gt 0 ]; do [ "$1" = -v ] && case "$2" in *:/platform) host="${2%:/platform}" ;; esac; shift; done
+			mkdir -p "$host${last#/platform}"
+			case "$last" in */mariadb/data) touch "$host${last#/platform}/ibdata1" ;; esac ;;
+		esac
+		exit 0 ;;
+	exec)
+		case "$*" in
+			*mariadb-admin*) exit 0 ;;
+			*information_schema*) echo "${FAKE_TABLES:-40}"; exit 0 ;;
+			*siteurl*) echo "${FAKE_SITEURL-http://blog.test/}"; exit 0 ;;
+			*"-e MYSQL_PWD"*) [ -z "$FAKE_IMPORT_FAIL" ] || exit 1 ;;
+		esac
+		case " $* " in *" -i "*) echo "STDIN $(head -c 12)" >> "$FAKE_DIR/calls.log" ;; esac
+		exit 0 ;;
+	stop | rm) exit 0 ;;
+"""
+
+    def site_files(self, site, extra_env=""):
+        return {
+            f"wordpress/{site}/db.sql": f"dumpdata-{site}", f"wordpress/{site}/grants.sql": f"grants-{site}",
+            f"wordpress/{site}/html.tar": "tar",
+            f"wordpress/{site}/site.env": (f"WP_SITE={site}\nWP_DB_NAME=wp_{site}\nWP_DB_USER=wp_{site}\n"
+                                          f"WP_TABLE_PREFIX=wp_\nWP_DOMAINS={site}.test\n{extra_env}"),
+        }
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)", self.FAKE_WP + "\tcompose)", 1)
+        (self.fake / "docker").write_text(script)
+        self.set_id = self.make_set(with_odoo=False, files=self.site_files("blog"),
+                                    manifest_extra=["attendu=wordpress:blog"])
+        # Le socle est déjà restauré (le faux moteur n'extrait aucune archive) : secrets et témoin en place.
+        for relative in ("secrets/mariadb/root_password", "secrets/wordpress/blog/db_password"):
+            (self.root / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / relative).write_text("x\n")
+        (self.root / "backups").mkdir(exist_ok=True)
+        (self.root / "backups/.restored").write_text("20261001T000000Z\tsocle\t2026-10-01T00:00:00Z\n")
+
+    def apply(self, *components, success=True):
+        return self.run_script("platform-restore.sh", "apply", self.set_id, "--only", ",".join(components),
+                               f"--confirm={self.set_id}", success=success)
+
+    def log_text(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def assertNothingPlaced(self):
+        self.assertFalse((self.root / "mariadb/data/ibdata1").exists())
+        self.assertFalse((self.root / "wordpress/blog/site.env").exists())
+        self.assertNotIn("wordpress:blog", (self.root / "backups/.restored").read_text())
+
+    def test_site_is_restored_in_a_throwaway_mariadb_then_moved_in_place(self):
+        result = self.apply("wordpress:blog")
+        self.assertIn("WordPress blog : 40 tables, siteurl http://blog.test/", result.stderr)
+        self.assertIn("composant=wordpress:blog\tresultat=SUCCÈS", self.log_text())
+        self.assertIn(f"{self.set_id}\twordpress:blog\t", (self.root / "backups/.restored").read_text())
+        self.assertTrue((self.root / "mariadb/data/ibdata1").exists())
+        self.assertTrue((self.root / "wordpress/blog/html").is_dir())
+        self.assertIn("WP_DB_NAME=wp_blog", (self.root / "wordpress/blog/site.env").read_text())
+        calls = self.calls()
+        # MariaDB jetable : sans réseau, mot de passe root du secret restauré, jamais par Compose.
+        self.assertRegex(calls, r"run -d .*--network none .*MARIADB_ROOT_PASSWORD_FILE=")
+        self.assertNotIn("compose", calls)
+        # Base, puis utilisateur et droits de la production, puis import avec les seuls droits du site.
+        self.assertLess(calls.index("STDIN CREATE DATA"), calls.index("STDIN grants-blo"))
+        self.assertLess(calls.index("STDIN grants-blo"), calls.index("STDIN dumpdata-bl"))
+        self.assertIn("-e MYSQL_PWD", calls)
+        self.assertLess(calls.index("STDIN dumpdata-bl"), calls.index("\nstop "))
+        self.assertLess(calls.index("\nstop "), calls.index("\nrm "))
+
+    def test_empty_database_is_refused_without_placing_anything(self):
+        self.env["FAKE_TABLES"] = "0"
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("aucune table", result.stderr)
+        self.assertIn("composant=wordpress:blog\tresultat=ÉCHEC", self.log_text())
+        self.assertNothingPlaced()
+        self.assertIn("\nrm ", self.calls())
+
+    def test_missing_siteurl_is_refused_without_placing_anything(self):
+        self.env["FAKE_SITEURL"] = ""
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("option siteurl absente", result.stderr)
+        self.assertNothingPlaced()
+
+    def test_import_error_with_the_site_user_fails_without_placing_anything(self):
+        self.env["FAKE_IMPORT_FAIL"] = "1"
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("WordPress blog : import SQL en erreur", result.stderr)
+        self.assertNothingPlaced()
+
+    def test_initialised_mariadb_is_refused_before_any_write(self):
+        (self.root / "mariadb/data/ibdata1").write_text("x")
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("MariaDB déjà initialisée", result.stderr)
+        self.assertIn("wordpress.sh import", result.stderr)
+        self.assertNotIn("run -d", self.calls())
+
+    def test_all_sites_share_one_throwaway_mariadb(self):
+        self.set_id = self.make_set("20261120T020000Z", with_odoo=False, files={
+            **self.site_files("blog"), **self.site_files("shop")},
+            manifest_extra=["attendu=wordpress:blog", "attendu=wordpress:shop"])
+        (self.root / "secrets/wordpress/shop").mkdir(parents=True)
+        (self.root / "secrets/wordpress/shop/db_password").write_text("x\n")
+        self.apply("wordpress:blog", "wordpress:shop")
+        calls = self.calls()
+        self.assertEqual(calls.count("run -d"), 1)
+        for site in ("blog", "shop"):
+            self.assertTrue((self.root / f"wordpress/{site}/site.env").exists())
+            self.assertIn(f"\twordpress:{site}\t", (self.root / "backups/.restored").read_text())
+            self.assertIn(f"composant=wordpress:{site}\tresultat=SUCCÈS", self.log_text())
+        self.assertLess(calls.index("STDIN dumpdata-bl"), calls.index("STDIN dumpdata-sh"))
+
+    def test_plan_warns_when_only_some_sites_are_selected(self):
+        self.set_id = self.make_set("20261120T020000Z", with_odoo=False, files={
+            **self.site_files("blog"), **self.site_files("shop")},
+            manifest_extra=["attendu=wordpress:blog", "attendu=wordpress:shop"])
+        result = self.run_script("platform-restore.sh", "plan", self.set_id, "--only", "wordpress:blog")
+        self.assertIn("attention : MariaDB n'est restaurée qu'une fois", result.stderr)
+        self.assertIn("shop", result.stderr)
+
+    def test_own_image_of_a_site_is_loaded_by_apply(self):
+        self.set_id = self.make_set("20261121T020000Z", with_odoo=False, manifest_extra=["attendu=wordpress:blog"],
+                                    files=self.site_files("blog", "WORDPRESS_IMAGE=wordpress@sha256:" + "9" * 64 + "\n"))
+        result = self.apply("wordpress:blog")
+        self.assertIn("image WORDPRESS_IMAGE:blog : présente", result.stderr)
+        self.assertIn("image inspect wordpress@sha256:" + "9" * 64, self.calls())
+
+    def test_wordpress_needs_the_socle_first(self):
+        (self.root / "backups/.restored").unlink()
+        result = self.apply("wordpress:blog", success=False)
+        self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
+
+
+class RestoreStartTest(FakeEngine, PlatformCase):
+    """Phase start : démarrage ordonné des composants restaurés (faux docker, aucun moteur)."""
+
+    make_set = RestorePlanTest.make_set
+    FAKE_START = r"""
+	network)
+		case "$2" in inspect) case "$*" in *-db) echo "bridge true" ;; *) echo "bridge false" ;; esac; exit 0 ;; esac
+		exit 0 ;;
+	ps)
+		filter=""
+		for a in "$@"; do case "$a" in name=*) filter="${a#name=^}" ;; esac; done
+		[ -z "$FAKE_RUNNING" ] || echo "$FAKE_RUNNING" | grep "^$filter" || true
+		exit 0 ;;
+	compose)
+		case " $* " in *" up "*) [ -z "$FAKE_UP_FAIL" ] || exit 1; exit 0 ;; esac
+"""
+    CADDYFILE = "{\n\temail ops@example.org\n}\n\nexemple.be, www.exemple.be {\n\treverse_proxy odoo-app:8069\n}\n\nimport /etc/caddy/sites/*.caddy\n"
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)\n", self.FAKE_START, 1)
+        (self.fake / "docker").write_text(script)
+        self.provide_fixtures()
+        self.set_id = self.make_set(files={
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+        }, manifest_extra=["attendu=couchdb", "attendu=wordpress:blog"])
+        (self.root / "wordpress/blog").mkdir(parents=True)
+        (self.root / "wordpress/blog/site.env").write_text("WP_SITE=blog\n")
+        (self.root / "caddy/Caddyfile").write_text(self.CADDYFILE)
+        (self.root / "caddy/sites/blog.caddy").write_text("blog.exemple.be {\n\treverse_proxy wp-blog:80\n}\n")
+        (self.root / "backups").mkdir(exist_ok=True)
+        self.mark("socle", "odoo", "couchdb", "wordpress:blog")
+
+    def mark(self, *components):
+        with (self.root / "backups/.restored").open("a") as stream:
+            for component in components:
+                stream.write(f"{self.set_id}\t{component}\t2026-12-01T00:00:00Z\n")
+
+    def start(self, *components, success=True, confirm=True):
+        extra = [f"--confirm={self.set_id}"] if confirm else []
+        return self.run_script("platform-restore.sh", "start", self.set_id, "--only", ",".join(components),
+                               *extra, success=success)
+
+    def ups(self):
+        return [line for line in self.calls().splitlines() if " up -d --wait" in line]
+
+    def test_components_start_in_order_with_mariadb_before_the_sites_and_caddy_last(self):
+        result = self.start("caddy", "couchdb", "odoo", "wordpress:blog")
+        projects = [line.split("--project-name ")[1].split()[0] for line in self.ups()]
+        self.assertEqual(projects, ["odoo-vps-mariadb", "odoo-vps-wp-blog", "odoo-vps-odoo",
+                                    "odoo-vps-couchdb", "odoo-vps-caddy"])
+        self.assertIn("composant=start:odoo\tresultat=SUCCÈS", (self.root / "backups/restore-runs.log").read_text())
+        self.assertIn("phase verify", result.stderr)
+        calls = self.calls()
+        self.assertNotIn("pull", calls)
+
+    def test_networks_are_ensured_before_anything_starts(self):
+        self.start("odoo")
+        calls = self.calls()
+        self.assertLess(calls.index("network inspect"), calls.index(" up -d --wait"))
+
+    def test_only_and_confirm_are_mandatory(self):
+        result = self.run_script("platform-restore.sh", "start", self.set_id, success=False)
+        self.assertIn("--only obligatoire avec start", result.stderr)
+        result = self.start("odoo", confirm=False, success=False)
+        self.assertIn(f"--confirm={self.set_id}", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_unknown_component_is_refused(self):
+        result = self.start("nimporte", success=False)
+        self.assertIn("composant inconnu", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_component_not_restored_from_this_set_is_refused(self):
+        (self.root / "backups/.restored").write_text(f"{self.set_id}\tsocle\t2026-12-01T00:00:00Z\n")
+        result = self.start("odoo", success=False)
+        self.assertIn("odoo n'a pas été restauré depuis cet ensemble", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_component_already_running_is_refused(self):
+        self.env["FAKE_RUNNING"] = "odoo-vps-odoo-odoo-1"
+        result = self.start("odoo", success=False)
+        self.assertIn("déjà en marche", result.stderr)
+        self.assertEqual(self.ups(), [])
+
+    def test_running_mariadb_is_reused_for_another_site(self):
+        self.env["FAKE_RUNNING"] = "odoo-vps-mariadb-mariadb-1"
+        self.start("wordpress:blog")
+        projects = [line.split("--project-name ")[1].split()[0] for line in self.ups()]
+        self.assertEqual(projects, ["odoo-vps-wp-blog"])
+
+    def test_caddy_shows_the_production_domains_before_starting(self):
+        result = self.start("caddy")
+        self.assertIn("exemple.be", result.stderr)
+        self.assertIn("www.exemple.be", result.stderr)
+        self.assertIn("blog.exemple.be", result.stderr)
+        self.assertIn("certificats", result.stderr)
+
+    def test_start_failure_is_recorded_and_reported(self):
+        self.env["FAKE_UP_FAIL"] = "1"
+        result = self.start("odoo", success=False)
+        self.assertIn("démarrage de odoo en échec", result.stderr)
+        self.assertIn("composant=start:odoo\tresultat=ÉCHEC", (self.root / "backups/restore-runs.log").read_text())
+
+
+class RestoreVerifyTest(FakeEngine, PlatformCase):
+    """Phase verify : conteneurs en marche et une requête HTTP par composant (faux docker, aucun moteur)."""
+
+    make_set = RestorePlanTest.make_set
+    FAKE_VERIFY = r"""
+	ps)
+		filter=""
+		for a in "$@"; do case "$a" in name=*) filter="${a#name=^}" ;; esac; done
+		echo "$FAKE_RUNNING" | grep "^$filter" || true
+		exit 0 ;;
+	run)
+		# Sonde : l'état HTTP est lu dans $FAKE_DIR/http (« motif code »), 404 sinon.
+		while read -r pattern code; do
+			# Comme wget : hors 2xx, la réponse est affichée mais le code de sortie est 8.
+			case "$*" in *"$pattern"*) echo "  HTTP/1.1 $code X"; case "$code" in 2*) exit 0 ;; *) exit 8 ;; esac ;; esac
+		done < "$FAKE_DIR/http"
+		echo "  HTTP/1.1 404 Not Found"
+		exit 8 ;;
+"""
+    RUNNING = "\n".join([
+        "odoo-vps-odoo-odoo-1 Up 2 minutes",
+        "odoo-vps-odoo-postgres-1 Up 3 minutes (healthy)",
+        "odoo-vps-couchdb-couchdb-1 Up 2 minutes (healthy)",
+        "odoo-vps-wp-blog-wordpress-1 Up 3 minutes (healthy)",
+    ])
+    HTTP = ("odoo-app:8069/web/health 200\nodoo-app:8069/web/login 200\n"
+            "couchdb-app:5984/_up 401\nwp-blog/wp-login.php 200\n")
+
+    def setUp(self):
+        super().setUp()
+        self.setup_fake_engine()
+        script = self.FAKE_DOCKER.replace("\tcompose)\n", self.FAKE_VERIFY + "\tcompose)\n", 1)
+        (self.fake / "docker").write_text(script)
+        (self.fake / "http").write_text(self.HTTP)
+        self.env["FAKE_RUNNING"] = self.RUNNING
+        self.env["VERIFY_RETRY_DELAY"] = "0"
+        self.provide_fixtures()
+        self.set_id = self.make_set(files={
+            "couchdb/data.tar": "t", "couchdb/local.tar": "t",
+            "wordpress/blog/db.sql": "d", "wordpress/blog/grants.sql": "g",
+            "wordpress/blog/html.tar": "t", "wordpress/blog/site.env": "WP_SITE=blog\n",
+        }, manifest_extra=["attendu=couchdb", "attendu=wordpress:blog"])
+        (self.root / "wordpress/blog").mkdir(parents=True)
+        (self.root / "wordpress/blog/site.env").write_text("WP_SITE=blog\nWP_DOMAINS=blog.exemple.be www.blog.exemple.be\n")
+
+    ALL = ("odoo", "couchdb", "wordpress:blog")
+
+    def verify(self, *components, success=True):
+        args = ["--only", ",".join(components)] if components else []
+        return self.run_script("platform-restore.sh", "verify", self.set_id, *args, success=success)
+
+    def journal(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_everything_up_and_answering_passes_and_is_journaled(self):
+        result = self.verify(*self.ALL)
+        for component in self.ALL:
+            self.assertIn(f"composant=verify:{component}\tresultat=SUCCÈS", self.journal())
+        self.assertIn("tout est conforme", result.stderr)
+        calls = self.calls()
+        # Sonde sur le réseau proxy (sans Caddy ni DNS), sans téléchargement, avec le domaine du site.
+        self.assertRegex(calls, r"run --rm --pull never --network odoo-vps-proxy --entrypoint wget")
+        self.assertIn("Host: blog.exemple.be", calls)
+        self.assertIn("X-Forwarded-Proto: https", calls)
+        self.assertNotIn("pull ", calls.replace("--pull never", ""))
+
+    def test_failing_http_check_is_reported_but_other_components_are_still_checked(self):
+        (self.fake / "http").write_text(self.HTTP.replace("login 200", "login 500"))
+        result = self.verify(*self.ALL, success=False)
+        self.assertIn("Odoo /web/login : HTTP 500", result.stderr)
+        self.assertIn("composant=verify:odoo\tresultat=ÉCHEC", self.journal())
+        self.assertIn("composant=verify:couchdb\tresultat=SUCCÈS", self.journal())
+        self.assertIn("1 composant(s) en échec", result.stderr)
+
+    def test_missing_or_unhealthy_container_fails(self):
+        self.env["FAKE_RUNNING"] = self.RUNNING.replace("odoo-vps-wp-blog-wordpress-1 Up 3 minutes (healthy)", "")
+        result = self.verify("wordpress:blog", success=False)
+        self.assertIn("WordPress blog : aucun conteneur en marche", result.stderr)
+        self.env["FAKE_RUNNING"] = self.RUNNING.replace("Up 2 minutes (healthy)", "Up 2 minutes (unhealthy)")
+        result = self.verify("couchdb", success=False)
+        self.assertIn("CouchDB : conteneur en mauvaise santé", result.stderr)
+
+    def test_no_http_request_is_made_for_a_component_without_running_containers(self):
+        self.env["FAKE_RUNNING"] = ""
+        result = self.verify("odoo", "couchdb", success=False)
+        self.assertIn("Odoo : aucun conteneur en marche", result.stderr)
+        self.assertIn("2 composant(s) en échec", result.stderr)
+        self.assertNotIn("run --rm", self.calls())
+
+    def test_couchdb_accepts_200_and_401_but_not_a_server_error(self):
+        (self.fake / "http").write_text(self.HTTP.replace("_up 401", "_up 200"))
+        self.verify("couchdb")
+        (self.fake / "http").write_text(self.HTTP.replace("_up 401", "_up 500"))
+        result = self.verify("couchdb", success=False)
+        self.assertIn("CouchDB /_up : HTTP 500", result.stderr)
+
+    def test_only_is_mandatory_and_unknown_component_refused(self):
+        self.assertIn("--only obligatoire avec verify", self.verify(success=False).stderr)
+        self.assertIn("composant inconnu", self.verify("caddy", success=False).stderr)
+
+    def test_verify_changes_nothing_but_the_journal(self):
+        before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        self.verify(*self.ALL)
+        after = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        self.assertEqual(after, sorted(before + ["backups/restore-runs.log"]))
 
 
 if __name__ == "__main__":

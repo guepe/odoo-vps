@@ -64,7 +64,10 @@ Docker engine: it only uses `docker compose config`. Enforces the file and the
 name of each of the three projects, and rejects mutable image references.
 Also validates each WordPress site present (`wordpress/<site>/site.env`): non-empty
 secret, Compose template, immutable WordPress and WP-CLI images.
-Never loads the `.env` as a shell script.
+Never loads the `.env` as a shell script. A required file is reported as
+"absent ou vide" (absent or empty) or, when a directory cannot be traversed by
+the current user (different UID after a restore), as "illisible (accès refusé à
+<directory> …)" (unreadable).
 
 Idempotent and read-only. Returns a non-zero code if the preparation is
 incomplete or invalid. This validation does not confirm the presence of the
@@ -217,25 +220,30 @@ identifier, source, result, duration, details) to
 ## `platform-restore.sh`
 
 Rebuilds the platform on a **blank** server from a backup set, without Komodo
-and without access to the original server. Two phases for now (`start` and
-`verify` will follow), and components restored one at a time: `socle`
-(secrets, `.env`, Caddy), `couchdb`, then `wordpress:<site>` and `odoo` (not
-available for `apply` yet).
+and without access to the original server. Three phases
+(`plan`, `apply`, `start`, `verify`), and components restored one at a time: `socle`
+(secrets, `.env`, Caddy), `couchdb`, `odoo` (PostgreSQL database, filestore,
+addons), then `wordpress:<site>` (the site's database and user in the shared MariaDB, files).
 
 ```bash
-scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
-scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
+scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
+scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>
 ```
 
 `plan` is **read-only**: it checks the checksums, the completeness against the
 manifest, the state **of each component** (blank: no data, no secret outside
 `secrets/backup`, no `odoo-vps-*` container), the required images (present,
 loadable from the set, recoverable from S3 for local IDs, pullable by digest, or
-blocking) and the disk space (twice the set size, an estimate), then prints what
-`apply` would do. Exit code 0 if possible, 1 otherwise.
+blocking, including a site's own image when its `site.env` sets one) and the disk space (twice the set size, an estimate; images to pull or load are
+not counted, the plan says so), then prints what
+`apply` would do, with the command to run (same argument as given to the plan,
+`--pull-images` if an image must be pulled). Exit code 0 if possible, 1 otherwise.
 
 `apply` restores the **files** and loads the images, **without starting or
-stopping any service**. It requires `--only` and `--confirm=<set identifier>`,
+stopping any service** (for `odoo`, see below: a throwaway PostgreSQL with no
+network imports the databases and is then removed: nothing is left running). It requires `--only` and `--confirm=<set identifier>`,
 refuses any non-blank component before writing, and never overwrites anything
 existing: the operator's `secrets/backup` is kept, the previous `.env` is kept as
 `.env.avant-restauration`, the previous Caddyfile as `Caddyfile.avant-restauration`.
@@ -245,6 +253,60 @@ must be restored before the other components. A component already restored from
 this set is skipped (marker `backups/.restored`). No download without
 `--pull-images`, and only `@sha256` references. Result per component in
 `backups/restore-runs.log`. Do not run as root.
+
+**The `odoo` component.** It requires the base restored (the PostgreSQL password
+comes from `secrets/odoo/`) and a blank target: no PostgreSQL data, nothing in
+`odoo/filestore` and `odoo/addons`, no `odoo-vps-odoo-*` container. `apply`
+extracts the filestore and addons into the work folder, starts a throwaway
+PostgreSQL (`docker run`, **no network**, with the set's image, user and secret) on
+a data folder inside that same work folder, imports the roles (the "role of
+`POSTGRES_USER` already exists" error is the only one tolerated) and then each
+database, and checks them: at least one installed module per database, every
+referenced attachment present in the filestore. Only then is the container removed
+and `postgres`, `filestore` and `addons` moved into `odoo/` by rename. On failure,
+`odoo/` stays blank and the throwaway container is removed: it can be run again.
+Odoo itself is never started.
+
+**Component `wordpress:<site>`.** It needs the base restored (MariaDB and per-site
+passwords in `secrets/`). The platform's MariaDB is **shared** by all sites and the
+backup does not contain its data folder (only `db.sql`, `grants.sql`, `html.tar` and
+`site.env` per site): `apply` therefore starts **one** throwaway MariaDB (`docker
+run`, **no network**, the set's image and root password) on a work folder, and
+restores **all the selected sites in a single run** in it. For each site: `CREATE
+DATABASE` in utf8mb4, `grants.sql` (the exact production user and grants), then the
+import of `db.sql` **with that user**, which proves its rights are sufficient;
+checks: at least one table and the `siteurl` option in `<prefix>options`. Startup
+is awaited through a TCP connection, which the temporary initialisation server does
+not accept. Only then is the container removed, and `mariadb/data`, each site's
+`html` and finally its `site.env` (the "site exists" marker) are moved into place by
+rename. The plan refuses an already initialised MariaDB (to add a site to a running
+platform: `wordpress.sh import`) and warns when only some of the set's sites are
+selected. On failure nothing is placed. WordPress itself is never started.
+
+**`start` phase.** Starts the components already restored from the set (marker
+`backups/.restored`), downloading nothing and reading only the set's identifier from
+it: networks (`platform-networks.sh`), MariaDB (if a site is requested and it is not
+running), WordPress sites, Odoo, CouchDB, then Caddy **only** with `--only caddy`.
+Each project is launched with `up -d --wait` (Compose health checks). It requires
+`--only` and `--confirm`, refuses an unknown component, one not restored from this
+set or already running, and never starts `platform-monitor.sh` or cron. For Caddy it
+first prints the domains of the `Caddyfile` and `sites/*.caddy` and warns that real
+certificates will be requested. Journal: one `start:<project>` line per project
+(`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) in `backups/restore-runs.log`. No
+HTTP check: that is the `verify` phase.
+
+**`verify` phase.** Checks the started components, changing nothing (only write: a
+`verify:<component>` line in `backups/restore-runs.log`) and without `--confirm`. For
+each chosen component (`odoo`, `couchdb`, `wordpress:<site>`, with `--only`): its
+containers run and are neither `unhealthy` nor restarting, then an HTTP request goes
+through a probe (the Caddy image's `wget`, no download) on the `odoo-vps-proxy`
+network, **without Caddy or DNS**: Odoo `/web/health` and `/web/login` at 200,
+WordPress `wp-login.php` at 200 (the site's domain as `Host`, `X-Forwarded-Proto:
+https`), CouchDB `/_up` at 200 or 401 (401: production administrator restored,
+anonymous access refused). Up to 15 attempts 2 s apart per request; skipped if the
+containers are not running. Every component is checked, exit code 1 on any failure.
+Limits: the restored CouchDB credentials are hashed, Obsidian synchronisation is still
+to be tried by hand; Caddy, DNS and certificates are not checked.
 
 ## `platform-monitor.sh`
 

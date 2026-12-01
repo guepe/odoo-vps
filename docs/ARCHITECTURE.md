@@ -27,7 +27,8 @@ les scripts dans [SCRIPTS.md](../SCRIPTS.md).
 11. [Monitoring et alertes](#11-monitoring-et-alertes)
 12. [Planification](#12-planification)
 13. [Les scripts et leurs dépendances](#13-les-scripts-et-leurs-dépendances)
-14. [Interface terminal (lecture seule)](#14-interface-terminal-lecture-seule)
+14. [Reprise sur un serveur vierge](#14-reprise-sur-un-serveur-vierge)
+15. [Interface terminal (lecture seule)](#15-interface-terminal-lecture-seule)
 
 ---
 
@@ -532,8 +533,76 @@ flowchart TD
 Les scripts de l'ancienne installation (`legacy/scripts/`) sont indépendants
 de ceux-ci : voir [legacy/README.md](../legacy/README.md).
 
+## 14. Reprise sur un serveur vierge
 
-## 14. Interface terminal (lecture seule)
+Procédure pas à pas : [platform/REPRISE.md](../platform/REPRISE.md). Elle remet la
+plateforme en place **sans l'ancien serveur et sans Komodo**, à partir d'un
+ensemble de sauvegarde S3. Seuls trois éléments doivent exister ailleurs : une
+clé de déploiement du dépôt, les trois secrets de sauvegarde (une clé S3 en
+lecture seule suffit) et la référence de l'image restic.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Opérateur
+    participant V as Serveur vierge
+    participant G as Dépôt Git
+    participant R as restic (image épinglée)
+    participant S as Stockage S3
+
+    O->>V: utilisateur d'exploitation, même UID et GID que l'original
+    V->>G: git clone (clé de déploiement)
+    V->>V: prepare-platform.sh
+    O->>V: secrets/backup (3 fichiers), RESTIC_IMAGE
+    V->>R: platform-fetch.sh list
+    R->>S: instantanés (tag set:identifiant)
+    V->>R: platform-fetch.sh identifiant
+    R->>S: lit l'ensemble
+    V->>V: backups/s3-identifiant, empreintes vérifiées
+    V->>V: platform-restore.sh plan (lecture seule)
+    V->>V: images : docker pull ou load-image
+    V->>V: platform-restore.sh apply, socle, CouchDB, Odoo et WordPress
+    V->>V: platform-restore-test.sh (environnement jetable)
+    V->>V: platform-restore.sh start (sans Caddy)
+    V->>V: platform-restore.sh verify (conteneurs et HTTP)
+    Note over V: pas encore : Caddy, HTTPS, DNS
+```
+
+```mermaid
+flowchart LR
+    subgraph fait["Existe et testé"]
+        direction LR
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>sans Caddy"] --> F6["verify"]
+    end
+    subgraph reste["À écrire"]
+        direction LR
+        R4["Caddy / HTTPS"] --> R5["DNS"]
+    end
+    F6 -.-> R4
+```
+
+Ce qui a été constaté lors d'une reprise réelle sur une VM vierge, et qui explique
+l'ordre des étapes :
+
+- **L'UID de l'opérateur doit être celui du serveur d'origine** : `apply` rétablit
+  les propriétaires d'origine, et `secrets/` est en mode 700.
+- **Le plan lit un ensemble local** : il ne va pas chercher S3. La récupération
+  (`platform-fetch.sh <identifiant>`) est une étape distincte, qui écrit sur disque.
+- **Les images viennent de deux sources** : téléchargement par digest pour celles
+  qui en ont un, rechargement depuis S3 (`load-image`) pour Odoo et PostgreSQL,
+  dont l'image n'a qu'un ID local.
+- **`apply` ne laisse rien en marche.** Il refuse un composant non vierge, n'écrase
+  jamais l'existant, et consigne chaque composant dans `backups/restore-runs.log`.
+  Pour Odoo, un PostgreSQL jetable sans réseau importe les bases dans un dossier de
+  travail, qui est contrôlé puis déplacé en place : en cas d'échec, `odoo/` reste
+  vierge. Pour WordPress, une MariaDB jetable commune restaure tous les
+  sites choisis (la sauvegarde n'en contient pas le dossier de données), puis est
+  posée de la même façon. Les quatre composants sont applicables.
+- **Sur un serveur de test**, ne démarrer ni Caddy (domaines de production,
+  demandes de certificats réelles) ni `platform-monitor.sh` (alertes réelles), et
+  ne jamais lancer `platform-backup.sh` : l'élagage restic est par nom d'hôte.
+
+## 15. Interface terminal (lecture seule)
 
 [`tui/`](../tui/README.md) est une couche d'**observation** posée au-dessus des
 scripts : elle ne contient aucune logique de plateforme. Elle lance trois

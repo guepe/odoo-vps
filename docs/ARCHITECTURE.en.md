@@ -28,7 +28,8 @@ those documents are translated (`*.en.md`).
 11. [Monitoring and alerts](#11-monitoring-and-alerts)
 12. [Scheduling](#12-scheduling)
 13. [The scripts and their dependencies](#13-the-scripts-and-their-dependencies)
-14. [Terminal UI (read-only)](#14-terminal-ui-read-only)
+14. [Recovery on a blank server](#14-recovery-on-a-blank-server)
+15. [Terminal UI (read-only)](#15-terminal-ui-read-only)
 
 ---
 
@@ -533,8 +534,75 @@ flowchart TD
 The legacy install scripts (`legacy/scripts/`) are independent of these: see
 [legacy/README.en.md](../legacy/README.en.md).
 
+## 14. Recovery on a blank server
 
-## 14. Terminal UI (read-only)
+Step-by-step procedure: [platform/REPRISE.en.md](../platform/REPRISE.en.md). It
+brings the platform back **without the old server and without Komodo**, from an
+S3 backup set. Only three things must exist elsewhere: a deploy key for the
+repository, the three backup secrets (a read-only S3 key is enough) and the
+restic image reference.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Operator
+    participant V as Blank server
+    participant G as Git repository
+    participant R as restic (pinned image)
+    participant S as S3 storage
+
+    O->>V: operating user, same UID and GID as the original
+    V->>G: git clone (deploy key)
+    V->>V: prepare-platform.sh
+    O->>V: secrets/backup (3 files), RESTIC_IMAGE
+    V->>R: platform-fetch.sh list
+    R->>S: snapshots (tag set:identifier)
+    V->>R: platform-fetch.sh identifier
+    R->>S: reads the set
+    V->>V: backups/s3-identifier, checksums verified
+    V->>V: platform-restore.sh plan (read-only)
+    V->>V: images: docker pull or load-image
+    V->>V: platform-restore.sh apply, base, CouchDB, Odoo and WordPress
+    V->>V: platform-restore-test.sh (throwaway environment)
+    V->>V: platform-restore.sh start (without Caddy)
+    V->>V: platform-restore.sh verify (containers and HTTP)
+    Note over V: not yet: Caddy, HTTPS, DNS
+```
+
+```mermaid
+flowchart LR
+    subgraph done["Exists and tested"]
+        direction LR
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>no Caddy"] --> F6["verify"]
+    end
+    subgraph todo["To be written"]
+        direction LR
+        R4["Caddy / HTTPS"] --> R5["DNS"]
+    end
+    F6 -.-> R4
+```
+
+What a real recovery on a blank VM showed, and why the steps are in this order:
+
+- **The operator's UID must be the original server's**: `apply` restores the
+  original owners, and `secrets/` is mode 700.
+- **The plan reads a local set**: it does not fetch from S3. Fetching
+  (`platform-fetch.sh <identifier>`) is a separate step that writes to disk.
+- **Images come from two sources**: pull by digest for those that have one,
+  reload from S3 (`load-image`) for Odoo and PostgreSQL, whose image only has a
+  local ID.
+- **`apply` leaves nothing running.** It refuses a non-blank component, never
+  overwrites what exists, and records each component in `backups/restore-runs.log`.
+  For Odoo, a throwaway PostgreSQL with no network imports the databases into a work
+  folder, which is checked and then moved into place: on failure `odoo/` stays
+  blank. For WordPress, one shared throwaway MariaDB restores all the selected sites
+  (the backup does not contain its data folder) and is then placed the same way. All
+  four components can be applied.
+- **On a test server**, start neither Caddy (production domains, real certificate
+  requests) nor `platform-monitor.sh` (real alerts), and never run
+  `platform-backup.sh`: restic pruning is per host name.
+
+## 15. Terminal UI (read-only)
 
 [`tui/`](../tui/README.md) (French only) is an **observation** layer on top of
 the scripts: it holds no platform logic. It runs three existing scripts with an

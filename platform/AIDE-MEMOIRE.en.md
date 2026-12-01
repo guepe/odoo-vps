@@ -91,6 +91,29 @@ tail -50 ~/platform-backup.log                         # nightly backup log
 Before any risky operation (image update, module update, import): run a
 manual backup first.
 
+## Recovery on a blank server
+
+Full procedure and pitfalls: [REPRISE.en.md](REPRISE.en.md). Operator with the
+old server's UID, repository cloned, `secrets/backup/` in place, then:
+
+```bash
+scripts/platform-image.sh "$R" RESTIC_IMAGE restic/restic:0.18.1   # once: restic image
+scripts/platform-fetch.sh "$R" list                    # the identifier is in the set:<identifier> tag
+scripts/platform-fetch.sh "$R" <identifier>            # writes backups/s3-<identifier>/
+scripts/platform-restore.sh "$R" plan s3-<identifier>  # read-only: checksums, images, space
+docker pull <image>@sha256:<digest>                    # image with a digest (listed by the plan)
+scripts/platform-fetch.sh "$R" load-image sha256:<ID>  # local-ID image: Odoo, PostgreSQL
+scripts/platform-restore.sh "$R" apply s3-<identifier> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifier> [--pull-images]
+scripts/platform-restore.sh "$R" start s3-<identifier> --only wordpress:<site>,odoo,couchdb --confirm=<identifier>   # starts, no Caddy
+scripts/platform-restore.sh "$R" verify s3-<identifier> --only wordpress:<site>,odoo,couchdb   # containers + HTTP, no Caddy or DNS
+scripts/check-platform.sh "$R"                         # only after the base is restored
+scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifier>"   # throwaway Odoo, WordPress, CouchDB
+```
+
+On a test server: read-only S3 key, no `platform-backup.sh`, no Caddy, no
+`platform-monitor.sh`. `apply` starts no service; `start` starts what is restored, Caddy
+only with `--only caddy` (avoid it on a test server).
+
 ## Monitoring and scheduled tasks
 
 ```bash

@@ -64,7 +64,10 @@ Docker : utilise uniquement `docker compose config`. Impose le fichier et le
 nom de chacun des trois projets et rejette les références d'images mutables.
 Valide aussi chaque site WordPress présent (`wordpress/<site>/site.env`) :
 secret non vide, modèle Compose, images WordPress et WP-CLI immuables.
-Ne charge jamais le `.env` comme un script shell.
+Ne charge jamais le `.env` comme un script shell. Un fichier requis est signalé
+« absent ou vide » ou, si un dossier n'est pas traversable pour l'utilisateur
+courant (UID différent après une restauration), « illisible (accès refusé à
+<dossier> …) ».
 
 Idempotent et en lecture seule. Retourne un code non nul si la préparation
 est incomplète ou invalide. Cette validation ne confirme pas la présence des
@@ -221,26 +224,32 @@ identifiant, source, résultat, durée, détails) à
 ## `platform-restore.sh`
 
 Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
-sauvegarde, sans Komodo ni accès au serveur d'origine. Deux phases pour
-l'instant (`start` et `verify` suivront), et des composants restaurés un par un :
-`socle` (secrets, `.env`, Caddy), `couchdb`, puis `wordpress:<site>` et `odoo`
-(pas encore disponibles pour `apply`).
+sauvegarde, sans Komodo ni accès au serveur d'origine. Trois phases
+(`plan`, `apply`, `start`, `verify`), et des composants restaurés un par un :
+`socle` (secrets, `.env`, Caddy), `couchdb`, `odoo` (base PostgreSQL, filestore,
+addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB commune, fichiers).
 
 ```bash
-scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb]
-scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
+scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
+scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
+scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>
 ```
 
 `plan` est en **lecture seule** : il vérifie les empreintes, la complétude d'après
 le manifeste, l'état **de chaque composant** (vierge : ni données, ni secret hors
 `secrets/backup`, ni conteneur `odoo-vps-*`), les images nécessaires (présente,
 chargeable depuis l'ensemble, récupérable depuis S3 pour les IDs locaux,
-téléchargeable par digest, ou bloquante) et l'espace disque (2 fois la taille de
-l'ensemble, estimation), puis affiche ce que `apply` ferait. Code 0 si c'est
-possible, 1 sinon.
+téléchargeable par digest, ou bloquante, y compris l'image propre à un site
+quand son `site.env` en fixe une) et l'espace disque (2 fois la taille de
+l'ensemble, estimation ; les images à télécharger ou charger ne sont pas
+comptées, le plan le signale), puis affiche ce que `apply` ferait, avec la commande à
+lancer (même argument que celui donné au plan, `--pull-images` si une image est
+à télécharger). Code 0 si c'est possible, 1 sinon.
 
 `apply` restaure les **fichiers** et charge les images, **sans démarrer ni arrêter
-aucun service**. Il exige `--only` et `--confirm=<identifiant de l'ensemble>`,
+aucun service** (pour `odoo`, voir plus bas : un PostgreSQL jetable, sans réseau,
+importe les bases puis est supprimé : rien ne reste en marche). Il exige `--only` et `--confirm=<identifiant de l'ensemble>`,
 refuse tout composant non vierge avant d'écrire, et n'écrase jamais l'existant :
 `secrets/backup` fourni par l'opérateur est conservé, l'ancien `.env` est gardé
 sous `.env.avant-restauration`, l'ancien Caddyfile sous
@@ -251,6 +260,62 @@ composants. Un composant déjà restauré depuis cet ensemble est ignoré (témo
 `backups/.restored`). Aucun téléchargement sans `--pull-images`, et seulement des
 références `@sha256`. Résultat par composant dans `backups/restore-runs.log`.
 Ne pas lancer en root.
+
+**Composant `odoo`.** Il exige le socle restauré (le mot de passe PostgreSQL vient
+de `secrets/odoo/`) et une cible vierge : ni données PostgreSQL, ni contenu dans
+`odoo/filestore` et `odoo/addons`, ni conteneur `odoo-vps-odoo-*`. `apply` extrait
+filestore et addons dans le dossier de travail, lance un PostgreSQL jetable
+(`docker run`, **sans réseau**, avec l'image, l'utilisateur et le secret de
+l'ensemble) sur un dossier de données de ce même dossier de travail, y importe les
+rôles (l'erreur « le rôle de `POSTGRES_USER` existe déjà » est la seule tolérée)
+puis chaque base, et les contrôle : au moins un module installé par base, chaque
+fichier joint référencé présent dans le filestore. Ensuite seulement le conteneur
+est supprimé et `postgres`, `filestore` et `addons` sont déplacés dans `odoo/` par
+renommage. En cas d'échec, `odoo/` reste vierge et le conteneur jetable est
+supprimé : on peut relancer. Odoo lui-même n'est jamais démarré.
+
+**Composant `wordpress:<site>`.** Il exige le socle restauré (mots de passe MariaDB et
+de chaque site dans `secrets/`). La MariaDB de la plateforme est **commune** à tous
+les sites et la sauvegarde n'en contient pas le dossier de données (seulement `db.sql`,
+`grants.sql`, `html.tar` et `site.env` par site) : `apply` lance donc **une** MariaDB
+jetable (`docker run`, **sans réseau**, image et mot de passe root de l'ensemble) sur
+un dossier de travail, et y restaure **tous les sites choisis en une seule exécution**.
+Pour chaque site : `CREATE DATABASE` en utf8mb4, `grants.sql` (l'utilisateur et les
+droits exacts de la production), puis import de `db.sql` **avec cet utilisateur**, ce
+qui prouve que ses droits suffisent ; contrôles : au moins une table et l'option
+`siteurl` dans `<préfixe>options`. L'attente du démarrage se fait par une connexion
+TCP, que le serveur temporaire de l'initialisation n'accepte pas. Ensuite seulement le
+conteneur est supprimé, puis `mariadb/data`, le `html` de chaque site et enfin son
+`site.env` (témoin « site présent ») sont posés par renommage. Le plan refuse une
+MariaDB déjà initialisée (pour ajouter un site à une plateforme en marche : `wordpress.sh
+import`) et avertit si seule une partie des sites de l'ensemble est choisie. En cas
+d'échec, rien n'est posé. WordPress lui-même n'est jamais démarré.
+
+**Phase `start`.** Démarre les composants déjà restaurés depuis l'ensemble (témoin
+`backups/.restored`), sans rien télécharger ni lire de l'ensemble que son identifiant :
+réseaux (`platform-networks.sh`), MariaDB (si un site est demandé et qu'elle ne tourne
+pas), sites WordPress, Odoo, CouchDB, puis Caddy **seulement** avec `--only caddy`.
+Chaque projet est lancé par `up -d --wait` (contrôles de santé Compose). Elle exige
+`--only` et `--confirm`, refuse un composant inconnu, non restauré depuis cet ensemble
+ou déjà en marche, et ne démarre jamais `platform-monitor.sh` ni le cron. Pour Caddy,
+elle affiche d'abord les domaines du `Caddyfile` et de `sites/*.caddy` et prévient
+que de vrais certificats seront demandés. Journal : une ligne `start:<projet>` par
+projet (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) dans
+`backups/restore-runs.log`. Aucun contrôle HTTP : c'est la phase `verify`.
+
+**Phase `verify`.** Contrôle les composants démarrés, sans rien modifier (seule écriture :
+une ligne `verify:<composant>` dans `backups/restore-runs.log`) ni exiger `--confirm`.
+Pour chaque composant choisi (`odoo`, `couchdb`, `wordpress:<site>`, avec `--only`) :
+ses conteneurs tournent et ne sont ni `unhealthy` ni en redémarrage, puis une requête
+HTTP passe par une sonde (`wget` de l'image Caddy, sans téléchargement) sur le réseau
+`odoo-vps-proxy`, **sans Caddy ni DNS** : Odoo `/web/health` et `/web/login` à 200,
+WordPress `wp-login.php` à 200 (domaine du site en `Host`, `X-Forwarded-Proto: https`),
+CouchDB `/_up` à 200 ou 401 (401 : administrateur de la production restauré, accès
+anonyme refusé). Jusqu'à 15 essais espacés de 2 s par requête ; sautée si les
+conteneurs ne tournent pas. Tous les composants sont contrôlés, code de sortie 1 au
+moindre échec. Limites : les identifiants CouchDB restaurés sont hachés, la
+synchronisation Obsidian reste à essayer à la main ; Caddy, DNS et certificats ne sont
+pas vérifiés.
 
 ## `platform-monitor.sh`
 

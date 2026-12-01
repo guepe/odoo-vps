@@ -11,21 +11,41 @@ set -euo pipefail
 # Composants (restaurés un par un, dans cet ordre) :
 #   socle           secrets, .env commun, Caddy (configuration, certificats)
 #   couchdb         données et réglages CouchDB
-#   wordpress:<site>, odoo   (pas encore disponibles pour apply)
+#   odoo            base PostgreSQL (rôles, bases), filestore, addons
+#   wordpress:<site>   base et utilisateur du site (MariaDB commune), fichiers
 #
 # Phases :
 #   plan   LECTURE SEULE. Vérifie l'ensemble (empreintes, complétude), l'état
 #          de chaque composant (doit être vierge), les images, l'espace disque,
 #          puis affiche ce que apply ferait. Code de sortie 0 si possible, 1 sinon.
 #   apply  Restaure les FICHIERS des composants choisis et charge les images
-#          nécessaires. Ne démarre et n'arrête aucun service. Exige --only et
+#          nécessaires. Ne démarre et n'arrête aucun service (pour Odoo, un
+#          PostgreSQL jetable sans réseau importe les bases, puis est supprimé :
+#          rien ne reste en marche). Exige --only et
 #          --confirm=<identifiant de l'ensemble>. Un composant déjà restauré
 #          depuis cet ensemble est ignoré (témoin <racine>/backups/.restored).
+#
+#   start  Démarre les composants déjà restaurés depuis cet ensemble (témoin
+#          backups/.restored), sans rien télécharger : réseaux, MariaDB, sites
+#          WordPress, Odoo, CouchDB, puis Caddy seulement s'il est demandé
+#          (--only caddy : vrais certificats pour les domaines de l'ensemble).
+#          Exige --only et --confirm. Refuse un composant déjà en marche. Attend
+#          les contrôles de santé Compose ; aucun contrôle HTTP (phase verify).
+#
+#   verify Contrôle les composants démarrés : conteneurs en marche et sains, puis
+#          une requête HTTP par composant (Odoo /web/health et /web/login,
+#          WordPress wp-login.php, CouchDB /_up : 200 ou 401), par une sonde sur le
+#          réseau Docker (ni Caddy, ni DNS). Exige --only (odoo, couchdb,
+#          wordpress:<site>), ne modifie rien (seul le journal), code 1 au moindre
+#          échec. Caddy, DNS et certificats ne sont pas vérifiés.
 #
 # Usage :
 #   scripts/platform-restore.sh <racine> plan  <latest|identifiant|chemin> [--only c1,c2]
 #   scripts/platform-restore.sh <racine> apply <latest|identifiant|chemin> --only c1,c2 \
 #       --confirm=<identifiant> [--pull-images]
+#   scripts/platform-restore.sh <racine> start <latest|identifiant|chemin> --only c1,c2 \
+#       --confirm=<identifiant>
+#   scripts/platform-restore.sh <racine> verify <latest|identifiant|chemin> --only c1,c2
 #   latest      : dernier ensemble local complet
 #   identifiant : ensemble local <racine>/backups/<id>
 #   chemin      : ensemble récupéré par scripts/platform-fetch.sh
@@ -44,9 +64,9 @@ LOG_PREFIX="platform-restore"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-AVAILABLE_APPLY="socle couchdb"
+AVAILABLE_APPLY="socle couchdb odoo wordpress"
 usage() {
-	die "usage : scripts/platform-restore.sh <racine> plan|apply <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
+	die "usage : scripts/platform-restore.sh <racine> plan|apply|start|verify <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
 }
 
 [[ $# -ge 3 ]] || usage
@@ -55,8 +75,8 @@ PHASE="$2"
 SET_ARG="$3"
 shift 3
 case "${PHASE}" in
-	plan | apply) ;;
-	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply)" ;;
+	plan | apply | start | verify) ;;
+	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply, start, verify)" ;;
 esac
 ONLY=""
 CONFIRM=""
@@ -71,7 +91,7 @@ while [[ $# -gt 0 ]]; do
 			ONLY="${1#--only=}"
 			shift ;;
 		--confirm=*)
-			[[ "${PHASE}" == "apply" ]] || die "--confirm ne s'utilise qu'avec apply"
+			[[ "${PHASE}" == "apply" || "${PHASE}" == "start" ]] || die "--confirm ne s'utilise qu'avec apply ou start"
 			CONFIRM="${1#--confirm=}"
 			shift ;;
 		--pull-images)
@@ -95,6 +115,191 @@ fi
 SET="$(cd "${SET}" && pwd -P)"
 MANIFEST="${SET}/manifest.txt"
 SET_ID="$(get_var "${MANIFEST}" id)"
+
+# =====================================================================
+# start : démarre les composants déjà restaurés depuis cet ensemble.
+# Ne lit rien de l'ensemble que son identifiant (les empreintes ont été
+# contrôlées par plan et apply). Ordre : réseaux, MariaDB, sites WordPress,
+# Odoo, CouchDB, puis Caddy, seulement s'il est demandé.
+# =====================================================================
+start_component_restored() {
+	local marker="$1"
+	[[ -f "${ROOT}/backups/.restored" ]] || return 1
+	awk -F'\t' -v id="${SET_ID}" -v c="${marker}" '$1 == id && $2 == c { found = 1 } END { exit !found }' \
+		"${ROOT}/backups/.restored"
+}
+start_running() {
+	docker ps --filter "name=^$1" --format '{{.Names}}' | tr '\n' ' '
+}
+# Domaines servis par Caddy : adresses de site (lignes « adresse {  ») du Caddyfile et de sites/*.caddy.
+caddy_domains() {
+	awk '/^[^ \t#}({]/ && /\{[ \t]*$/ { sub(/[ \t]*\{[ \t]*$/, ""); gsub(/,[ \t]*/, " "); print }' \
+		"${ROOT}/caddy/Caddyfile" "${ROOT}"/caddy/sites/*.caddy 2> /dev/null | tr '\n' ' '
+}
+start_record() {
+	printf '%s\tensemble=%s\tcomposant=start:%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"${SET_ID}" "$1" "$2" >> "${ROOT}/backups/restore-runs.log"
+}
+start_up() {
+	local label="$1"
+	shift
+	log "démarrage de ${label}"
+	if ! "$@" up -d --wait > /dev/null 2>&1; then
+		start_record "${label}" "ÉCHEC"
+		die "démarrage de ${label} en échec (docker compose logs : projet odoo-vps-${label})"
+	fi
+	start_record "${label}" "SUCCÈS"
+}
+phase_start() {
+	local comp site project running sites="" want_odoo=0 want_couch=0 want_caddy=0 want_maria=0 domains
+	[[ "$(id -u)" -ne 0 ]] || die "ne pas lancer avec sudo ni en root : utiliser l'utilisateur du groupe docker"
+	[[ -n "${ONLY}" ]] || die "--only obligatoire avec start (composants : odoo, couchdb, wordpress:<site>, caddy)"
+	require_docker
+	for comp in ${ONLY//,/ }; do
+		case "${comp}" in
+			odoo) want_odoo=1; project=odoo ;;
+			couchdb) want_couch=1; project=couchdb ;;
+			caddy) want_caddy=1; project=caddy ;;
+			wordpress:?*)
+				sites="${sites:+${sites} }${comp#wordpress:}"
+				want_maria=1
+				project="wp-${comp#wordpress:}"
+				[[ -f "$(site_env "${comp#wordpress:}")" ]] || die "site WordPress ${comp#wordpress:} absent (${ROOT}/wordpress/${comp#wordpress:}/site.env)" ;;
+			*) die "composant inconnu : ${comp} (démarrables : odoo, couchdb, wordpress:<site>, caddy)" ;;
+		esac
+		if [[ "${comp}" == caddy ]]; then
+			start_component_restored socle || die "caddy : le socle n'a pas été restauré depuis cet ensemble (backups/.restored)"
+		else
+			start_component_restored "${comp}" || die "${comp} n'a pas été restauré depuis cet ensemble (backups/.restored)"
+		fi
+		running="$(start_running "odoo-vps-${project}-")"
+		[[ -z "${running}" ]] || die "${comp} est déjà en marche (${running% }) : start ne redémarre rien"
+	done
+	if [[ "${want_caddy}" -eq 1 ]]; then
+		[[ -f "${ROOT}/caddy/Caddyfile" && -n "$(env_var CADDY_IMAGE)" ]] || die "caddy : Caddyfile ou CADDY_IMAGE absent"
+		domains="$(caddy_domains)"
+		log "attention : Caddy va demander de vrais certificats pour : ${domains:-aucun domaine détecté}"
+		log "attention : sur un serveur de test, ces domaines sont ceux de la production"
+	fi
+	[[ "${CONFIRM}" == "${SET_ID}" ]] \
+		|| die "confirmation requise : relancer avec --confirm=${SET_ID} (après avoir lu ce qui précède)"
+
+	"${SCRIPT_DIR}/platform-networks.sh" > /dev/null
+	if [[ "${want_maria}" -eq 1 && -z "$(start_running odoo-vps-mariadb-)" ]]; then
+		start_up mariadb platform_compose mariadb
+	fi
+	for site in ${sites}; do
+		start_up "wp-${site}" wp_compose "${site}"
+	done
+	[[ "${want_odoo}" -eq 0 ]] || start_up odoo platform_compose odoo
+	[[ "${want_couch}" -eq 0 ]] || start_up couchdb platform_compose couchdb
+	[[ "${want_caddy}" -eq 0 ]] || start_up caddy platform_compose caddy
+	log "terminé : composants démarrés (${ONLY}), conteneurs sains selon leurs contrôles Compose. Aucun contrôle HTTP ici : lancer la phase verify."
+}
+if [[ "${PHASE}" == "start" ]]; then
+	phase_start
+	exit 0
+fi
+
+# =====================================================================
+# verify : les composants démarrés tournent et répondent. Rien n'est modifié
+# (seule écriture : le journal). Les requêtes passent par une sonde sur le
+# réseau Docker de la plateforme : ni Caddy, ni DNS. Chaque composant : ses
+# conteneurs en marche et sains, puis une requête HTTP (sautée si les conteneurs
+# ne vont pas : elle ne peut pas répondre).
+# =====================================================================
+COMP_OK=1
+verify_problem() {
+	COMP_OK=0
+	log "ÉCHEC : $*"
+}
+verify_running() {
+	local label="$1" prefix="$2" lines
+	lines="$(docker ps --filter "name=^${prefix}" --format '{{.Names}} {{.Status}}')"
+	if [[ -z "${lines}" ]]; then
+		verify_problem "${label} : aucun conteneur en marche (${prefix}*)"
+		return 1
+	elif grep -qE 'unhealthy|Restarting' <<< "${lines}"; then
+		verify_problem "${label} : conteneur en mauvaise santé ($(grep -E 'unhealthy|Restarting' <<< "${lines}" | head -n 1))"
+		return 1
+	else
+		log "${label} : conteneurs en marche"
+	fi
+}
+# verify_http <libellé> <url> <codes acceptés> [arguments wget] : jusqu'à 15 essais.
+# wget sort en erreur hors 2xx (401 compris) : le code HTTP se lit dans sa sortie, pas dans son statut.
+verify_http() {
+	local label="$1" url="$2" accepted="$3" code="" attempt
+	shift 3
+	for attempt in $(seq 1 15); do
+		code="$(docker run --rm --pull never --network odoo-vps-proxy --entrypoint wget "$(env_var CADDY_IMAGE)" \
+			-q -S -O /dev/null -T 10 "$@" "${url}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}' || true)"
+		case " ${accepted} " in
+			*" ${code} "*) log "${label} : HTTP ${code}"; return 0 ;;
+		esac
+		sleep "${VERIFY_RETRY_DELAY:-2}"
+	done
+	verify_problem "${label} : HTTP ${code} (attendu : ${accepted})"
+}
+verify_component() {
+	local comp="$1" site domain
+	COMP_OK=1
+	case "${comp}" in
+		odoo)
+			verify_running "Odoo" odoo-vps-odoo- && {
+				verify_http "Odoo /web/health" "http://odoo-app:8069/web/health?db_server_status=1" 200
+				verify_http "Odoo /web/login" "http://odoo-app:8069/web/login" 200
+			} ;;
+		couchdb)
+			# 401 : l'administrateur de la production est restauré, l'accès anonyme est refusé.
+			verify_running "CouchDB" odoo-vps-couchdb- \
+				&& verify_http "CouchDB /_up" "http://couchdb-app:5984/_up" "200 401" ;;
+		wordpress:*)
+			site="${comp#wordpress:}"
+			domain="$(get_var "$(site_env "${site}")" WP_DOMAINS)"
+			domain="${domain%% *}"
+			domain="${domain#*://}"
+			domain="${domain%%/*}"
+			verify_running "WordPress ${site}" "odoo-vps-wp-${site}-" \
+				&& verify_http "WordPress ${site} wp-login.php" "http://wp-${site}/wp-login.php" 200 \
+					--header "Host: ${domain}" --header "X-Forwarded-Proto: https" ;;
+	esac
+	if [[ "${COMP_OK}" -eq 1 ]]; then
+		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=SUCCÈS\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \
+			>> "${ROOT}/backups/restore-runs.log"
+	else
+		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=ÉCHEC\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \
+			>> "${ROOT}/backups/restore-runs.log"
+	fi
+}
+phase_verify() {
+	local comp failed=0
+	[[ -n "${ONLY}" ]] || die "--only obligatoire avec verify (composants : odoo, couchdb, wordpress:<site>)"
+	require_docker
+	[[ -n "$(env_var CADDY_IMAGE)" ]] || die "CADDY_IMAGE absent du .env : la sonde HTTP en a besoin"
+	for comp in ${ONLY//,/ }; do
+		case "${comp}" in
+			odoo | couchdb) ;;
+			wordpress:?*) [[ -f "$(site_env "${comp#wordpress:}")" ]] || die "site WordPress ${comp#wordpress:} absent (${ROOT}/wordpress/${comp#wordpress:}/site.env)" ;;
+			*) die "composant inconnu : ${comp} (vérifiables : odoo, couchdb, wordpress:<site>)" ;;
+		esac
+	done
+	for comp in ${ONLY//,/ }; do
+		log "=== vérification de ${comp} ==="
+		verify_component "${comp}"
+		[[ "${COMP_OK}" -eq 1 ]] || failed=$((failed + 1))
+	done
+	if [[ "${failed}" -eq 0 ]]; then
+		log "tout est conforme : conteneurs en marche, services qui répondent (Caddy, DNS et certificats non vérifiés)"
+	else
+		log "${failed} composant(s) en échec"
+		return 1
+	fi
+}
+if [[ "${PHASE}" == "verify" ]]; then
+	phase_verify
+	exit $?
+fi
 
 BLOCKERS=()
 WARNINGS=()
@@ -198,7 +403,7 @@ fi
 if [[ "${PHASE}" == "apply" ]]; then
 	for comp in ${SELECTED}; do
 		case " ${AVAILABLE_APPLY} " in
-			*" ${comp} "*) ;;
+			*" ${comp%%:*} "*) ;;
 			*) die "apply n'est pas encore disponible pour : ${comp} (disponibles : ${AVAILABLE_APPLY})" ;;
 		esac
 	done
@@ -260,18 +465,33 @@ check_couchdb() {
 	no_containers odoo-vps-couchdb-
 	action "CouchDB : extraire données et réglages"
 }
+MARIA_CHECKED=0
 check_wordpress() {
 	local site="$1"
 	if [[ -f "$(site_env "${site}")" ]]; then
 		blocker "cible non vierge : site WordPress ${site} déjà présent"
 	fi
+	# La MariaDB est commune à tous les sites et n'est pas dans la sauvegarde : apply
+	# la reconstruit neuve, une seule fois. Une MariaDB déjà initialisée n'est jamais modifiée.
+	if [[ "${MARIA_CHECKED}" -eq 0 ]]; then
+		MARIA_CHECKED=1
+		if maria_has_data; then
+			blocker "MariaDB déjà initialisée (${ROOT}/mariadb/data) : ajouter un site à une plateforme en marche avec scripts/wordpress.sh import"
+		fi
+	fi
 	no_containers "odoo-vps-wp-${site}-"
 	action "WordPress ${site} : créer base et utilisateur, importer la base, extraire les fichiers"
 }
 check_odoo() {
+	local dir
 	if pg_has_data; then
 		blocker "cible non vierge : données PostgreSQL présentes (${ROOT}/odoo/postgres)"
 	fi
+	for dir in odoo/filestore odoo/addons; do
+		if dir_has_entries "${ROOT}/${dir}"; then
+			blocker "cible non vierge : ${ROOT}/${dir} n'est pas vide"
+		fi
+	done
 	no_containers odoo-vps-odoo-
 	action "Odoo : importer les rôles et la base ${databases//$'\n'/, } dans une PostgreSQL neuve, extraire filestore et addons"
 }
@@ -301,13 +521,24 @@ for comp in ${SELECTED}; do
 			check_wordpress "${comp#wordpress:}"
 			add_image_var MARIADB_IMAGE
 			add_image_var WORDPRESS_IMAGE
-			add_image_var WORDPRESS_CLI_IMAGE ;;
+			add_image_var WORDPRESS_CLI_IMAGE
+			# Un site peut avoir sa propre image (site.env) : à contrôler aussi.
+			site_image="$(get_var "${SET}/wordpress/${comp#wordpress:}/site.env" WORDPRESS_IMAGE)"
+			[[ -z "${site_image}" || "${site_image}" == "$(get_var "${SET}/platform.env" WORDPRESS_IMAGE)" ]] \
+				|| add_image_var "WORDPRESS_IMAGE:${comp#wordpress:}" ;;
 		odoo)
 			check_odoo
 			add_image_var ODOO_IMAGE
 			add_image_var POSTGRES_IMAGE ;;
 	esac
 done
+others=""
+if [[ " ${PENDING} " == *" wordpress:"* ]]; then
+	for site in ${SITES_IN_SET[@]+"${SITES_IN_SET[@]}"}; do
+		[[ " ${PENDING} " == *" wordpress:${site} "* ]] || others="${others:+${others} }${site}"
+	done
+	[[ -z "${others}" ]] || warning "MariaDB n'est restaurée qu'une fois : les autres sites de l'ensemble (${others}) ne pourront plus l'être par apply, seulement par scripts/wordpress.sh import"
+fi
 if [[ "${PHASE}" == "apply" && -n "${PENDING}" && " ${PENDING} " != *" socle "* ]] && ! socle_restored; then
 	blocker "le socle (secrets, .env) doit être restauré d'abord : --only socle"
 fi
@@ -362,28 +593,40 @@ image_kind() {
 	fi
 }
 
+PULL_VARS=""
+IMG_FETCH=0
 for var in ${IMAGE_VARS}; do
-	ref="$(get_var "${SET}/platform.env" "${var}")"
+	# WORDPRESS_IMAGE:<site> : image propre à un site (site.env), sinon platform.env.
+	if [[ "${var}" == *:* ]]; then
+		ref="$(get_var "${SET}/wordpress/${var#*:}/site.env" "${var%%:*}")"
+		label="${var%%:*} (site ${var#*:})"
+	else
+		ref="$(get_var "${SET}/platform.env" "${var}")"
+		label="${var}"
+	fi
 	if [[ -z "${ref}" ]]; then
-		blocker "${var} vide dans platform.env de l'ensemble"
+		blocker "${label} vide dans l'ensemble"
 		continue
 	fi
 	image_kind "${var}" "${ref}"
 	case "${IMG_KIND}" in
-		inconnu) log "image ${var} : ${ref} (non vérifiée, Docker injoignable)" ;;
-		present) log "image ${var} : présente (${ref})" ;;
+		inconnu) log "image ${label} : ${ref} (non vérifiée, Docker injoignable)" ;;
+		present) log "image ${label} : présente (${ref})" ;;
 		set)
-			log "image ${var} : à charger depuis l'ensemble (images/${var}.tar)"
-			action "image ${var} : docker image load depuis l'ensemble" ;;
+			log "image ${label} : à charger depuis l'ensemble (images/${var}.tar)"
+			action "image ${label} : docker image load depuis l'ensemble" ;;
 		s3)
-			log "image ${var} : récupérable depuis S3 (image:${ref})"
-			action "image ${var} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
-		s3-absent) blocker "image ${var} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
-		s3-inconnu) blocker "image ${var} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
+			IMG_FETCH=$((IMG_FETCH + 1))
+			log "image ${label} : récupérable depuis S3 (image:${ref})"
+			action "image ${label} : charger depuis S3 (platform-fetch.sh load-image ${ref})" ;;
+		s3-absent) blocker "image ${label} absente (ID local ${ref}), ni dans l'ensemble ni dans S3 : lancer scripts/platform-backup.sh --images-only sur le serveur d'origine" ;;
+		s3-inconnu) blocker "image ${label} absente (ID local ${ref}), copie S3 non vérifiable : ${S3_WHY}" ;;
 		pull)
-			warning "image ${var} absente : sera téléchargée par digest (${ref}), seulement avec --pull-images"
-			action "image ${var} : docker pull ${ref} (--pull-images)" ;;
-		*) blocker "image ${var} absente, non téléchargeable (${ref}) et absente de l'ensemble" ;;
+			IMG_FETCH=$((IMG_FETCH + 1))
+			PULL_VARS="${PULL_VARS} ${var} "
+			warning "image ${label} absente : sera téléchargée par digest (${ref}), seulement avec --pull-images"
+			action "image ${label} : docker pull ${ref} (--pull-images)" ;;
+		*) blocker "image ${label} absente, non téléchargeable (${ref}) et absente de l'ensemble" ;;
 	esac
 done
 
@@ -395,6 +638,10 @@ if [[ -n "${free_kb}" && "${free_kb}" -lt $((set_kb * 2)) ]]; then
 else
 	log "espace disque : $((free_kb / 1024)) Mo libres pour environ $((set_kb * 2 / 1024)) Mo estimés"
 fi
+# La taille d'une image à télécharger ou à charger depuis S3 n'est pas connue
+# avant de l'avoir : elle s'ajoute à l'estimation (plusieurs Go sur un cas réel).
+[[ "${IMG_FETCH}" -eq 0 ]] \
+	|| log "espace disque : ${IMG_FETCH} image(s) à télécharger ou charger : taille non comptée dans l'estimation ci-dessus"
 
 # --- 7. Versions : ce qui sera restauré ---
 for key in postgres_version odoo_version mariadb_version repo_commit; do
@@ -425,8 +672,19 @@ if [[ "${PHASE}" == "plan" ]]; then
 			*" ${comp} "*) available_selected="${available_selected:+${available_selected},}${comp}" ;;
 		esac
 	done
+	# Même argument que celui donné au plan (le dossier peut s'appeler s3-<id>),
+	# et --pull-images si une image d'un composant applicable est à télécharger.
+	hint_set="${SET_ARG}"
+	[[ "${hint_set}" != latest ]] || hint_set="${SET_ID}"
+	pull_flag=""
+	case ",${available_selected}," in
+		*,socle,*) [[ "${PULL_VARS}" != *" CADDY_IMAGE "* ]] || pull_flag=" --pull-images" ;;
+	esac
+	case ",${available_selected}," in
+		*,couchdb,*) [[ "${PULL_VARS}" != *" COUCHDB_IMAGE "* ]] || pull_flag=" --pull-images" ;;
+	esac
 	[[ -z "${available_selected}" ]] \
-		|| log "pour appliquer : scripts/platform-restore.sh \"${ROOT}\" apply ${SET_ID} --only ${available_selected} --confirm=${SET_ID}"
+		|| log "pour appliquer : scripts/platform-restore.sh \"${ROOT}\" apply $(printf '%q' "${hint_set}") --only ${available_selected} --confirm=${SET_ID}${pull_flag}"
 	exit 0
 fi
 
@@ -449,12 +707,20 @@ STAGE="${ROOT}/backups/.restore-${SET_ID}-$$"
 LOCKED=0
 CURRENT=""
 START=0
+PG_NAME=""
+MARIA_NAME=""
 record() {
 	printf '%s\tensemble=%s\tcomposant=%s\tresultat=%s\tduree=%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 		"${SET_ID}" "$1" "$2" "$(($(date +%s) - START))" >> "${ROOT}/backups/restore-runs.log"
 }
 cleanup() {
 	local status=$?
+	if [[ -n "${PG_NAME}" ]]; then
+		docker rm -f "${PG_NAME}" > /dev/null 2>&1 || true
+	fi
+	if [[ -n "${MARIA_NAME}" ]]; then
+		docker rm -f "${MARIA_NAME}" > /dev/null 2>&1 || true
+	fi
 	if [[ -d "${STAGE}" ]]; then
 		docker run --rm --pull never --network none -v "${ROOT}/backups:/parent" --entrypoint rm \
 			"${TOOL_IMAGE}" -rf "/parent/$(basename "${STAGE}")" > /dev/null 2>&1 || true
@@ -532,7 +798,12 @@ load_image() {
 load_images_for() {
 	local var
 	for var in "$@"; do
-		load_image "${var}" "$(get_var "${SET}/platform.env" "${var}")"
+		if [[ "${var}" == *:* ]]; then
+			# WORDPRESS_IMAGE:<site> : image propre à un site (site.env).
+			load_image "${var}" "$(get_var "${SET}/wordpress/${var#*:}/site.env" "${var%%:*}")"
+		else
+			load_image "${var}" "$(get_var "${SET}/platform.env" "${var}")"
+		fi
 	done
 }
 mark_restored() {
@@ -589,7 +860,172 @@ apply_couchdb() {
 	log "CouchDB : fichiers en place"
 }
 
+# Odoo : un PostgreSQL jetable (sans réseau) travaille sur un dossier de travail ;
+# les rôles puis chaque base y sont importés et contrôlés (au moins un module
+# installé, chaque fichier joint référencé présent dans le filestore extrait),
+# puis le conteneur est supprimé et postgres, filestore et addons sont déplacés
+# par renommage. Rien n'arrive dans la racine avant la fin des contrôles.
+apply_odoo() {
+	local pg_image pg_user pg_db db out errors attempt ready modules result total missing
+	pg_image="$(get_var "${SET}/platform.env" POSTGRES_IMAGE)"
+	pg_user="$(get_var "${SET}/platform.env" POSTGRES_USER)"
+	[[ -n "${pg_user}" ]] || pg_user=odoo
+	# Comme platform/odoo/compose.yaml : sans POSTGRES_DB, l'image crée une base du
+	# nom de l'utilisateur et l'import d'un dump --create échoue (« already exists »).
+	pg_db="$(get_var "${SET}/platform.env" POSTGRES_DB)"
+	[[ -n "${pg_db}" ]] || pg_db=postgres
+	[[ -s "${ROOT}/secrets/odoo/postgres_password" ]] \
+		|| die "Odoo : secrets/odoo/postgres_password absent ou illisible (socle restauré avec un autre UID que le vôtre ?)"
+	mkdir -p "${STAGE}/odoo-filestore" "${STAGE}/odoo-addons" "${STAGE}/odoo-postgres"
+	log "Odoo : filestore et addons"
+	root_extract "${SET}/odoo/filestore.tar" "${STAGE}/odoo-filestore"
+	root_extract "${SET}/odoo/addons.tar" "${STAGE}/odoo-addons"
+
+	PG_NAME="odoo-vps-restore-pg-$$"
+	log "Odoo : PostgreSQL temporaire, sans réseau"
+	docker run -d --pull never --name "${PG_NAME}" --network none \
+		-e POSTGRES_USER="${pg_user}" -e POSTGRES_DB="${pg_db}" -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
+		-v "${ROOT}/secrets/odoo/postgres_password:/run/secrets/postgres_password:ro" \
+		-v "${STAGE}/odoo-postgres:/var/lib/postgresql/data" \
+		"${pg_image}" > /dev/null
+	ready=0
+	for attempt in $(seq 1 60); do
+		if docker exec "${PG_NAME}" pg_isready -U "${pg_user}" -h 127.0.0.1 -q > /dev/null 2>&1; then
+			ready=1
+			break
+		fi
+		sleep 1
+	done
+	[[ "${ready}" -eq 1 ]] || die "Odoo : PostgreSQL temporaire injoignable (docker logs ${PG_NAME})"
+
+	log "Odoo : rôles"
+	# Le rôle de POSTGRES_USER existe déjà dans la base neuve : seule erreur tolérée.
+	out="$(docker exec -i "${PG_NAME}" psql -U "${pg_user}" -q -d postgres < "${SET}/odoo/globals.sql" 2>&1 || true)"
+	errors="$(printf '%s\n' "${out}" | grep -i 'error' | grep -vF "role \"${pg_user}\" already exists" || true)"
+	[[ -z "${errors}" ]] || die "Odoo : import des rôles en erreur : ${errors}"
+	for db in ${databases}; do
+		log "Odoo : base ${db}"
+		docker exec -i "${PG_NAME}" psql -U "${pg_user}" -v ON_ERROR_STOP=1 -q -d postgres \
+			< "${SET}/odoo/db-${db}.sql" > /dev/null || die "Odoo : import de la base ${db} en erreur"
+	done
+
+	for db in ${databases}; do
+		modules="$(docker exec "${PG_NAME}" psql -U "${pg_user}" -AtX -d "${db}" \
+			-c "SELECT count(*) FROM ir_module_module WHERE state='installed'")"
+		[[ "${modules}" =~ ^[0-9]+$ && "${modules}" -gt 0 ]] || die "Odoo ${db} : aucun module installé"
+		docker exec "${PG_NAME}" psql -U "${pg_user}" -AtX -d "${db}" \
+			-c "SELECT DISTINCT store_fname FROM ir_attachment WHERE store_fname IS NOT NULL" > "${STAGE}/attachments-${db}.txt"
+		# Le filestore extrait appartient à d'autres utilisateurs : le contrôle se fait en conteneur root.
+		result="$(docker run --rm --pull never --network none \
+			-v "${STAGE}/odoo-filestore:/fs:ro" -v "${STAGE}/attachments-${db}.txt:/list:ro" \
+			--entrypoint sh "${TOOL_IMAGE}" -c '
+total=0; missing=0
+while IFS= read -r name; do
+	[ -n "$name" ] || continue
+	total=$((total + 1))
+	[ -f "/fs/filestore/$1/$name" ] || missing=$((missing + 1))
+done < /list
+echo "$total $missing"' sh "${db}")"
+		total="${result% *}"
+		missing="${result#* }"
+		[[ "${missing}" -eq 0 ]] || die "Odoo ${db} : ${missing}/${total} fichiers joints absents du filestore"
+		log "Odoo ${db} : ${modules} modules installés, ${total} fichiers joints tous présents"
+	done
+
+	log "Odoo : arrêt du PostgreSQL temporaire"
+	docker stop -t 120 "${PG_NAME}" > /dev/null
+	docker rm "${PG_NAME}" > /dev/null
+	PG_NAME=""
+	root_swap "${STAGE}/odoo-postgres" "${ROOT}/odoo/postgres"
+	root_swap "${STAGE}/odoo-filestore" "${ROOT}/odoo/filestore"
+	root_swap "${STAGE}/odoo-addons" "${ROOT}/odoo/addons"
+	pg_has_data || die "Odoo : données PostgreSQL absentes après la restauration"
+	mark_restored odoo
+	log "Odoo : fichiers et base en place"
+}
+
+# WordPress : une seule MariaDB jetable (sans réseau) pour tous les sites choisis,
+# car la MariaDB de la plateforme est commune et la sauvegarde n'en contient pas le
+# dossier de données. Pour chaque site : base, utilisateur et droits d'origine
+# (grants.sql), import avec les seuls droits du site, contrôles (une table au moins,
+# option siteurl). Puis le conteneur est supprimé et mariadb/data, le html de chaque
+# site et enfin son site.env (témoin « site présent ») sont posés. Rien n'arrive
+# dans la racine avant la fin des contrôles.
+apply_wordpress() {
+	local site src db prefix password tables siteurl attempt ready
+	[[ -s "${ROOT}/secrets/mariadb/root_password" ]] \
+		|| die "WordPress : secrets/mariadb/root_password absent ou illisible (socle restauré avec un autre UID que le vôtre ?)"
+	mkdir -p "${STAGE}/mariadb-data"
+	for site in "$@"; do
+		[[ -s "${ROOT}/secrets/wordpress/${site}/db_password" ]] \
+			|| die "WordPress ${site} : secrets/wordpress/${site}/db_password absent ou illisible"
+		mkdir -p "${STAGE}/wordpress-${site}"
+		log "WordPress ${site} : fichiers"
+		root_extract "${SET}/wordpress/${site}/html.tar" "${STAGE}/wordpress-${site}"
+	done
+
+	MARIA_NAME="odoo-vps-restore-maria-$$"
+	log "WordPress : MariaDB temporaire, sans réseau"
+	docker run -d --pull never --name "${MARIA_NAME}" --network none \
+		-e MARIADB_ROOT_PASSWORD_FILE=/run/secrets/mariadb_root_password \
+		-v "${ROOT}/secrets/mariadb/root_password:/run/secrets/mariadb_root_password:ro" \
+		-v "${STAGE}/mariadb-data:/var/lib/mysql" \
+		"$(get_var "${SET}/platform.env" MARIADB_IMAGE)" > /dev/null
+	maria_root() {
+		docker exec -i "${MARIA_NAME}" sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb -uroot "$@"' sh "$@"
+	}
+	# Connexion TCP : le serveur temporaire de l'initialisation n'écoute que sur son socket.
+	ready=0
+	for attempt in $(seq 1 90); do
+		if docker exec "${MARIA_NAME}" sh -c 'MYSQL_PWD="$(cat /run/secrets/mariadb_root_password)" exec mariadb-admin ping -uroot -h 127.0.0.1 --protocol=tcp --silent' > /dev/null 2>&1; then
+			ready=1
+			break
+		fi
+		sleep 1
+	done
+	[[ "${ready}" -eq 1 ]] || die "WordPress : MariaDB temporaire injoignable (docker logs ${MARIA_NAME})"
+
+	for site in "$@"; do
+		src="${SET}/wordpress/${site}"
+		db="$(get_var "${src}/site.env" WP_DB_NAME)"
+		prefix="$(get_var "${src}/site.env" WP_TABLE_PREFIX)"
+		[[ -n "${db}" && -n "${prefix}" ]] || die "WordPress ${site} : WP_DB_NAME ou WP_TABLE_PREFIX absent de site.env"
+		password="$(cat "${ROOT}/secrets/wordpress/${site}/db_password")"
+		log "WordPress ${site} : base ${db}, utilisateur et droits"
+		maria_root <<-EOF || die "WordPress ${site} : création de la base en erreur"
+			CREATE DATABASE \`${db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+		EOF
+		maria_root < "${src}/grants.sql" || die "WordPress ${site} : utilisateur et droits (grants.sql) en erreur"
+		log "WordPress ${site} : import de la base avec les droits du site"
+		MYSQL_PWD="${password}" docker exec -i -e MYSQL_PWD "${MARIA_NAME}" mariadb -h 127.0.0.1 -u "${db}" "${db}" \
+			< "${src}/db.sql" || die "WordPress ${site} : import SQL en erreur"
+		tables="$(maria_root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${db}'")"
+		[[ "${tables}" =~ ^[0-9]+$ && "${tables}" -gt 0 ]] || die "WordPress ${site} : aucune table dans la base ${db}"
+		siteurl="$(maria_root -N -e "SELECT option_value FROM \`${db}\`.\`${prefix}options\` WHERE option_name='siteurl'")"
+		[[ -n "${siteurl}" ]] || die "WordPress ${site} : option siteurl absente (${prefix}options)"
+		log "WordPress ${site} : ${tables} tables, siteurl ${siteurl}"
+	done
+
+	log "WordPress : arrêt de la MariaDB temporaire"
+	docker stop -t 120 "${MARIA_NAME}" > /dev/null
+	docker rm "${MARIA_NAME}" > /dev/null
+	MARIA_NAME=""
+	root_swap "${STAGE}/mariadb-data" "${ROOT}/mariadb/data"
+	maria_has_data || die "WordPress : données MariaDB absentes après la restauration"
+	for site in "$@"; do
+		mkdir -p "${ROOT}/wordpress/${site}"
+		root_swap "${STAGE}/wordpress-${site}" "${ROOT}/wordpress/${site}/html"
+		# site.env en dernier : sa présence dit que le site existe.
+		cp "${SET}/wordpress/${site}/site.env" "$(site_env "${site}")"
+	done
+}
+
 mkdir -p "${STAGE}"
+WP_SITES=""
+WP_DONE=0
+for comp in ${PENDING}; do
+	[[ "${comp}" != wordpress:* ]] || WP_SITES="${WP_SITES:+${WP_SITES} }${comp#wordpress:}"
+done
 for comp in ${PENDING}; do
 	CURRENT="${comp}"
 	START="$(date +%s)"
@@ -601,6 +1037,23 @@ for comp in ${PENDING}; do
 		couchdb)
 			load_images_for COUCHDB_IMAGE
 			apply_couchdb ;;
+		odoo)
+			load_images_for ODOO_IMAGE POSTGRES_IMAGE
+			apply_odoo ;;
+		wordpress:*)
+			# Une seule MariaDB pour tous les sites choisis : restaurés au premier.
+			if [[ "${WP_DONE}" -eq 0 ]]; then
+				load_images_for MARIADB_IMAGE WORDPRESS_IMAGE WORDPRESS_CLI_IMAGE
+				for site in ${WP_SITES}; do
+					site_image="$(get_var "${SET}/wordpress/${site}/site.env" WORDPRESS_IMAGE)"
+					[[ -z "${site_image}" || "${site_image}" == "$(get_var "${SET}/platform.env" WORDPRESS_IMAGE)" ]] \
+						|| load_images_for "WORDPRESS_IMAGE:${site}"
+				done
+				# shellcheck disable=SC2086
+				apply_wordpress ${WP_SITES}
+				WP_DONE=1
+			fi
+			mark_restored "${comp}" ;;
 	esac
 	record "${comp}" "SUCCÈS"
 	CURRENT=""
