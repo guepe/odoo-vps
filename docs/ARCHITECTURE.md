@@ -624,6 +624,11 @@ flowchart LR
     tui ~~~ apply["Jamais lancés :<br/>apply, start, load-image,<br/>--confirm, --pull-images"]
 ```
 
+- L'écran d'ouverture est une **synthèse** : dernier résultat de chaque action de la
+  session et verdict global (échec > incomplet > avertissements > bon ; jamais de
+  vert si l'un des cinq contrôles n'a pas été lancé). `Entrée` y lance les cinq
+  contrôles en lecture seule (`check`, `list`, `images`, `plan`, `verify`), jamais
+  `apply` ni `start`. Rien n'est conservé entre deux lancements.
 - Un profil (`tui/profiles.json`, ignoré par git) désigne la racine de la
   plateforme et une racine de reprise **vierge** pour le plan.
 - Le plan lit un ensemble **local** : l'ensemble doit être récupéré avant avec

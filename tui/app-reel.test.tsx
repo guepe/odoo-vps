@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { testRender } from "@opentui/solid"
@@ -20,8 +20,10 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "tui-app-"))
   await faux("check-platform.sh", `echo "[check-platform] wp-blog : configuration valide, images immuables"
 echo "[check-platform] validation statique terminée"`)
-  await faux("platform-fetch.sh", `echo "ID  Time  Host"; echo "args: $*" >&2; exit 1`)
-  await faux("platform-restore.sh", `echo "[platform-restore] attention : Docker injoignable" >&2
+  await faux("platform-fetch.sh", `echo "fetch $*" >> "${dir}/appels.log"
+echo "ID  Time  Host"; echo "args: $*" >&2; exit 1`)
+  await faux("platform-restore.sh", `echo "restore $*" >> "${dir}/appels.log"
+echo "[platform-restore] attention : Docker injoignable" >&2
 echo "[platform-restore] PRÊT : aucun point bloquant, 1 avertissement(s)" >&2
 echo "args: $*" >&2`)
 })
@@ -32,10 +34,15 @@ afterEach(async () => {
   while (ouverts.length) await ouverts.pop()!.dispose()
 })
 
-async function ecran(p: Profile | undefined = profile) {
+async function ecran(p: Profile | undefined = profile, synthese = false) {
   const t = await testRender(() => <App profile={p} scriptsDir={dir} />, { width: 130, height: 32 })
   ouverts.push(t)
   await t.renderOnce()
+  if (!synthese) {
+    t.mockInput.pressArrow("down") // synthèse -> première action
+    await Bun.sleep(30)
+    await t.renderOnce()
+  }
   return t
 }
 async function touche(t: Awaited<ReturnType<typeof ecran>>, k: "down" | "enter") {
@@ -181,4 +188,22 @@ test("journal de reprise : lecture du fichier, verdict sur la dernière ligne, a
   expect(f).toContain("composant=verify:couchdb")
   expect(f).toContain("Dernière opération de reprise : SUCCÈS (verify:couchdb)")
   await rm(racine, { recursive: true, force: true })
+})
+
+test("synthèse réelle : tout actualiser lance cinq scripts en lecture, verdict « À CORRIGER » si l'un échoue", async () => {
+  await rm(join(dir, "appels.log"), { force: true })
+  const t = await ecran(profile, true)
+  await touche(t, "enter")
+  const f = await attendre(t, "À CORRIGER")
+  // Les faux scripts de liste échouent (code 1) : deux échecs.
+  expect(f).toContain("2 en échec")
+  expect(f).toContain("pas lancé")
+  const appels = (await readFile(join(dir, "appels.log"), "utf8")).trim().split("\n")
+  expect(appels).toEqual([
+    "fetch /srv/test list",
+    "fetch /srv/test list-images",
+    "restore /srv/test-reprise plan latest --only wordpress:blog",
+    "restore /srv/test verify latest --only wordpress:blog",
+  ])
+  for (const a of appels) expect(a).not.toMatch(/\b(apply|start|load-image)\b|--confirm|--pull-images/)
 })
