@@ -623,6 +623,11 @@ flowchart LR
     tui ~~~ apply["Never run:<br/>apply, start, load-image,<br/>--confirm, --pull-images"]
 ```
 
+- The opening screen is a **summary**: last result of each action in the session
+  and a global verdict (failure > incomplete > warnings > good; never green if any
+  of the five checks has not run). `Enter` there runs the five read-only checks
+  (`check`, `list`, `images`, `plan`, `verify`), never `apply` or `start`. Nothing
+  is kept between two launches.
 - A profile (`tui/profiles.json`, git-ignored) names the platform root and a
   **blank** recovery root for the plan.
 - The plan reads a **local** set: fetch it first with

@@ -107,6 +107,10 @@ export const ACTIONS: Action[] = [
   },
 ]
 
+// Ce que « tout actualiser » lance, dans cet ordre : cinq lectures, jamais
+// apply, start ni écriture de fichier d'état. Les journaux n'en font pas partie.
+export const ACTUALISABLES: ActionId[] = ["check", "list", "images", "plan", "verify"]
+
 // Arguments qui écrivent, téléchargent, appliquent ou démarrent : refusés quoi qu'il arrive.
 const INTERDITS = ["apply", "start", "load-image", "--confirm", "--pull-images"]
 

@@ -20,10 +20,13 @@ afterEach(async () => {
   while (ouverts.length) await ouverts.pop()!.dispose()
 })
 
-async function ecran() {
+// L'écran s'ouvre sur la synthèse ; sauf demande contraire, on se place sur la
+// première action (Vérifier la configuration), comme avant la synthèse.
+async function ecran(synthese = false) {
   const t = await testRender(() => <App scriptsDir="/nonexistent" />, { width: 130, height: 30 })
   ouverts.push(t)
   await t.renderOnce()
+  if (!synthese) await touche(t, "down")
   return t
 }
 
@@ -95,7 +98,7 @@ test("menu : replié il ne garde que les icônes, le journal s'élargit, `b` ou 
   f = t.captureCharFrame()
   expect(f).not.toContain("Vérifier la configuration")
   expect(f).not.toContain("Lister les sauvegardes S3")
-  for (const i of ["✓", "≡", "▣", "◇", "◉", "▤", "↻"]) expect(f, i).toContain(i)
+  for (const i of ["◈", "✓", "≡", "▣", "◇", "◉", "▤", "↻"]) expect(f, i).toContain(i)
   expect(position(t, "Journal").x).toBeLessThan(largeurOuvert - 20)
 
   await touche(t, "b")
@@ -248,4 +251,58 @@ test("démo : vérification des services, réussie puis en échec, et journal de
   for (let i = 0; i < 2; i++) await touche(t, "down")
   await touche(t, "enter")
   expect(t.captureCharFrame()).toContain("Dernière opération de reprise")
+})
+
+const compte = (f: string, mot: string) => f.split(mot).length - 1
+
+test("synthèse : écran d'ouverture, rien n'est lancé, verdict incomplet", async () => {
+  const t = await ecran(true)
+  const f = t.captureCharFrame()
+  expect(f).toContain("Synthèse")
+  expect(compte(f, "pas lancé")).toBe(7)
+  expect(f).toContain("○ INCOMPLET")
+  expect(f).toContain("5 non lancée(s)")
+  expect(f).toContain("Entrée : tout actualiser")
+  expect(f).not.toContain("✔")
+})
+
+test("synthèse : Entrée lance les cinq contrôles, les journaux restent non lus", async () => {
+  const t = await ecran(true)
+  await touche(t, "enter")
+  const f = t.captureCharFrame()
+  // Démo réussie : le plan porte un avertissement, tout le reste est ok.
+  expect(compte(f, "pas lancé")).toBe(2)
+  expect(f).toContain("avertissements")
+  expect(f).toContain("✔ BON, AVEC AVERTISSEMENTS")
+  expect(f).not.toContain("INCOMPLET")
+  expect(f).toMatch(/\d\d:\d\d:\d\d/)
+})
+
+test("synthèse : un contrôle en échec donne « À CORRIGER », jamais un vert", async () => {
+  const t = await ecran(true)
+  await touche(t, "c")
+  await touche(t, "enter")
+  const f = t.captureCharFrame()
+  expect(f).toContain("✘ À CORRIGER")
+  expect(f).toContain("échec")
+  expect(f).not.toContain("✔")
+})
+
+test("synthèse : une seule action lancée ne donne pas un vert complet", async () => {
+  const t = await ecran()
+  await touche(t, "enter") // vérifier la configuration : ok
+  await touche(t, "up") // retour à la synthèse
+  const f = t.captureCharFrame()
+  expect(f).toContain("○ INCOMPLET")
+  expect(f).toContain("4 non lancée(s)")
+})
+
+test("synthèse : choisir une action affiche le journal conservé de sa dernière exécution", async () => {
+  const t = await ecran(true)
+  await touche(t, "enter")
+  await touche(t, "down") // check
+  await touche(t, "down") // list
+  const f = t.captureCharFrame()
+  expect(f).toContain("Lister les sauvegardes S3 (Cas réussi, simulé)")
+  expect(f).toContain("3 snapshots")
 })

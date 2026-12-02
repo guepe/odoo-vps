@@ -83,7 +83,7 @@ exécuté sur une machine Linux.
 | Touche | Effet |
 |---|---|
 | `↑` / `↓` (ou `k` / `j`) | choisir une action |
-| `Entrée` | lancer l'action |
+| `Entrée` | lancer l'action ; sur la synthèse : tout actualiser |
 | `x` | interrompre l'action en cours (mode réel) |
 | `s` | site suivant (vérification : état du site ; plan : `wordpress:<site>`) |
 | `o` | composant du plan : tous, socle, couchdb, odoo, wordpress |
@@ -94,6 +94,17 @@ exécuté sur une machine Linux.
 
 ## L'écran
 
+- **Synthèse** : écran d'ouverture (première entrée du menu, icône ◈). Une ligne par
+  action avec son dernier résultat de la session (ok, avertissements, échec,
+  interrompu, pas lancé) et l'heure, puis un **verdict global** : `✘ À CORRIGER` si un
+  contrôle échoue, `○ INCOMPLET` si l'un des cinq n'a pas été lancé ou a été
+  interrompu (jamais de vert tant qu'il en manque un), `✔ BON, AVEC AVERTISSEMENTS`,
+  `✔ TOUT EST BON`. Seuls comptent les cinq contrôles (configuration, sauvegardes,
+  images, plan, services) ; les deux journaux sont affichés mais n'y comptent pas.
+  `Entrée` sur la synthèse lance ces cinq contrôles à la suite (`x` interrompt la
+  série) : des lectures seules, jamais `apply` ni `start` (`verify` ajoute sa ligne au
+  journal de reprise, comme d'habitude). Les résultats ne sont pas conservés d'un
+  lancement à l'autre ; choisir une action affiche le journal de sa dernière exécution.
 - **Menu** à gauche, actions rangées sous des titres (Configuration, Sauvegardes S3,
   Reprise, Journaux), chacune avec une icône. Replié (`b` ou clic sur ☰), il ne garde
   que les icônes et le journal prend la place ; le site et le composant passent alors
@@ -171,6 +182,7 @@ bun run typecheck
 - `sites.ts` : détection des sites WordPress d'une racine ;
 - `profile.ts` : lecture et validation des profils et des options ;
 - `verdict.ts` : couleurs, libellés et niveau de verdict (pastille, grand verdict), état du site ;
+- `synthese.ts` : verdict global de la synthèse (le pire niveau gagne) et heure ;
 - `demo.ts` : sorties synthétiques du mode démo ;
 - `app.tsx`, `index.tsx`, `theme.ts` : écran, point d'entrée, palettes et calcul du contraste ;
 - `*.test.ts(x)` : tests.
