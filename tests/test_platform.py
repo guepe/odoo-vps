@@ -1558,7 +1558,7 @@ class RestoreStartTest(FakeEngine, PlatformCase):
 		[ -z "$FAKE_RUNNING" ] || echo "$FAKE_RUNNING" | grep "^$filter" || true
 		exit 0 ;;
 	compose)
-		case " $* " in *" up "*) [ -z "$FAKE_UP_FAIL" ] || exit 1; exit 0 ;; esac
+		case " $* " in *" up "*) echo "CADDYFILE=${CADDYFILE:-}" >> "$FAKE_DIR/env.log"; [ -z "$FAKE_UP_FAIL" ] || exit 1; exit 0 ;; esac
 """
     CADDYFILE = "{\n\temail ops@example.org\n}\n\nexemple.be, www.exemple.be {\n\treverse_proxy odoo-app:8069\n}\n\nimport /etc/caddy/sites/*.caddy\n"
 
@@ -1585,16 +1585,16 @@ class RestoreStartTest(FakeEngine, PlatformCase):
             for component in components:
                 stream.write(f"{self.set_id}\t{component}\t2026-12-01T00:00:00Z\n")
 
-    def start(self, *components, success=True, confirm=True):
+    def start(self, *components, success=True, confirm=True, options=()):
         extra = [f"--confirm={self.set_id}"] if confirm else []
         return self.run_script("platform-restore.sh", "start", self.set_id, "--only", ",".join(components),
-                               *extra, success=success)
+                               *extra, *options, success=success)
 
     def ups(self):
         return [line for line in self.calls().splitlines() if " up -d --wait" in line]
 
     def test_components_start_in_order_with_mariadb_before_the_sites_and_caddy_last(self):
-        result = self.start("caddy", "couchdb", "odoo", "wordpress:blog")
+        result = self.start("caddy", "couchdb", "odoo", "wordpress:blog", options=["--local-tls"])
         projects = [line.split("--project-name ")[1].split()[0] for line in self.ups()]
         self.assertEqual(projects, ["odoo-vps-mariadb", "odoo-vps-wp-blog", "odoo-vps-odoo",
                                     "odoo-vps-couchdb", "odoo-vps-caddy"])
@@ -1639,11 +1639,59 @@ class RestoreStartTest(FakeEngine, PlatformCase):
         self.assertEqual(projects, ["odoo-vps-wp-blog"])
 
     def test_caddy_shows_the_production_domains_before_starting(self):
-        result = self.start("caddy")
+        result = self.start("caddy", options=["--certificats-reels"])
         self.assertIn("exemple.be", result.stderr)
         self.assertIn("www.exemple.be", result.stderr)
         self.assertIn("blog.exemple.be", result.stderr)
-        self.assertIn("certificats", result.stderr)
+        self.assertIn("vrais certificats", result.stderr)
+
+    def test_caddy_requires_an_explicit_certificate_choice(self):
+        result = self.start("caddy", success=False)
+        self.assertIn("--local-tls", result.stderr)
+        self.assertIn("--certificats-reels", result.stderr)
+        self.assertIn("exemple.be", result.stderr)
+        self.assertEqual(self.ups(), [])
+        self.assertFalse((self.root / "caddy/Caddyfile.local-tls").exists())
+
+    def test_the_two_certificate_options_are_exclusive_and_only_for_caddy(self):
+        result = self.start("caddy", options=["--local-tls", "--certificats-reels"], success=False)
+        self.assertIn("--local-tls ou --certificats-reels", result.stderr)
+        result = self.start("odoo", options=["--local-tls"], success=False)
+        self.assertIn("ne concernent que caddy", result.stderr)
+        self.assertEqual(self.ups(), [])
+        result = self.run_script("platform-restore.sh", "plan", self.set_id, "--local-tls", success=False)
+        self.assertIn("--local-tls ne s'utilise qu'avec start", result.stderr)
+
+    def test_local_tls_adds_local_certs_to_the_existing_global_block_without_touching_the_original(self):
+        result = self.start("caddy", options=["--local-tls"])
+        generated = (self.root / "caddy/Caddyfile.local-tls").read_text()
+        self.assertEqual(generated, self.CADDYFILE.replace("{\n\temail", "{\n\tlocal_certs\n\temail", 1))
+        self.assertEqual((self.root / "caddy/Caddyfile").read_text(), self.CADDYFILE)
+        self.assertEqual(generated.count("local_certs"), 1)
+        self.assertIn("aucune demande ACME", result.stderr)
+        self.assertEqual((self.fake / "env.log").read_text().strip(), f"CADDYFILE={self.root}/caddy/Caddyfile.local-tls")
+
+    def test_local_tls_creates_a_global_block_when_there_is_none(self):
+        (self.root / "caddy/Caddyfile").write_text("# production\n\nexemple.be {\n\treverse_proxy odoo-app:8069\n}\n")
+        self.start("caddy", options=["--local-tls"])
+        self.assertEqual((self.root / "caddy/Caddyfile.local-tls").read_text(),
+                         "# production\n\n{\n\tlocal_certs\n}\n\nexemple.be {\n\treverse_proxy odoo-app:8069\n}\n")
+
+    def test_local_tls_does_not_duplicate_an_existing_local_certs(self):
+        (self.root / "caddy/Caddyfile").write_text("{\n\tlocal_certs\n}\n\nexemple.be {\n}\n")
+        self.start("caddy", options=["--local-tls"])
+        self.assertEqual((self.root / "caddy/Caddyfile.local-tls").read_text().count("local_certs"), 1)
+
+    def test_real_certificates_use_the_restored_caddyfile_and_leave_no_generated_file(self):
+        self.env["CADDYFILE"] = "/ailleurs/Caddyfile"
+        result = self.start("caddy", options=["--certificats-reels"])
+        self.assertEqual((self.fake / "env.log").read_text().strip(), "CADDYFILE=")
+        self.assertFalse((self.root / "caddy/Caddyfile.local-tls").exists())
+        self.assertIn("vrais certificats", result.stderr)
+
+    def test_caddy_compose_takes_its_caddyfile_from_the_variable_and_defaults_to_the_restored_one(self):
+        text = (REPO / "platform/caddy/compose.yaml").read_text()
+        self.assertIn("${CADDYFILE:-${PLATFORM_ROOT}/caddy/Caddyfile}", text)
 
     def test_start_failure_is_recorded_and_reported(self):
         self.env["FAKE_UP_FAIL"] = "1"

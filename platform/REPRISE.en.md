@@ -250,10 +250,19 @@ waits for it to be running), `/web/health` answers 200; CouchDB `/_up` answers 4
 because the production administrator is restored: it proves anonymous access is
 refused, not a failure.
 
-**Caddy**: `--only caddy` first prints the domains of the `Caddyfile` and
-`sites/*.caddy` and warns that it will request **real certificates** for them. On a
-test server these are the production domains: do not start it (it was not tried on
-the VM). There is no `stop` phase: to stop, `docker compose … down` per project.
+**Caddy**: `--only caddy` requires an explicit choice, after printing the domains of
+the `Caddyfile` and `sites/*.caddy`:
+
+- `--local-tls` (trial, test server): Caddy starts with `local_certs`, its internal
+  CA, with **no ACME request at all**. The restored Caddyfile is not modified:
+  `start` writes `caddy/Caddyfile.local-tls` (the same, with `local_certs` in its
+  global options block) and Compose mounts it instead. The domains are the production
+  ones, but nothing is requested from Let's Encrypt.
+- `--certificats-reels` (real recovery, after the DNS switch): the restored Caddyfile
+  with the restored certificates; Caddy may request real certificates.
+
+Without either, or with both, `start` refuses. This trial has not been run on the VM
+yet. There is no `stop` phase: to stop, `docker compose … down` per project.
 
 ### 11. Check that the services answer
 

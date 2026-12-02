@@ -10,14 +10,16 @@ services:
       - "443:443"
     volumes:
       - type: bind
-        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/caddy/Caddyfile
+        # CADDYFILE : un autre Caddyfile pour un essai (platform-restore.sh start --local-tls) ;
+        # absent, le Caddyfile de la plateforme.
+        source: ${CADDYFILE:-${PLATFORM_ROOT}/caddy/Caddyfile}
         target: /etc/caddy/Caddyfile
         read_only: true
         bind:
           create_host_path: false
       # Un fichier <site>.caddy par site WordPress, écrit par scripts/wordpress.sh.
       - type: bind
-        source: ${PLATFORM_ROOT}/caddy/sites
+        source: ${PLATFORM_ROOT:?Renseigner PLATFORM_ROOT}/caddy/sites
         target: /etc/caddy/sites
         read_only: true
         bind:
