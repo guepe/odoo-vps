@@ -376,7 +376,7 @@ class WordPressTest(PlatformCase):
         self.assertFalse(any((self.root / "backups").glob("removed-*")))
 
     def test_add_normalizes_domains_and_refuses_paths(self):
-        # Barre oblique finale retirée (cas du staging : « http://11om.staging/ »).
+        # Barre oblique finale retirée (cas du staging : « http://blog.staging/ »).
         self.run_script("wordpress.sh", "add", self.SITE, "http://my-blog.staging/",
                         "www.my-blog.exemple.be", success=False)
         self.assertIn("WP_DOMAINS=http://my-blog.staging www.my-blog.exemple.be\n",

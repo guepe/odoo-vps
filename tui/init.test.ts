@@ -26,21 +26,21 @@ beforeEach(() => {
 })
 
 test("crée le fichier et le dossier, racine et site donnés", async () => {
-  const msg = await initProfil(["--profile", "prod", "--racine", racine, "--site", "11om"], fichier, [])
-  expect(lire()).toEqual({ prod: { racine, site: "11om" } })
+  const msg = await initProfil(["--profile", "prod", "--racine", racine, "--site", "shop"], fichier, [])
+  expect(lire()).toEqual({ prod: { racine, site: "shop" } })
   expect(msg).toContain("créé")
   expect(readFileSync(fichier, "utf8").endsWith("\n")).toBe(true)
 })
 
 test("devine la racine (un seul candidat avec .env) et le site (un seul site.env)", async () => {
-  preparer(["11om"])
+  preparer(["shop"])
   await initProfil(["--profile", "prod"], fichier, [join(dir, "absent"), racine])
-  expect(lire()).toEqual({ prod: { racine, site: "11om" } })
+  expect(lire()).toEqual({ prod: { racine, site: "shop" } })
 })
 
 test("plusieurs sites ou aucun : refus qui liste les sites", async () => {
-  preparer(["blog", "11om"])
-  await expect(initProfil(["--profile", "p", "--racine", racine], fichier, [])).rejects.toThrow(/11om, blog.*--site/s)
+  preparer(["blog", "shop"])
+  await expect(initProfil(["--profile", "p", "--racine", racine], fichier, [])).rejects.toThrow(/blog, shop.*--site/s)
   expect(existsSync(fichier)).toBe(false)
   const vide = join(dir, "vide")
   mkdirSync(vide)
@@ -59,15 +59,15 @@ test("racine non devinable : deux candidats ou aucun, demande --racine", async (
 test("ajoute un profil sans toucher aux autres", async () => {
   mkdirSync(join(dir, "tui"))
   writeFileSync(fichier, JSON.stringify({ staging: { racine: "/srv/x", site: "blog" } }))
-  await initProfil(["--profile", "prod", "--racine", racine, "--site", "11om", "--racine-plan", "/srv/plan"], fichier, [])
+  await initProfil(["--profile", "prod", "--racine", racine, "--site", "shop", "--racine-plan", "/srv/plan"], fichier, [])
   expect(lire()).toEqual({
     staging: { racine: "/srv/x", site: "blog" },
-    prod: { racine, racinePlan: "/srv/plan", site: "11om" },
+    prod: { racine, racinePlan: "/srv/plan", site: "shop" },
   })
 })
 
 test("idempotent : même profil = rien à faire, profil différent refusé sauf --force", async () => {
-  const a = ["--profile", "prod", "--racine", racine, "--site", "11om"]
+  const a = ["--profile", "prod", "--racine", racine, "--site", "shop"]
   await initProfil(a, fichier, [])
   const avant = readFileSync(fichier, "utf8")
   expect(await initProfil(a, fichier, [])).toContain("déjà à jour")
