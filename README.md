@@ -54,7 +54,7 @@ rehearse on a throwaway server first.
 | Static checks and the test suites (script tests, terminal UI tests) | A complete recovery from a blank server to a public service, timed end to end |
 | Backup, S3 copy and restore test in a throwaway environment | Real certificates and the DNS cutover (`--certificats-reels`) |
 | Recovery step by step: fetch, plan, apply, start, verify, Caddy local trial, stop | Obsidian (CouchDB) synchronisation after a recovery |
-| The terminal UI and its Linux x86_64 binary | Any other OS or architecture; the repository scripts are not translated yet (their output stays in French, also in the UI log) |
+| The terminal UI and its Linux x86_64 binary | Any other OS or architecture; only `check-platform.sh` is translated so far (the other scripts' output stays in French, also in the UI log) |
 
 A restore that passed these steps on one data set **is not a guarantee** that yours
 will come back: rehearse your own recovery (see

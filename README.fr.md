@@ -55,7 +55,7 @@ lire la documentation et répéter sur un serveur jetable.
 | Contrôles statiques et suites de tests (scripts, interface terminal) | Une reprise complète d'un serveur vierge jusqu'à un service public, chronométrée de bout en bout |
 | Sauvegarde, copie S3 et test de restauration en environnement jetable | Vrais certificats et bascule DNS (`--certificats-reels`) |
 | Reprise étape par étape : fetch, plan, apply, start, verify, essai local de Caddy, stop | Synchronisation d'Obsidian (CouchDB) après une reprise |
-| L'interface terminal et son binaire Linux x86_64 | Tout autre système ou architecture ; les scripts du dépôt ne sont pas encore traduits (leur sortie reste en français, y compris dans le journal de l'interface) |
+| L'interface terminal et son binaire Linux x86_64 | Tout autre système ou architecture ; seul `check-platform.sh` est traduit pour l'instant (la sortie des autres scripts reste en français, y compris dans le journal de l'interface) |
 
 Une restauration réussie ces étapes sur un jeu de données **n'est pas une garantie**
 que le vôtre reviendra : répétez votre propre reprise (voir

@@ -58,6 +58,8 @@ export async function lancer(script: string, argv: string[], o: OptionsRun): Pro
     // permet d'arrêter aussi ses enfants (docker, restic…) en cas d'abandon.
     enfant = Bun.spawn([`${o.scriptsDir}/${script}`, ...argv], {
       stdin: "ignore",
+      // Environnement explicite (ODOO_VPS_LANG compris) : le script parle la langue de l'interface.
+      env: { ...process.env },
       stdout: "pipe",
       stderr: "pipe",
       detached: true,

@@ -16,6 +16,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "tui-runner-"))
   await faux("echo-args.sh", 'for a in "$@"; do echo "arg=[$a]"; done; echo "diag" >&2; exit 3')
   await faux("lent.sh", "sleep 30")
+  await faux("lang.sh", 'echo "lang=[${ODOO_VPS_LANG-unset}]"')
   await faux("flux.sh", 'echo un; echo deux >&2; echo trois')
 })
 afterAll(() => rm(dir, { recursive: true, force: true }))
@@ -70,4 +71,16 @@ test("onLigne reçoit les lignes au fil de l'eau", async () => {
   const r = await lancer("flux.sh", [], { scriptsDir: dir, onLigne: (l) => vues.push(l.text) })
   expect(r.code).toBe(0)
   expect(vues.sort()).toEqual(["deux", "trois", "un"])
+})
+
+test("le script lancé hérite de ODOO_VPS_LANG", async () => {
+  const avant = process.env.ODOO_VPS_LANG
+  process.env.ODOO_VPS_LANG = "en"
+  try {
+    const r = await lancer("lang.sh", [], { scriptsDir: dir })
+    expect(r.lignes.map((l) => l.text)).toEqual(["lang=[en]"])
+  } finally {
+    if (avant === undefined) delete process.env.ODOO_VPS_LANG
+    else process.env.ODOO_VPS_LANG = avant
+  }
 })
