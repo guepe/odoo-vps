@@ -22,7 +22,7 @@ Compose 5.8.1), then what remains to be done.
 | Check that the services answer (`verify`) | tested (containers healthy, Odoo, WordPress and CouchDB answer, through the Docker network) |
 | Start Caddy as a local trial (`--local-tls`) | tested (`start --only caddy --local-tls`: Caddy runs, `local_certs` accepted, no ACME request) |
 | Check each Caddy address (`verify --only caddy`) | tested (`:80` → Odoo `/web/login` and `http://<site>` → WordPress `wp-login.php`, 200; certificate not checked, DNS bypassed) |
-| Stop what was started (`stop`) | coded and tested with a fake Docker, **not yet run on the VM** |
+| Stop what was started (`stop`) | tested (Caddy, CouchDB, Odoo, WordPress then MariaDB stopped in order, data kept; a second `stop` reports "already stopped") |
 | Real certificates, DNS cutover | **not done** |
 
 At this point the procedure restores a set and starts the services, **without
