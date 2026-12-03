@@ -629,7 +629,8 @@ flowchart LR
   (`check`, `list`, `images`, `plan`, `verify`), never `apply` or `start`. Nothing
   is kept between two launches.
 - A profile (`tui/profiles.json`, git-ignored) names the platform root and a
-  **blank** recovery root for the plan.
+  **blank** recovery root for the plan. The `init` subcommand creates or updates it
+  (idempotent, it does not open the interface).
 - The plan reads a **local** set: fetch it first with
   `platform-fetch.sh <root> <id>` (writes to disk, outside the UI).
 - "Plan without reported blocker" is not a recovery guarantee: warnings (Docker

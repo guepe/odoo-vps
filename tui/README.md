@@ -37,9 +37,26 @@ bun run demo            # mode DÉMO
 
 ```bash
 cd tui
-cp profiles.example.json profiles.json    # puis adapter (fichier ignoré par git)
+bun run start init --profile staging --racine /srv/odoo-vps --site blog   # crée profiles.json
 bun run start --profile staging
 ```
+
+La sous-commande `init` écrit seulement le fichier de profils (ignoré par git), sans
+ouvrir l'interface ni lancer de script. Avec le binaire compilé :
+`./odoo-vps-tui-linux-x64 init --profile prod`.
+
+| Option | Rôle |
+|---|---|
+| `--profile <nom>` | Obligatoire : profil à créer ou mettre à jour. |
+| `--racine <chemin>` | Racine de la plateforme. Sans option : `/srv/docker` ou `/srv/odoo-vps`, si un seul contient un `.env` ; sinon la commande le demande. |
+| `--site <nom>` | Site WordPress. Sans option : l'unique `<racine>/wordpress/*/site.env` ; s'il y en a zéro ou plusieurs, la commande les liste et le demande. |
+| `--racine-plan <chemin>` | Racine vierge pour le plan (facultatif). |
+| `--profiles <fichier>` | Autre fichier de profils (défaut : `profiles.json` à côté de `build/` ou dans `tui/`). |
+| `--force` | Remplacer un profil existant dont les valeurs diffèrent. |
+
+La commande est idempotente : même profil = « déjà à jour », profil différent refusé sans
+`--force`, les autres profils du fichier ne sont jamais touchés. À la main, c'est toujours
+possible : `cp profiles.example.json profiles.json`, puis adapter.
 
 Un profil décrit la cible :
 

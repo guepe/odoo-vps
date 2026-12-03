@@ -34,7 +34,7 @@ export interface Options {
 }
 
 export const USAGE =
-  "Usage : bun run start [--profile <nom>] [--profiles <fichier>] [--repo <dépôt>]   (sans option : mode DÉMO)"
+  "Usage : bun run start [--profile <nom>] [--profiles <fichier>] [--repo <dépôt>]   (sans option : mode DÉMO)\n        bun run start init --profile <nom> [--racine <chemin>] [--site <nom>]   (crée ou met à jour le fichier de profils)"
 
 export function lireOptions(argv: string[], defaut: string): Options {
   const o: Options = { fichier: defaut }

@@ -1,6 +1,7 @@
 import { dirname } from "node:path"
 import { render } from "@opentui/solid"
 import { App } from "./app"
+import { initProfil } from "./init"
 import { chargerProfil, lireOptions } from "./profile"
 
 // Dossier tui/ : le code source, ou, dans un binaire compilé (chemin virtuel
@@ -9,6 +10,11 @@ const virtuel = /^(\/\$bunfs|[A-Za-z]:[\\/]~BUN)/.test(import.meta.dir)
 const tui = virtuel ? dirname(dirname(process.execPath)) : import.meta.dir
 
 async function main() {
+  // « init » écrit seulement le fichier de profils, sans ouvrir l'interface.
+  if (process.argv[2] === "init") {
+    console.log(await initProfil(process.argv.slice(3), `${tui}/profiles.json`))
+    return
+  }
   const opts = lireOptions(process.argv.slice(2), `${tui}/profiles.json`)
   const depot = opts.depot ?? dirname(tui)
   const profile = await chargerProfil(opts)
