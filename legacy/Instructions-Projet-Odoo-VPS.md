@@ -43,7 +43,7 @@ Docker Compose
 ## Historical layout
 
 ```text
-./                      # current installation; target: platform/README.fr.md
+./                      # current installation; target: platform/README.md
 ├── compose.yaml
 ├── .env
 ├── config/
@@ -100,7 +100,7 @@ Docker Compose
 
 ### Phase 4
 
-- [x] Custom modules (Comics-collections, with dedicated automatic deployment)
+- [x] Custom modules (addons, with dedicated automatic deployment)
 - [x] Monitoring (disk/RAM/CPU/containers + Telegram done; external uptime (UptimeRobot) not configured yet)
 - [ ] Multiple databases
 - [ ] Instance creation scripts

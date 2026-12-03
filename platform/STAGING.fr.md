@@ -144,10 +144,10 @@ servira à annoncer la fenêtre de maintenance de la production.
 
 ## 5. Opérations Odoo et correction de `comic_shop`
 
-`comic_shop` est désormais dans Comics-collections-pro. Sur la cible :
+`comic_shop` est désormais dans addons-pro. Sur la cible :
 
 ```bash
-git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git \
+git clone -b 19.0 git@github.com-addons-pro:<owner>/addons-pro.git \
   "$R/odoo/addons/comics-collections-pro"
 git -C "$R/odoo/addons/comics-collections" pull
 grep addons_path "$R/secrets/odoo/odoo.conf"

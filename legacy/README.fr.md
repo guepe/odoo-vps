@@ -112,18 +112,18 @@ de doublon, Odoo prend le premier trouvé (ordre alphabétique des dossiers).
 `deploy.sh` migre automatiquement un `config/odoo.conf` plus ancien, qui ne
 listait que `comics-collections`, vers ce joker (puis redémarre `odoo`).
 
-### Comics-collections
+### addons
 
-Dépôt : [`guepe/Comics-collections`](https://github.com/guepe/Comics-collections)
+Dépôt : `<owner>/addons`
 (privé, branche `19.0`). Modules gratuits (LGPL-3) : `comics_collections`,
 `comic_datasource`. (`comic_shop` est passé dans le dépôt pro ci-dessous ;
 `comic_bdgest` a été retiré, non installé.)
 
 Sur le VPS : cloné dans `addons/comics-collections/` via une deploy key
-dédiée (lecture seule, alias SSH `github.com-comics-collections`).
+dédiée (lecture seule, alias SSH `github.com-addons`).
 
 Déploiement automatique : chaque push sur `19.0` déclenche
-`.github/workflows/deploy.yml` **dans le dépôt Comics-collections** (pas dans
+`.github/workflows/deploy.yml` **dans le dépôt addons** (pas dans
 celui-ci), qui se connecte en SSH au VPS et lance :
 
 ```bash
@@ -131,9 +131,9 @@ cd addons/comics-collections && git pull
 cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh
 ```
 
-### Comics-collections-pro
+### addons-pro
 
-Dépôt : [`guepe/Comics-collections-pro`](https://github.com/guepe/Comics-collections-pro)
+Dépôt : `<owner>/addons-pro`
 (privé, branche `19.0`). Modules payants (OPL-1), qui dépendent des modules
 gratuits ci-dessus :
 
@@ -147,16 +147,16 @@ Les dépendances Python de `comic_ai` (`openai`, `anthropic`) sont déjà dans
 `addons-requirements.txt`.
 
 Sur le VPS : cloné dans `addons/comics-collections-pro/` via une deploy key
-dédiée (lecture seule, alias SSH `github.com-comics-collections-pro`), voir
+dédiée (lecture seule, alias SSH `github.com-addons-pro`), voir
 [INSTALL.fr.md](INSTALL.fr.md#2-créer-les-deploy-keys-github).
 
 Pas encore de déploiement automatique : le dépôt n'a pas de workflow
 `deploy.yml`. Voir INSTALL.fr.md, étape 7, pour le mettre en place sur le modèle
-de Comics-collections.
+de addons.
 
 **Migration du VPS existant** (où `comic_shop` vient encore de
 `addons/comics-collections`) : `comic_shop` a quitté le dépôt
-Comics-collections. Dès que ce dépôt est mis à jour sur le VPS (`git pull`
+addons. Dès que ce dépôt est mis à jour sur le VPS (`git pull`
 manuel ou push sur `19.0`), Odoo ne trouve plus le code de `comic_shop` alors
 que le module est installé. Le dépôt pro doit donc être cloné **avant** ou en
 même temps :
@@ -165,7 +165,7 @@ même temps :
 cd ~/apps/odoo-vps
 git pull && legacy/scripts/deploy.sh          # addons_path -> /mnt/extra-addons/*
 # deploy key comics-collections-pro : voir INSTALL.fr.md, étape 2
-git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git addons/comics-collections-pro
+git clone -b 19.0 git@github.com-addons-pro:<owner>/addons-pro.git addons/comics-collections-pro
 git -C addons/comics-collections pull  # retire l'ancienne copie de comic_shop
 legacy/scripts/update-modules.sh              # recharge comic_shop depuis le dépôt pro
 ```
@@ -203,7 +203,7 @@ L'ancienne commande (`docker compose run --rm odoo odoo -d odoo -u ...
 Sécurité : même principe que le déploiement de `odoo-vps` lui-même — clé SSH
 dédiée à ce seul usage, restreinte côté VPS via `command=` dans
 `authorized_keys` (secrets `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY` du dépôt
-Comics-collections, distincts de ceux de `odoo-vps`).
+addons, distincts de ceux de `odoo-vps`).
 
 Piège rencontré et corrigé : `docker compose exec` sur le conteneur déjà
 lancé contourne l'entrypoint de l'image Odoo (qui traduit les variables

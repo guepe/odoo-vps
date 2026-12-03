@@ -144,10 +144,10 @@ to announce the production maintenance window.
 
 ## 5. Odoo operations and fixing `comic_shop`
 
-`comic_shop` is now in Comics-collections-pro. On the target:
+`comic_shop` is now in addons-pro. On the target:
 
 ```bash
-git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git \
+git clone -b 19.0 git@github.com-addons-pro:<owner>/addons-pro.git \
   "$R/odoo/addons/comics-collections-pro"
 git -C "$R/odoo/addons/comics-collections" pull
 grep addons_path "$R/secrets/odoo/odoo.conf"
@@ -256,7 +256,7 @@ scripts/platform-monitor.sh "$R"
 Expected: first run « aucun problème » (no problem) (exit code 0); shutdown
 detected (🔴 container and HTTP), then « ✅ problème résolu » (problem resolved).
 Optional: create `$R/secrets/monitor/telegram_bot_token` and `telegram_chat_id`
-to receive alerts, and add the cron line described in SCRIPTS.fr.md.
+to receive alerts, and add the cron line described in SCRIPTS.md.
 
 - [ ] Detection and resolution observed.
 

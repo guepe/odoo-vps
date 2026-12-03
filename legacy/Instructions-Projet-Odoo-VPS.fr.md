@@ -101,7 +101,7 @@ Docker Compose
 
 ### Phase 4
 
-- [x] Modules personnalisés (Comics-collections, avec déploiement automatique dédié)
+- [x] Modules personnalisés (addons, avec déploiement automatique dédié)
 - [x] Monitoring (disque/RAM/CPU/conteneurs + Telegram fait ; uptime externe (UptimeRobot) pas encore configuré)
 - [ ] Plusieurs bases
 - [ ] Scripts de création d'instances

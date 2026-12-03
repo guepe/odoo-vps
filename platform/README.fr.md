@@ -376,7 +376,7 @@ l'adresse de diagnostic d'Odoo si le port est déjà pris ; elle reste limitée
 
 Source : **copie** de l'installation historique locale (code versionné,
 `.env`, `odoo.conf`, base PostgreSQL 16 de 172 Mo, filestore, dépôts
-Comics-collections et Comics-collections-pro), dans un dossier `odoo-vps`
+addons et addons-pro), dans un dossier `odoo-vps`
 comme sur le VPS, avec l'image historique construite par son Dockerfile
 (`odoo-vps-odoo:19.0`). Résultats :
 
@@ -400,7 +400,7 @@ comme sur le VPS, avec l'image historique construite par son Dockerfile
 
 Constat hors migration : la source locale journalise déjà « `comic_shop`
 n'est pas chargé », car son `odoo.conf` ne liste que `comics-collections`
-alors que `comic_shop` est passé dans Comics-collections-pro. La migration
+alors que `comic_shop` est passé dans addons-pro. La migration
 reproduit fidèlement cet état, comme elle le doit. Sur le VPS, le corriger
 **avant** ou **après** la migration, jamais pendant : `addons_path =
 /mnt/extra-addons,/mnt/extra-addons/*` et le dépôt pro cloné (README

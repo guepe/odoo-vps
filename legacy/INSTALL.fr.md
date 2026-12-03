@@ -67,8 +67,8 @@ générée sur le serveur. La clé privée ne quitte jamais le serveur.
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/odoo-vps -N "" -C "odoo-vps deploy key"
-ssh-keygen -t ed25519 -f ~/.ssh/comics-collections -N "" -C "comics-collections deploy key"
-ssh-keygen -t ed25519 -f ~/.ssh/comics-collections-pro -N "" -C "comics-collections-pro deploy key"
+ssh-keygen -t ed25519 -f ~/.ssh/addons -N "" -C "addons deploy key"
+ssh-keygen -t ed25519 -f ~/.ssh/addons-pro -N "" -C "addons-pro deploy key"
 
 cat >> ~/.ssh/config <<'EOF'
 Host github.com-odoo-vps
@@ -76,36 +76,36 @@ Host github.com-odoo-vps
   IdentityFile ~/.ssh/odoo-vps
   IdentitiesOnly yes
 
-Host github.com-comics-collections
+Host github.com-addons
   HostName github.com
-  IdentityFile ~/.ssh/comics-collections
+  IdentityFile ~/.ssh/addons
   IdentitiesOnly yes
 
-Host github.com-comics-collections-pro
+Host github.com-addons-pro
   HostName github.com
-  IdentityFile ~/.ssh/comics-collections-pro
+  IdentityFile ~/.ssh/addons-pro
   IdentitiesOnly yes
 EOF
 
 cat ~/.ssh/odoo-vps.pub
-cat ~/.ssh/comics-collections.pub
-cat ~/.ssh/comics-collections-pro.pub
+cat ~/.ssh/addons.pub
+cat ~/.ssh/addons-pro.pub
 ```
 
 Ajoute chaque clé publique dans GitHub, dans **Settings → Deploy keys → Add
 deploy key**, sans cocher *Allow write access* :
 
 - `odoo-vps.pub` dans `guepe/odoo-vps`
-- `comics-collections.pub` dans `guepe/Comics-collections`
-- `comics-collections-pro.pub` dans `guepe/Comics-collections-pro`
+- `addons.pub` dans `<owner>/addons`
+- `addons-pro.pub` dans `<owner>/addons-pro`
 
 ## 3. Cloner les dépôts
 
 ```bash
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
-git clone -b 19.0 git@github.com-comics-collections:guepe/Comics-collections.git addons/comics-collections
-git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git addons/comics-collections-pro
+git clone -b 19.0 git@github.com-addons:<owner>/addons.git addons/comics-collections
+git clone -b 19.0 git@github.com-addons-pro:<owner>/addons-pro.git addons/comics-collections-pro
 ```
 
 Clone les addons **avant** le premier déploiement. Chaque dossier de
@@ -175,19 +175,19 @@ Odoo est accessible :
 `deploy.sh` est idempotent. Si une étape échoue, corrige la cause et relance-le :
 il garde les secrets déjà générés et ne réinitialise pas une base existante.
 
-## 6. Installer les modules Comics-collections
+## 6. Installer les modules personnalisés
 
 ```bash
 docker compose run --rm odoo odoo -d odoo -i comics_collections,comic_datasource,comic_shop --stop-after-init
 docker compose restart odoo
 ```
 
-`comic_shop` vient du dépôt pro (`Comics-collections-pro`). Pour les modules
+`comic_shop` vient du dépôt pro (`addons-pro`). Pour les modules
 IA, installe aussi `comic_ai` (`-i comic_ai`). `comic_ai_shop` s'installe
 alors tout seul, puisque `comic_shop` et `comic_ai` sont présents.
 
 Utilise bien `docker compose run --rm`, pas `exec` (voir le README, section
-*Comics-collections*).
+*Addons personnalisés*).
 
 ## 7. Post-installation (production)
 
@@ -213,8 +213,8 @@ GitHub.
 
 ```bash
 ssh-keygen -t ed25519 -f ./gha-odoo-vps -N "" -C "gha odoo-vps"
-ssh-keygen -t ed25519 -f ./gha-comics -N "" -C "gha comics-collections"
-ssh-keygen -t ed25519 -f ./gha-comics-pro -N "" -C "gha comics-collections-pro"
+ssh-keygen -t ed25519 -f ./gha-addons -N "" -C "gha addons"
+ssh-keygen -t ed25519 -f ./gha-addons-pro -N "" -C "gha addons-pro"
 ```
 
 Sur le serveur, ajoute les clés publiques dans `~/.ssh/authorized_keys`.
@@ -222,12 +222,12 @@ Chacune est restreinte par `command=` à une seule commande :
 
 ```
 command="cd ~/apps/odoo-vps && git pull && legacy/scripts/deploy.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha odoo-vps
-command="cd ~/apps/odoo-vps/addons/comics-collections && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections
-command="cd ~/apps/odoo-vps/addons/comics-collections-pro && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections-pro
+command="cd ~/apps/odoo-vps/addons/comics-collections && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha addons
+command="cd ~/apps/odoo-vps/addons/comics-collections-pro && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha addons-pro
 ```
 
-Le dépôt `Comics-collections-pro` n'a pas encore de workflow `deploy.yml`.
-Pour l'activer, copie celui de `Comics-collections` (déclenché sur la branche
+Le dépôt `addons-pro` n'a pas encore de workflow `deploy.yml`.
+Pour l'activer, copie celui de `addons` (déclenché sur la branche
 `19.0`), puis renseigne ses secrets.
 
 Dans chaque dépôt GitHub (**Settings → Secrets and variables → Actions**),

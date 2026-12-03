@@ -376,7 +376,7 @@ to the host.
 
 Source: **copy** of the local historical installation (versioned code,
 `.env`, `odoo.conf`, 172 MB PostgreSQL 16 database, filestore, repositories
-Comics-collections and Comics-collections-pro), in a folder `odoo-vps`
+addons and addons-pro), in a folder `odoo-vps`
 as on the VPS, with the historical image built from its Dockerfile
 (`odoo-vps-odoo:19.0`). Results:
 
@@ -400,7 +400,7 @@ as on the VPS, with the historical image built from its Dockerfile
 
 Finding unrelated to the migration: the local source already logs "`comic_shop`
 is not loaded", because its `odoo.conf` lists only `comics-collections`
-while `comic_shop` has moved to Comics-collections-pro. The migration
+while `comic_shop` has moved to addons-pro. The migration
 faithfully reproduces this state, as it should. On the VPS, fix it
 **before** or **after** the migration, never during: `addons_path =
 /mnt/extra-addons,/mnt/extra-addons/*` and the pro repository cloned (main
