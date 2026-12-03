@@ -21,7 +21,7 @@ Compose 5.8.1), then what remains to be done.
 | Start the services (MariaDB, WordPress, Odoo, CouchDB) | tested (`start`: healthy containers, Odoo `/web/health` at 200) |
 | Check that the services answer (`verify`) | tested (containers healthy, Odoo, WordPress and CouchDB answer, through the Docker network) |
 | Start Caddy as a local trial (`--local-tls`) | tested (`start --only caddy --local-tls`: Caddy runs, `local_certs` accepted, no ACME request) |
-| Check each Caddy address (`verify --only caddy`) | coded and tested with a fake Docker, **not yet run on the VM** |
+| Check each Caddy address (`verify --only caddy`) | tested (`:80` → Odoo `/web/login` and `http://<site>` → WordPress `wp-login.php`, 200; certificate not checked, DNS bypassed) |
 | Real certificates, DNS cutover | **not done** |
 
 At this point the procedure restores a set and starts the services, **without
@@ -306,6 +306,5 @@ the certificate and bypasses DNS; nor public resolution, real certificates, or
 ports 80/443 open from the Internet.
 
 ## What remains
-- Run `verify --only caddy` on the VM (after merging).
 - Real certificates and DNS switch: to be done in a real recovery (`--certificats-reels`).
 - A complete timed recovery, up to service restored, has not been performed.

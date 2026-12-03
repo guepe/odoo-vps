@@ -21,7 +21,7 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Démarrer les services (MariaDB, WordPress, Odoo, CouchDB) | testé (`start` : conteneurs sains, Odoo `/web/health` à 200) |
 | Contrôler que les services répondent (`verify`) | testé (conteneurs sains, Odoo, WordPress et CouchDB répondent, par le réseau Docker) |
 | Démarrer Caddy en essai local (`--local-tls`) | testé (`start --only caddy --local-tls` : Caddy tourne, `local_certs` accepté, aucune demande ACME) |
-| Contrôler chaque adresse de Caddy (`verify --only caddy`) | codé et testé avec un faux Docker, **pas encore exécuté sur la VM** |
+| Contrôler chaque adresse de Caddy (`verify --only caddy`) | testé (`:80` → Odoo `/web/login` et `http://<site>` → WordPress `wp-login.php`, 200 ; certificat non contrôlé, DNS contourné) |
 | Vrais certificats, bascule DNS | **non fait** |
 
 À ce stade, la procédure restaure un ensemble et démarre les services, **sans
@@ -316,6 +316,5 @@ certificat (autorité interne en essai) et contourne le DNS ; ni la résolution 
 ni les vrais certificats, ni l'ouverture des ports 80/443 depuis Internet.
 
 ## Ce qui reste à faire
-- Exécuter `verify --only caddy` sur la VM (après fusion).
 - Vrais certificats et bascule DNS : à faire lors d'une vraie reprise (`--certificats-reels`).
 - Une reprise complète chronométrée, jusqu'au service rendu, n'a pas été réalisée.
