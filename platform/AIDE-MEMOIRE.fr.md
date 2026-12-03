@@ -113,7 +113,7 @@ scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifiant>"   # Odoo, Wo
 ```
 
 Sur un serveur de test : clé S3 en lecture seule, ni `platform-backup.sh`, ni
-Caddy, ni `platform-monitor.sh`. `apply` ne démarre aucun service ; `start` démarre ce qui est
+`platform-monitor.sh`, pas de vrais certificats Caddy. `apply` ne démarre aucun service ; `start` démarre ce qui est
 restauré, Caddy seulement avec `--only caddy --local-tls` (essai, sans ACME) ou `--certificats-reels`.
 
 ## Monitoring et tâches planifiées

@@ -564,20 +564,20 @@ sequenceDiagram
     V->>V: images: docker pull or load-image
     V->>V: platform-restore.sh apply, base, CouchDB, Odoo and WordPress
     V->>V: platform-restore-test.sh (throwaway environment)
-    V->>V: platform-restore.sh start (without Caddy)
-    V->>V: platform-restore.sh verify (containers and HTTP)
-    Note over V: not yet: Caddy, HTTPS, DNS
+    V->>V: platform-restore.sh start, then start --only caddy --local-tls (trial)
+    V->>V: platform-restore.sh verify (containers, HTTP, Caddy addresses)
+    Note over V: not yet: real certificates, DNS cutover, timed full recovery
 ```
 
 ```mermaid
 flowchart LR
     subgraph done["Exists and tested"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>no Caddy"] --> F6["verify"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>Caddy: local trial"] --> F6["verify"]
     end
-    subgraph todo["To be written"]
+    subgraph todo["Not done"]
         direction LR
-        R4["Caddy / HTTPS"] --> R5["DNS"]
+        R4["Real certificates"] --> R5["DNS cutover"]
     end
     F6 -.-> R4
 ```
@@ -604,7 +604,7 @@ What a real recovery on a blank VM showed, and why the steps are in this order:
 
 ## 15. Terminal UI
 
-[`tui/`](../tui/README.md) (French only) is an **observation** layer on top of
+[`tui/`](../tui/README.md) is an **observation** layer on top of
 the scripts: it holds no platform logic. It runs existing scripts with an argument
 array (no shell), shows their output and exit code, and contacts nothing else. It
 restores and starts nothing (`apply` and `start` are excluded); its only possible

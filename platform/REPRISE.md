@@ -25,15 +25,23 @@ Compose 5.8.1), then what remains to be done.
 | Stop what was started (`stop`) | tested (Caddy, CouchDB, Odoo, WordPress then MariaDB stopped in order, data kept; a second `stop` reports "already stopped") |
 | Real certificates, DNS cutover | **not done** |
 
-At this point the procedure restores a set and starts the services, **without
-Caddy**: the services run and answer, but are not exposed to the public yet.
+At this point the procedure restores a set, starts the services and tries Caddy
+with an internal certificate authority: the services run and answer, but nothing
+has been exposed to the public.
+
+**This is not a guarantee of complete recovery.** Each step above was run on one
+set, one VM and one site, one at a time. A complete recovery from a blank server to
+a public service, timed end to end, has not been done; nor has a real certificate
+issuance, a DNS cutover, or a check that Obsidian notes synchronise. Rehearse your
+own recovery on a throwaway server before relying on it.
 
 ## Keep outside the server
 
 A disaster takes the server and everything on it. Keep elsewhere (password
 manager, vault):
 
-- access to the private Git repository: a read-only SSH **deploy key**;
+- access to the Git repository (the upstream is public and can be cloned without a
+  key; keep a read-only SSH **deploy key** if your copy is private);
 - the three backup secrets: `restic_repository` (`s3:https://<endpoint>/<bucket>/<folder>`),
   `restic_password` (the restic encryption key) and `aws_credentials` (AWS format,
   `[default]`, `aws_access_key_id`, `aws_secret_access_key`). **A read-only S3 key
@@ -315,11 +323,12 @@ scheme follows the address: `http://site` and `:80` over HTTP (a nameless `:80` 
 called on Caddy's own address), a bare name or `https://` over HTTPS. Path depends on the service behind the domain: `/web/login` (Odoo),
 `/wp-login.php` (WordPress), `/_up` (CouchDB, 200 or 401), `/` otherwise (any non-error
 answer). A 502 or 503 means Caddy is there but cannot reach its service. What this
-proves: Caddy starts with the restored Caddyfile, serves TLS and routes each domain to
-the right service. What it does **not** prove: the probe (BusyBox `wget`) does not check
+proves: Caddy starts with the restored Caddyfile and routes each address to the
+right service, over the scheme of that address. What it does **not** prove: the probe (BusyBox `wget`) does not check
 the certificate and bypasses DNS; nor public resolution, real certificates, or
 ports 80/443 open from the Internet.
 
 ## What remains
 - Real certificates and DNS switch: to be done in a real recovery (`--certificats-reels`).
 - A complete timed recovery, up to service restored, has not been performed.
+- Obsidian (CouchDB) synchronisation, to be tried by hand from Obsidian.

@@ -41,6 +41,48 @@ flowchart LR
 Detailed diagrams (networks, UML classes, sequences, states):
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Status and scope
+
+Built for one operator's own VPS and shared as is. It migrates an existing
+Odoo + WordPress installation into this layout, backs it up every night to S3
+(restic), monitors it and rebuilds it on a blank server. There is **no one-command
+installer** and no fresh-install wizard: the way in is to read the documentation and
+rehearse on a throwaway server first.
+
+| Tested (author's data, one Ubuntu 24.04 x86_64 VM) | Not validated |
+|---|---|
+| Static checks and the test suites (script tests, terminal UI tests) | A complete recovery from a blank server to a public service, timed end to end |
+| Backup, S3 copy and restore test in a throwaway environment | Real certificates and the DNS cutover (`--certificats-reels`) |
+| Recovery step by step: fetch, plan, apply, start, verify, Caddy local trial, stop | Obsidian (CouchDB) synchronisation after a recovery |
+| The terminal UI and its Linux x86_64 binary | Any other OS or architecture |
+
+A restore that passed these steps on one data set **is not a guarantee** that yours
+will come back: rehearse your own recovery (see
+[platform/REPRISE.md](platform/REPRISE.md)) before relying on it.
+
+## Before you start
+
+- **Prerequisites**: Ubuntu 24.04 (x86_64), Docker Engine with the Compose plugin,
+  git and bash; an operating user in the `docker` group, **never root or `sudo`**;
+  8 GB of RAM at least. For backups: an S3-compatible bucket and its keys. Optional:
+  a Telegram bot (alerts), domains pointing to the server (HTTPS). To run the tests:
+  `python3` and `shellcheck`. For the terminal UI: the
+  [release](https://github.com/guepe/odoo-vps/releases) binary, or Bun.
+- **Path**: read this page and [platform/README.md](platform/README.md); rehearse on
+  a throwaway server ([platform/STAGING.md](platform/STAGING.md) for a migration,
+  [platform/REPRISE.md](platform/REPRISE.md) for a recovery); only then touch a real one.
+- **Never run on an existing platform**:
+  - `docker compose pull`, `up` or `down` with the root `compose.yaml` (legacy install,
+    see the warning below), and no Komodo Stack or Auto Update on `odoo-vps-*` projects;
+  - `scripts/platform-backup.sh` or its cron on a test server that shares the S3
+    repository: pruning would delete real backups;
+  - `platform-restore.sh apply`, `start` or `stop` on a server that serves users: they are
+    made for a blank or test server (`apply` refuses a target that is not blank);
+  - `start --only caddy --certificats-reels` or `platform-monitor.sh` on a test
+    server: real certificate requests, real Telegram alerts;
+  - `platform-migrate-odoo.sh` or `wordpress.sh import` outside their documented procedure.
+- Keep the backup secrets (restic password, S3 keys) **outside** the server.
+
 ## Where to read what
 
 | Need | Document |
@@ -51,7 +93,7 @@ Detailed diagrams (networks, UML classes, sequences, states):
 | Rehearsing the migration on a staging VPS | [platform/STAGING.md](platform/STAGING.md) |
 | Recovery on a blank server from S3 | [platform/REPRISE.md](platform/REPRISE.md) |
 | Reference of the `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
-| Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing, French only | [tui/README.md](tui/README.md) |
+| Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing | [tui/README.md](tui/README.md) |
 | Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
 | Working rules of the repository | [AGENTS.md](AGENTS.md) |
 

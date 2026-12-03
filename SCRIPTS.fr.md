@@ -23,7 +23,7 @@ Les scripts de l'ancienne installation sont dans [`legacy/`](legacy/) :
 | [`platform-backup.sh`](#platform-backupsh) | Sauvegarde complète + copie S3 |
 | [`platform-fetch.sh`](#platform-fetchsh) | Récupérer un ensemble depuis S3 |
 | [`platform-restore-test.sh`](#platform-restore-testsh) | Tester la restauration dans un environnement jetable |
-| [`platform-restore.sh`](#platform-restoresh) | Reconstruire la plateforme sur un serveur vierge (`plan` et `apply` pour le socle et CouchDB) |
+| [`platform-restore.sh`](#platform-restoresh) | Reconstruire la plateforme sur un serveur vierge (`plan`, `apply`, `start`, `stop`, `verify`) |
 | [`platform-monitor.sh`](#platform-monitorsh) | Surveillance et alertes Telegram |
 | [`platform-image.sh`](#platform-imagesh) | Mettre à jour une image figée par digest |
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Déplacer Odoo de l'ancienne installation |
@@ -439,7 +439,7 @@ pour `init` et `update`.
 
 ## Interface terminal (`tui/`)
 
-Ce n'est pas un script de la plateforme : [`tui/`](tui/README.md) est une
+Ce n'est pas un script de la plateforme : [`tui/`](tui/README.fr.md) est une
 interface terminal qui ne restaure ni ne démarre rien et lance des scripts existants,
 sans shell et sans jamais les modifier (seule écriture : la ligne de `verify` dans
 `backups/restore-runs.log`) :
@@ -454,6 +454,6 @@ sans shell et sans jamais les modifier (seule écriture : la ligne de `verify` d
 
 Registre d'actions fermé : `apply`, `start`, `stop`, `load-image`, `--confirm` et `--pull-images`
 sont refusés par un garde-fou testé. Le code de retour du script est la seule
-source de vérité du verdict. Détails, profils et dépannage : [tui/README.md](tui/README.md).
+source de vérité du verdict. Détails, profils et dépannage : [tui/README.fr.md](tui/README.fr.md).
 
 ---

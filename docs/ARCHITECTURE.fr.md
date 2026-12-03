@@ -563,20 +563,20 @@ sequenceDiagram
     V->>V: images : docker pull ou load-image
     V->>V: platform-restore.sh apply, socle, CouchDB, Odoo et WordPress
     V->>V: platform-restore-test.sh (environnement jetable)
-    V->>V: platform-restore.sh start (sans Caddy)
-    V->>V: platform-restore.sh verify (conteneurs et HTTP)
-    Note over V: pas encore : Caddy, HTTPS, DNS
+    V->>V: platform-restore.sh start, puis start --only caddy --local-tls (essai)
+    V->>V: platform-restore.sh verify (conteneurs, HTTP, adresses Caddy)
+    Note over V: pas encore : vrais certificats, bascule DNS, reprise complète chronométrée
 ```
 
 ```mermaid
 flowchart LR
     subgraph fait["Existe et testé"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>sans Caddy"] --> F6["verify"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>Caddy : essai local"] --> F6["verify"]
     end
-    subgraph reste["À écrire"]
+    subgraph reste["Pas fait"]
         direction LR
-        R4["Caddy / HTTPS"] --> R5["DNS"]
+        R4["Vrais certificats"] --> R5["Bascule DNS"]
     end
     F6 -.-> R4
 ```
@@ -604,7 +604,7 @@ l'ordre des étapes :
 
 ## 15. Interface terminal
 
-[`tui/`](../tui/README.md) est une couche d'**observation** posée au-dessus des
+[`tui/`](../tui/README.fr.md) est une couche d'**observation** posée au-dessus des
 scripts : elle ne contient aucune logique de plateforme. Elle lance des scripts
 existants avec un tableau d'arguments (sans shell), affiche leur sortie et leur
 code de retour, et ne contacte rien d'autre. Elle ne restaure ni ne démarre rien

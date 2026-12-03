@@ -42,6 +42,51 @@ flowchart LR
 Schémas détaillés (réseaux, classes UML, séquences, états) :
 [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).
 
+## État et périmètre
+
+Conçu pour le VPS de son auteur et partagé tel quel. Il migre une installation
+Odoo + WordPress existante vers cette organisation, la sauvegarde chaque nuit sur S3
+(restic), la surveille et la reconstruit sur un serveur vierge. Il n'y a **pas
+d'installeur en une commande** ni d'assistant d'installation neuve : on commence par
+lire la documentation et répéter sur un serveur jetable.
+
+| Testé (données de l'auteur, une VM Ubuntu 24.04 x86_64) | Non validé |
+|---|---|
+| Contrôles statiques et suites de tests (scripts, interface terminal) | Une reprise complète d'un serveur vierge jusqu'à un service public, chronométrée de bout en bout |
+| Sauvegarde, copie S3 et test de restauration en environnement jetable | Vrais certificats et bascule DNS (`--certificats-reels`) |
+| Reprise étape par étape : fetch, plan, apply, start, verify, essai local de Caddy, stop | Synchronisation d'Obsidian (CouchDB) après une reprise |
+| L'interface terminal et son binaire Linux x86_64 | Tout autre système ou architecture |
+
+Une restauration réussie ces étapes sur un jeu de données **n'est pas une garantie**
+que le vôtre reviendra : répétez votre propre reprise (voir
+[platform/REPRISE.fr.md](platform/REPRISE.fr.md)) avant de vous y fier.
+
+## Avant de commencer
+
+- **Prérequis** : Ubuntu 24.04 (x86_64), Docker Engine avec le plugin Compose, git et
+  bash ; un utilisateur d'exploitation dans le groupe `docker`, **jamais root ni
+  `sudo`** ; 8 Go de RAM au minimum. Pour les sauvegardes : un bucket compatible S3 et
+  ses clés. Facultatif : un bot Telegram (alertes), des domaines pointant vers le
+  serveur (HTTPS). Pour les tests : `python3` et `shellcheck`. Pour l'interface
+  terminal : le binaire de la [release](https://github.com/guepe/odoo-vps/releases), ou Bun.
+- **Chemin** : lire cette page et [platform/README.fr.md](platform/README.fr.md) ;
+  répéter sur un serveur jetable ([platform/STAGING.fr.md](platform/STAGING.fr.md) pour
+  une migration, [platform/REPRISE.fr.md](platform/REPRISE.fr.md) pour une reprise) ;
+  seulement ensuite toucher un serveur réel.
+- **Ne jamais lancer sur une plateforme existante** :
+  - `docker compose pull`, `up` ou `down` avec le `compose.yaml` de la racine (ancienne
+    installation, voir l'avertissement plus bas), ni Stack ou Auto Update de Komodo sur
+    les projets `odoo-vps-*` ;
+  - `scripts/platform-backup.sh` ou son cron sur un serveur de test qui partage le dépôt
+    S3 : l'élagage supprimerait de vraies sauvegardes ;
+  - `platform-restore.sh apply`, `start` ou `stop` sur un serveur qui sert des
+    utilisateurs : ils sont faits pour un serveur vierge ou de test (`apply` refuse une
+    cible non vierge) ;
+  - `start --only caddy --certificats-reels` ou `platform-monitor.sh` sur un serveur de
+    test : vraies demandes de certificats, vraies alertes Telegram ;
+  - `platform-migrate-odoo.sh` ou `wordpress.sh import` hors de leur procédure documentée.
+- Garder les secrets de sauvegarde (mot de passe restic, clés S3) **hors** du serveur.
+
 ## Où lire quoi
 
 | Besoin | Document |
@@ -52,7 +97,7 @@ Schémas détaillés (réseaux, classes UML, séquences, états) :
 | Répéter la migration sur un VPS de staging | [platform/STAGING.fr.md](platform/STAGING.fr.md) |
 | Reprise sur un serveur vierge depuis S3 | [platform/REPRISE.fr.md](platform/REPRISE.fr.md) |
 | Référence des scripts `scripts/` | [SCRIPTS.fr.md](SCRIPTS.fr.md) |
-| Interface terminal (démo, vérification, plan de restauration, contrôle des services, journaux), sans restaurer ni démarrer | [tui/README.md](tui/README.md) |
+| Interface terminal (démo, vérification, plan de restauration, contrôle des services, journaux), sans restaurer ni démarrer | [tui/README.fr.md](tui/README.fr.md) |
 | Ancienne installation (Compose à la racine, `legacy/scripts/`) | [legacy/README.fr.md](legacy/README.fr.md), [legacy/INSTALL.fr.md](legacy/INSTALL.fr.md), [legacy/SCRIPTS.fr.md](legacy/SCRIPTS.fr.md) |
 | Règles de travail du dépôt | [AGENTS.md](AGENTS.md) |
 
@@ -62,7 +107,7 @@ Schémas détaillés (réseaux, classes UML, séquences, états) :
 .
 ├── platform/            # projets Compose (odoo, caddy, mariadb, wordpress, backup) et docs
 ├── scripts/             # scripts de la plateforme (platform-*.sh, wordpress.sh, ...)
-├── tui/                 # interface terminal en lecture seule (OpenTUI, Bun), voir tui/README.md
+├── tui/                 # interface terminal en lecture seule (OpenTUI, Bun), voir tui/README.fr.md
 ├── docs/                # architecture illustrée (schémas Mermaid)
 ├── tests/               # tests des scripts (python3 -m unittest tests.test_platform)
 ├── legacy/              # ancienne installation : scripts, docs, workflow désactivé

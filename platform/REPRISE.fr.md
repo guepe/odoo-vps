@@ -25,15 +25,24 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Arrêter ce qui a été démarré (`stop`) | testé (Caddy, CouchDB, Odoo, WordPress puis MariaDB arrêtés dans l'ordre, données conservées ; un second `stop` signale « déjà arrêté ») |
 | Vrais certificats, bascule DNS | **non fait** |
 
-À ce stade, la procédure restaure un ensemble et démarre les services, **sans
-Caddy** : les services tournent et répondent, mais ne sont pas encore exposés au public.
+À ce stade, la procédure restaure un ensemble, démarre les services et essaie Caddy
+avec une autorité de certification interne : les services tournent et répondent, mais
+rien n'a été exposé au public.
+
+**Ce n'est pas une garantie de reprise complète.** Chaque étape ci-dessus a été jouée
+sur un seul ensemble, une seule VM et un seul site, une étape à la fois. Une reprise
+complète depuis un serveur vierge jusqu'à un service public, chronométrée de bout en
+bout, n'a pas été faite ; ni l'émission de vrais certificats, ni la bascule DNS, ni la
+vérification que les notes Obsidian se synchronisent. Répétez votre propre reprise sur
+un serveur jetable avant de vous y fier.
 
 ## À conserver hors du serveur
 
 Un sinistre emporte le serveur et avec lui tout ce qui s'y trouve. Il faut avoir
 ailleurs (gestionnaire de mots de passe, coffre) :
 
-- l'accès au dépôt Git privé : une **clé de déploiement** SSH en lecture seule ;
+- l'accès au dépôt Git (le dépôt amont est public et se clone sans clé ; gardez une
+  **clé de déploiement** SSH en lecture seule si votre copie est privée) ;
 - les trois secrets de sauvegarde : `restic_repository` (`s3:https://<point d'accès>/<bucket>/<dossier>`),
   `restic_password` (la clé de chiffrement restic) et `aws_credentials` (format AWS,
   `[default]`, `aws_access_key_id`, `aws_secret_access_key`). **Une clé S3 en lecture
@@ -324,11 +333,12 @@ Le schéma suit l'adresse : `http://site` et `:80` en HTTP (un bloc `:80` sans n
 appelé sur l'adresse de Caddy), un nom seul ou `https://` en HTTPS. Chemin selon le service derrière le domaine : `/web/login` (Odoo), `/wp-login.php`
 (WordPress), `/_up` (CouchDB, 200 ou 401), `/` sinon (toute réponse sans erreur). Une
 réponse 502 ou 503 signale que Caddy est là mais ne joint pas son service. Ce que cela
-prouve : Caddy démarre avec le Caddyfile restauré, il sert du TLS et route chaque domaine
-vers le bon service. Ce que cela **ne prouve pas** : la sonde ne contrôle pas le
+prouve : Caddy démarre avec le Caddyfile restauré, il route chaque adresse
+vers le bon service, avec le schéma de cette adresse. Ce que cela **ne prouve pas** : la sonde ne contrôle pas le
 certificat (autorité interne en essai) et contourne le DNS ; ni la résolution publique,
 ni les vrais certificats, ni l'ouverture des ports 80/443 depuis Internet.
 
 ## Ce qui reste à faire
 - Vrais certificats et bascule DNS : à faire lors d'une vraie reprise (`--certificats-reels`).
 - Une reprise complète chronométrée, jusqu'au service rendu, n'a pas été réalisée.
+- Synchronisation d'Obsidian (CouchDB), à essayer à la main depuis Obsidian.

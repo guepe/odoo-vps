@@ -111,8 +111,8 @@ scripts/check-platform.sh "$R"                         # only after the base is 
 scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifier>"   # throwaway Odoo, WordPress, CouchDB
 ```
 
-On a test server: read-only S3 key, no `platform-backup.sh`, no Caddy, no
-`platform-monitor.sh`. `apply` starts no service; `start` starts what is restored, Caddy
+On a test server: read-only S3 key, no `platform-backup.sh`, no
+`platform-monitor.sh`, no real Caddy certificates. `apply` starts no service; `start` starts what is restored, Caddy
 only with `--only caddy --local-tls` (trial, no ACME) or `--certificats-reels`.
 
 ## Monitoring and scheduled tasks

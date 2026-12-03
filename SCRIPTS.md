@@ -23,7 +23,7 @@ The scripts of the former installation are in [`legacy/`](legacy/):
 | [`platform-backup.sh`](#platform-backupsh) | Full backup + S3 copy |
 | [`platform-fetch.sh`](#platform-fetchsh) | Retrieve a set from S3 |
 | [`platform-restore-test.sh`](#platform-restore-testsh) | Test the restore in a disposable environment |
-| [`platform-restore.sh`](#platform-restoresh) | Rebuild the platform on a blank server (`plan` and `apply` for the base and CouchDB) |
+| [`platform-restore.sh`](#platform-restoresh) | Rebuild the platform on a blank server (`plan`, `apply`, `start`, `stop`, `verify`) |
 | [`platform-monitor.sh`](#platform-monitorsh) | Monitoring and Telegram alerts |
 | [`platform-image.sh`](#platform-imagesh) | Update an image pinned by digest |
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Move Odoo from the former installation |
@@ -431,7 +431,7 @@ for `init` and `update`.
 
 ## Terminal UI (`tui/`)
 
-Not a platform script: [`tui/`](tui/README.md) (French only) is a **read-only**
+Not a platform script: [`tui/`](tui/README.md) is a **read-only**
 terminal interface that restores and starts nothing and runs existing scripts, without
 a shell and without ever modifying them (only write: `verify`'s line in
 `backups/restore-runs.log`):

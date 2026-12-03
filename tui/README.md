@@ -1,205 +1,217 @@
-# Interface terminal de la plateforme (OpenTUI)
+# Platform terminal UI (OpenTUI)
 
-Un seul écran, pilotable au clavier, avec sept actions qui ne restaurent ni ne
-démarrent rien : **Vérifier la configuration**, **Lister les sauvegardes S3**,
-**Lister les images sauvegardées**, **Afficher un plan de restauration** (par
-composant), **Vérifier les services démarrés** (`verify`), **Journal des tests de
-restauration** et **Journal de reprise** (`apply`, `start`, `verify`). Le journal
-affiche la sortie et le code de retour.
+[🇫🇷 Français](README.fr.md) · 🇬🇧 English
 
-`verify` contrôle la plateforme déjà démarrée (racine du profil) : ses conteneurs
-sont en marche et répondent en HTTP, sans Caddy ni DNS. Il n'écrit qu'une ligne,
-dans `backups/restore-runs.log`. Il prend le même ensemble que le plan (l'identifiant
-ne sert qu'au journal) ; `s` et `o` choisissent le site et le composant (`tous` et
-`socle` contrôlent Odoo, CouchDB et le site). `apply` et `start` restent à la ligne
-de commande : voir [platform/REPRISE.fr.md](../platform/REPRISE.fr.md).
+A single keyboard-driven screen with seven actions that restore and start
+nothing: **Check the configuration**, **List the S3 backups**, **List the saved
+images**, **Show a restore plan** (per component), **Check the started services**
+(`verify`), **Restore test log** and **Recovery log** (`apply`, `start`, `stop`,
+`verify`). The log shows the output and the exit code.
 
-Deux modes, toujours annoncés par un bandeau :
+`verify` checks the platform that is already started (the profile's root): its
+containers run and answer over HTTP, without Caddy or DNS (checking Caddy,
+`verify --only caddy`, stays on the command line). It writes a single line, in
+`backups/restore-runs.log`. It takes the same set as the plan (the identifier is
+only used for the log); `s` and `o` choose the site and the component (`all` and
+`base` check Odoo, CouchDB and the site). `apply`, `start` and `stop` stay on the
+command line: see [platform/REPRISE.md](../platform/REPRISE.md).
 
-| Mode | Lancement | Ce qui se passe |
+Two modes, always announced by a banner:
+
+| Mode | Launch | What happens |
 |---|---|---|
-| **DÉMO** (défaut) | `bun run demo` | Sorties synthétiques. Aucun script lancé, ni Docker, ni S3, ni serveur. |
-| **RÉEL** | `bun run start --profile <nom>` | Lance les scripts du dépôt, en lecture seule, sur la machine où tourne l'interface. |
+| **DEMO** (default) | `bun run demo` | Synthetic output. No script run, no Docker, no S3, no server. |
+| **REAL** | `bun run start --profile <name>` | Runs the repository's scripts, read-only, on the machine where the interface runs. |
 
-## Installer et lancer
+## Install and run
 
-Prérequis : [Bun](https://bun.sh) ≥ 1.3, uniquement sur la machine qui exécute
-l'interface. Rien à installer dans les conteneurs ni sur un serveur de production
-qui n'utilise pas l'interface.
+Prerequisite: [Bun](https://bun.sh) ≥ 1.3, only on the machine that runs the
+interface. Nothing to install in the containers or on a production server that
+does not use the interface.
 
 ```bash
 cd tui
 bun install
-bun run demo            # mode DÉMO
+bun run demo            # DEMO mode
 ```
 
-### Mode réel (VM de test ou staging)
+### Real mode (test VM or staging)
 
 ```bash
 cd tui
-bun run start init --profile staging --racine /srv/odoo-vps --site blog   # crée profiles.json
+bun run start init --profile staging --racine /srv/odoo-vps --site blog   # creates profiles.json
 bun run start --profile staging
 ```
 
-La sous-commande `init` écrit seulement le fichier de profils (ignoré par git), sans
-ouvrir l'interface ni lancer de script. Avec le binaire compilé :
+The `init` subcommand only writes the profiles file (ignored by git), without
+opening the interface or running any script. With the compiled binary:
 `./odoo-vps-tui-linux-x64 init --profile prod`.
 
-| Option | Rôle |
+| Option | Role |
 |---|---|
-| `--profile <nom>` | Obligatoire : profil à créer ou mettre à jour. |
-| `--racine <chemin>` | Racine de la plateforme. Sans option : `/srv/docker` ou `/srv/odoo-vps`, si un seul contient un `.env` ; sinon la commande le demande. |
-| `--site <nom>` | Site WordPress. Sans option : l'unique `<racine>/wordpress/*/site.env` ; s'il y en a zéro ou plusieurs, la commande les liste et le demande. |
-| `--racine-plan <chemin>` | Racine vierge pour le plan (facultatif). |
-| `--profiles <fichier>` | Autre fichier de profils (défaut : `profiles.json` à côté de `build/` ou dans `tui/`). |
-| `--force` | Remplacer un profil existant dont les valeurs diffèrent. |
+| `--profile <name>` | Required: profile to create or update. |
+| `--racine <path>` | Platform root. Without it: `/srv/docker` or `/srv/odoo-vps`, if exactly one holds a `.env`; otherwise the command asks for it. |
+| `--site <name>` | WordPress site. Without it: the only `<root>/wordpress/*/site.env`; with zero or several, the command lists them and asks. |
+| `--racine-plan <path>` | Blank root for the plan (optional). |
+| `--profiles <file>` | Another profiles file (default: `profiles.json` next to `build/` or in `tui/`). |
+| `--force` | Replace an existing profile whose values differ. |
 
-La commande est idempotente : même profil = « déjà à jour », profil différent refusé sans
-`--force`, les autres profils du fichier ne sont jamais touchés. À la main, c'est toujours
-possible : `cp profiles.example.json profiles.json`, puis adapter.
+The command is idempotent: same profile = "already up to date", a different profile
+is refused without `--force`, and the file's other profiles are never touched. By
+hand it is still possible: `cp profiles.example.json profiles.json`, then adapt.
 
-Un profil décrit la cible :
+A profile describes the target:
 
-| Champ | Rôle |
+| Field | Role |
 |---|---|
-| `racine` | Racine préparée de la plateforme : vérification, sauvegardes, journal des tests. |
-| `racinePlan` | Racine **vierge** pour le plan (défaut : `racine`). Sur une racine où le site existe déjà, le plan répond « NON PRÊT » : c'est voulu. |
-| `site` | Site WordPress par défaut. Les sites de la racine (`<racine>/wordpress/*/site.env`) sont détectés au lancement ; `s` permet d'en changer. |
-| `ensemble` | `latest`, un identifiant sous `<racinePlan>/backups/`, ou un chemin absolu d'ensemble déjà récupéré. Défaut : `latest`. |
+| `racine` | Prepared platform root: check, backups, test log. |
+| `racinePlan` | **Blank** root for the plan (default: `racine`). On a root where the site already exists, the plan answers "NOT READY": this is intended. |
+| `site` | Default WordPress site. The root's sites (`<root>/wordpress/*/site.env`) are detected at launch; `s` switches. |
+| `ensemble` | `latest`, an identifier under `<racinePlan>/backups/`, or the absolute path of an already fetched set. Default: `latest`. |
 
-Le plan lit un ensemble **local** : il ne va pas chercher S3. Récupérer d'abord
-l'ensemble à la main (`scripts/platform-fetch.sh <racinePlan> <identifiant>`), ou
-viser un ensemble déjà présent.
+The plan reads a **local** set: it does not go to S3. Fetch the set by hand first
+(`scripts/platform-fetch.sh <racinePlan> <identifier>`), or point to a set that is
+already there.
 
-### Binaire autonome (sans installer Bun sur la machine cible)
+### Standalone binary (no Bun to install on the target machine)
 
-Un binaire embarque Bun et l'interface (100 à 135 Mo). On le compile sur le Mac,
-puis on le copie sur la machine cible, où seuls les scripts du dépôt sont requis.
+A binary embeds Bun and the interface (100 to 135 MB). The simplest way is to
+download it from the [GitHub release](https://github.com/guepe/odoo-vps/releases)
+(Linux x86_64 archive with the scripts, `odoo-vps-v<version>-linux-x64.tar.gz`, and its
+checksum). To build it yourself, on a machine other than the target, then copy it where
+only the repository's scripts are required:
 
 ```bash
 cd tui
-bun install --os=linux --cpu=x64      # ajoute la partie native Linux (ne modifie pas bun.lock)
-bun run build bun-linux-x64           # produit build/odoo-vps-tui-linux-x64
-bun run build                         # binaire de la machine courante
+bun install --no-save --os='*' --cpu='*'   # adds the native parts of every platform (does not change bun.lock)
+bun run build bun-linux-x64           # produces build/odoo-vps-tui-linux-x64
+bun run build                         # binary for the current machine
 ```
 
-Sur la machine cible (`uname -m` donne `x86_64` pour la cible `bun-linux-x64` ;
-pour `aarch64`, installer avec `--cpu=arm64` et compiler `bun-linux-arm64`) :
+On the target machine (`uname -m` gives `x86_64` for the `bun-linux-x64` target;
+for `aarch64`, build `bun-linux-arm64`):
 
 ```bash
 chmod +x odoo-vps-tui-linux-x64
-./odoo-vps-tui-linux-x64 --repo /chemin/du/depot --profiles /chemin/profiles.json --profile staging
+./odoo-vps-tui-linux-x64 --repo /path/to/repository --profiles /path/profiles.json --profile staging
 ```
 
-Sans `--repo`, le dépôt est déduit de l'emplacement du binaire (`<dépôt>/tui/build/`).
-Le dossier `build/` est ignoré par git. Le binaire Linux a été exécuté et validé
-sur la VM de test (Ubuntu 24.04).
+Without `--repo`, the repository is deduced from the binary's location
+(`<repository>/tui/build/`). The `build/` folder is ignored by git. The Linux binary
+was run and validated on the test VM (Ubuntu 24.04).
 
-## Clavier
+## Keyboard
 
-| Touche | Effet |
+| Key | Effect |
 |---|---|
-| `↑` / `↓` (ou `k` / `j`) | choisir une action |
-| `Entrée` | lancer l'action ; sur la synthèse : tout actualiser |
-| `x` | interrompre l'action en cours (mode réel) |
-| `s` | site suivant (vérification : état du site ; plan : `wordpress:<site>`) |
-| `o` | composant du plan : tous, socle, couchdb, odoo, wordpress |
-| `c` | cas réussi / cas bloqué (mode démo) |
-| `t` | thème sombre (défaut) / clair ; un clic sur l'icône du bandeau (☾ sombre, ☀ clair) fait la même chose |
-| `b` | replier / déplier le menu (un clic sur ☰ aussi) |
-| `q` ou `Ctrl+C` | quitter (interrompt l'action en cours) |
+| `↑` / `↓` (or `k` / `j`) | choose an action |
+| `Enter` | run the action; on the summary: refresh everything |
+| `x` | interrupt the running action (real mode) |
+| `s` | next site (check: site state; plan: `wordpress:<site>`) |
+| `o` | plan component: all, base, couchdb, odoo, wordpress |
+| `c` | success / blocked case (demo mode) |
+| `t` | dark (default) / light theme; a click on the banner icon (☾ dark, ☀ light) does the same |
+| `b` | fold / unfold the menu (a click on ☰ too) |
+| `q` or `Ctrl+C` | quit (interrupts the running action) |
 
-## L'écran
+## The screen
 
-- **Synthèse** : écran d'ouverture (première entrée du menu, icône ◈). Une ligne par
-  action avec son dernier résultat de la session (ok, avertissements, échec,
-  interrompu, pas lancé) et l'heure, puis un **verdict global** : `✘ À CORRIGER` si un
-  contrôle échoue, `○ INCOMPLET` si l'un des cinq n'a pas été lancé ou a été
-  interrompu (jamais de vert tant qu'il en manque un), `✔ BON, AVEC AVERTISSEMENTS`,
-  `✔ TOUT EST BON`. Seuls comptent les cinq contrôles (configuration, sauvegardes,
-  images, plan, services) ; les deux journaux sont affichés mais n'y comptent pas.
-  `Entrée` sur la synthèse lance ces cinq contrôles à la suite (`x` interrompt la
-  série) : des lectures seules, jamais `apply` ni `start` (`verify` ajoute sa ligne au
-  journal de reprise, comme d'habitude). Les résultats ne sont pas conservés d'un
-  lancement à l'autre ; choisir une action affiche le journal de sa dernière exécution.
-- **Menu** à gauche, actions rangées sous des titres (Configuration, Sauvegardes S3,
-  Reprise, Journaux), chacune avec une icône. Replié (`b` ou clic sur ☰), il ne garde
-  que les icônes et le journal prend la place ; le site et le composant passent alors
-  dans la barre du bas.
-- **Pastille de dernier état** : un point ● à côté de chaque action lancée (vert
-  succès, jaune succès avec avertissements, rouge échec), ou la couleur de l'icône
-  quand le menu est replié.
-- **Grand verdict** en bas du journal : `✔ SUCCÈS`, `✔ SUCCÈS AVEC AVERTISSEMENTS`,
-  `✘ ÉCHEC`, `■ INTERROMPU` ou `○ AUCUNE DONNÉE`, avec le libellé de l'action. Pour les
-  deux journaux (tests de restauration, reprise), il suit la **dernière opération** : un
-  journal lu sans erreur dont la dernière ligne est un échec s'affiche en ÉCHEC.
-- **Thèmes** sombre et clair, tous deux vérifiés par un test de contraste (4,5 pour
-  tout texte, 3 pour les bordures). Les icônes sont des caractères Unicode courants :
-  leur rendu dépend de la police du terminal.
+> The interface itself is displayed in French: the labels quoted in this document
+> (actions, verdicts, banners) are translated here and read differently on screen.
 
-## Ce que fait chaque action en mode réel
+- **Summary**: opening screen (first menu entry, ◈ icon). One line per action with
+  its last result of the session (ok, warnings, failure, interrupted, not run) and
+  the time, then an **overall verdict**: `✘ TO FIX` if a check fails,
+  `○ INCOMPLETE` if one of the five was not run or was interrupted (never green
+  while one is missing), `✔ GOOD, WITH WARNINGS`, `✔ ALL GOOD`. Only the five
+  checks count (configuration, backups, images, plan, services); the two logs are
+  shown but do not count. `Enter` on the summary runs those five checks in a row
+  (`x` interrupts the series): read-only actions, never `apply` or `start`
+  (`verify` adds its line to the recovery log, as usual). Results are not kept
+  between launches; choosing an action shows the log of its last run.
+- **Menu** on the left, actions grouped under titles (Configuration, S3 backups,
+  Recovery, Logs), each with an icon. Folded (`b` or click on ☰), it keeps only the
+  icons and the log takes the space; the site and component then move to the
+  bottom bar.
+- **Last-state dot**: a ● next to each action that was run (green success, yellow
+  success with warnings, red failure), or the icon's colour when the menu is folded.
+- **Large verdict** at the bottom of the log: `✔ SUCCESS`, `✔ SUCCESS WITH WARNINGS`,
+  `✘ FAILURE`, `■ INTERRUPTED` or `○ NO DATA`, with the action's label. For the two
+  logs (restore tests, recovery), it follows the **last operation**: a log read
+  without error whose last line is a failure is shown as FAILURE.
+- **Dark and light themes**, both checked by a contrast test (4.5 for any text, 3 for
+  borders). Icons are common Unicode characters: how they render depends on the
+  terminal's font.
 
-| Action | Commande lancée | Effets de bord |
+## What each action does in real mode
+
+| Action | Command run | Side effects |
 |---|---|---|
-| Vérifier la configuration | `scripts/check-platform.sh <racine>` | Aucun : `docker compose config`, sans démon. S'arrête à la première erreur. |
-| Lister les sauvegardes S3 | `scripts/platform-fetch.sh <racine> list` | Conteneur restic éphémère, **accès S3 en lecture**, verrou restic. |
-| Lister les images sauvegardées | `scripts/platform-fetch.sh <racine> list-images` | Comme la liste : conteneur restic éphémère, **accès S3 en lecture**. |
-| Afficher un plan de restauration | `scripts/platform-restore.sh <racinePlan> plan <ensemble> [--only <composant>]` | Aucune écriture dans la racine. `docker ps -a`, `image inspect`, et parfois un `restic snapshots` (accès S3). Composant « tous » : pas de `--only`. |
-| Journal des tests de restauration | lecture de `<racine>/backups/restore-tests.log` | Aucun script, aucun Docker, aucun S3 : lecture d'un fichier (50 dernières lignes). Le verdict est celui de la dernière ligne (`resultat=SUCCÈS` ou non). |
+| Check the configuration | `scripts/check-platform.sh <root>` | None: `docker compose config`, no daemon. Stops at the first error. |
+| List the S3 backups | `scripts/platform-fetch.sh <root> list` | Throwaway restic container, **read access to S3**, restic lock. |
+| List the saved images | `scripts/platform-fetch.sh <root> list-images` | Same as the list: throwaway restic container, **read access to S3**. |
+| Show a restore plan | `scripts/platform-restore.sh <racinePlan> plan <set> [--only <component>]` | No write in the root. `docker ps -a`, `image inspect`, and sometimes a `restic snapshots` (S3 access). Component "all": no `--only`. |
+| Check the started services | `scripts/platform-restore.sh <root> verify <set> [--only <component>]` | One HTTP request per component through a throwaway container on the platform's Docker network, and **one line appended** to `<root>/backups/restore-runs.log`. Starts and stops nothing. |
+| Restore test log | read of `<root>/backups/restore-tests.log` | No script, no Docker, no S3: reads a file (last 50 lines). The verdict is the last line's (`resultat=SUCCÈS` or not). |
+| Recovery log | read of `<root>/backups/restore-runs.log` | No script, no Docker, no S3: reads a file. The verdict is the last line's. |
 
-Lecture des résultats :
+Reading the results:
 
-- Le code de retour est la seule donnée fiable ; le journal est affiché tel quel.
-- « Plan sans blocage signalé » (code 0) **n'est pas une garantie de reprise** : le
-  plan peut réussir avec Docker injoignable (avertissement seulement) et ne
-  contrôle que l'image WordPress commune, pas celle d'un `site.env`. `apply` ne
-  gère pas encore WordPress ni Odoo : le plan par composant les décrit, rien de plus.
-- Pour la vérification, « Site <site> : configuration valide (statique) » demande
-  la ligne `wp-<site>` du script **et** le code 0. Cela veut dire configuration
-  Compose valide et images par digest, pas site démarré ni joignable. Si le script
-  échoue après avoir validé le site, l'écran le dit.
+- The exit code is the only reliable datum; the log is shown as is.
+- "Plan with no blocker reported" (code 0) **is not a recovery guarantee**: the plan
+  can succeed with Docker unreachable (warning only) and only checks the common
+  WordPress image, not the one of a `site.env`. Even a fully green `verify` proves
+  neither a complete timed recovery, nor public certificates, nor the DNS cutover
+  (see [platform/REPRISE.md](../platform/REPRISE.md)).
+- For the check, "Site <site>: valid configuration (static)" requires the script's
+  `wp-<site>` line **and** code 0. It means a valid Compose configuration and
+  digest-pinned images, not a started or reachable site. If the script fails after
+  validating the site, the screen says so.
 
-## Garde-fous
+## Safeguards
 
-- **Registre fermé** (`actions.ts`) : sept actions, rien d'autre ; les seules lectures
-  de fichier sont celles du journal des tests et du journal de reprise.
-- **Arguments refusés** : `apply`, `start`, `stop`, `load-image`, `--confirm`, `--pull-images`,
-  vérifiés avant tout lancement (testé).
-- **Pas de shell** : chemin absolu du script et tableau d'arguments ; aucune
-  chaîne n'est interprétée (testé avec des métacaractères).
-- **Profil validé** : chemins absolus, nom de site restreint, pas d'option
-  déguisée ni de retour à la ligne.
-- **Délai de 120 s** et arrêt du groupe de processus à l'interruption.
-- Les droits sont ceux de l'utilisateur qui lance l'interface : sur une VM, un
-  membre du groupe `docker` est équivalent à root.
+- **Closed registry** (`actions.ts`): seven actions, nothing else; the only file
+  reads are those of the test log and the recovery log.
+- **Refused arguments**: `apply`, `start`, `stop`, `load-image`, `--confirm`,
+  `--pull-images`, checked before any launch (tested).
+- **No shell**: absolute script path and argument array; no string is interpreted
+  (tested with metacharacters).
+- **Validated profile**: absolute paths, restricted site name, no disguised option
+  or line break.
+- **120 s timeout** and process-group kill on interruption.
+- Rights are those of the user who runs the interface: on a VM, a member of the
+  `docker` group is equivalent to root.
 
-## Vérifier
+## Verify
 
 ```bash
-bun run test        # logique, lanceur (faux scripts), parcours clavier
+bun run test        # logic, launcher (fake scripts), keyboard flows
 bun run typecheck
 ```
 
-## Dépannage
+## Troubleshooting
 
-| Message ou symptôme | Cause | Remède |
+| Message or symptom | Cause | Remedy |
 |---|---|---|
-| Bandeau « MODE DÉMO » alors que `--profile` est donné | `profiles.json` absent ou profil inconnu | Créer `tui/profiles.json` depuis l'exemple, vérifier le nom du profil. |
-| `PLATFORM_ROOT de …/.env ne correspond pas à la racine donnée` | Le `.env` de la racine contient un chemin différent du chemin réel (barre finale `/srv/x/`, lien symbolique, `.env` copié d'une autre racine) | Écrire la racine sans barre finale, corriger `PLATFORM_ROOT` dans son `.env`, ou la préparer avec `scripts/prepare-platform.sh`. |
-| `aucun ensemble complet dans <racine>/backups` (plan bloqué) | Aucun ensemble local : le plan ne lit pas S3 | Récupérer l'ensemble : `scripts/platform-fetch.sh <racinePlan> list`, puis `… <racinePlan> <id>`. Dans le profil, mettre `s3-<id>` : `latest` ne reconnaît que les dossiers `AAAAMMJJTHHMMSSZ`. |
-| `ensemble invalide ou incomplet` | `SHA256SUMS` ou `manifest.txt` manquant | Récupérer l'ensemble de nouveau. |
-| `S3 non configuré` | `<racine>/secrets/backup/restic_repository` absent | Ajouter les secrets de sauvegarde à cette racine (à la main, ce sont des secrets). |
-| `NON PRÊT` sur un site déjà présent | `racinePlan` n'est pas vierge | Utiliser une racine vierge : c'est voulu. |
-| Lignes du journal sur fond clair, ou dernière ligne coupée | Terminal à couleurs limitées ou trop court | Vérifier `echo $TERM` (256 couleurs ou plus attendu) et agrandir la fenêtre. |
+| "DEMO MODE" banner although `--profile` is given | `profiles.json` missing or unknown profile | Create `tui/profiles.json` from the example, check the profile name. |
+| `PLATFORM_ROOT de …/.env ne correspond pas à la racine donnée` | The root's `.env` holds a path different from the real one (trailing slash `/srv/x/`, symlink, `.env` copied from another root) | Write the root without a trailing slash, fix `PLATFORM_ROOT` in its `.env`, or prepare it with `scripts/prepare-platform.sh`. |
+| `aucun ensemble complet dans <root>/backups` (plan blocked) | No local set: the plan does not read S3 | Fetch the set: `scripts/platform-fetch.sh <racinePlan> list`, then `… <racinePlan> <id>`. In the profile, put `s3-<id>`: `latest` only recognises `YYYYMMDDTHHMMSSZ` folders. |
+| `ensemble invalide ou incomplet` | `SHA256SUMS` or `manifest.txt` missing | Fetch the set again. |
+| `S3 non configuré` | `<root>/secrets/backup/restic_repository` missing | Add the backup secrets to this root (by hand, they are secrets). |
+| `NON PRÊT` on a site already present | `racinePlan` is not blank | Use a blank root: this is intended. |
+| Log lines on a light background, or last line cut off | Terminal with limited colours or too short | Check `echo $TERM` (256 colours or more expected) and enlarge the window. |
 
-## Fichiers
+The script messages quoted above (`aucun ensemble…`, `NON PRÊT`…) are printed in
+French by the scripts.
 
-- `actions.ts` : registre des actions, profil, garde-fou, commande affichée ;
-- `runner.ts` : lancement d'un script (sans shell, flux en parallèle, délai) et lecture du journal ;
-- `sites.ts` : détection des sites WordPress d'une racine ;
-- `profile.ts` : lecture et validation des profils et des options ;
-- `verdict.ts` : couleurs, libellés et niveau de verdict (pastille, grand verdict), état du site ;
-- `synthese.ts` : verdict global de la synthèse (le pire niveau gagne) et heure ;
-- `demo.ts` : sorties synthétiques du mode démo ;
-- `app.tsx`, `index.tsx`, `theme.ts` : écran, point d'entrée, palettes et calcul du contraste ;
-- `*.test.ts(x)` : tests.
+## Files
+
+- `actions.ts`: action registry, profile, safeguard, displayed command;
+- `runner.ts`: launching a script (no shell, parallel streams, timeout) and reading the log;
+- `sites.ts`: detection of a root's WordPress sites;
+- `profile.ts`: reading and validating profiles and options;
+- `verdict.ts`: colours, labels and verdict level (dot, large verdict), site state;
+- `synthese.ts`: the summary's overall verdict (the worst level wins) and time;
+- `demo.ts`: synthetic output of the demo mode;
+- `app.tsx`, `index.tsx`, `theme.ts`: screen, entry point, palettes and contrast computation;
+- `*.test.ts(x)`: tests.
