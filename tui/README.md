@@ -12,7 +12,7 @@ sont en marche et répondent en HTTP, sans Caddy ni DNS. Il n'écrit qu'une lign
 dans `backups/restore-runs.log`. Il prend le même ensemble que le plan (l'identifiant
 ne sert qu'au journal) ; `s` et `o` choisissent le site et le composant (`tous` et
 `socle` contrôlent Odoo, CouchDB et le site). `apply` et `start` restent à la ligne
-de commande : voir [platform/REPRISE.md](../platform/REPRISE.md).
+de commande : voir [platform/REPRISE.fr.md](../platform/REPRISE.fr.md).
 
 Deux modes, toujours annoncés par un bandeau :
 

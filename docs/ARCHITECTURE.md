@@ -1,72 +1,73 @@
-# Architecture de la plateforme
+# Platform architecture
 
-🇫🇷 Français · [🇬🇧 English](ARCHITECTURE.en.md)
+🇫🇷 [Français](ARCHITECTURE.fr.md) · 🇬🇧 English
 
-Vue d'ensemble illustrée de la plateforme **Odoo Community 19 + WordPress**
-sous `/srv/docker`. Les schémas sont écrits en [Mermaid](https://mermaid.js.org/)
-(rendus directement par GitHub et par VS Code) : ils vivent dans le dépôt,
-donc se relisent et se corrigent comme du code.
+An illustrated overview of the **Odoo Community 19 + WordPress** platform under
+`/srv/docker`. The diagrams are written in [Mermaid](https://mermaid.js.org/)
+(rendered directly by GitHub and VS Code): they live in the repository, so they
+are reviewed and fixed like code.
 
-Ce document donne la vue d'ensemble. Les détails, les commandes et les
-garde-fous sont dans [platform/README.md](../platform/README.md) ; les
-commandes du quotidien dans [platform/AIDE-MEMOIRE.md](../platform/AIDE-MEMOIRE.md) ;
-les scripts dans [SCRIPTS.md](../SCRIPTS.md).
+This document gives the big picture. Details, commands and safeguards are in
+[platform/README.md](../platform/README.md); day-to-day commands in
+[platform/AIDE-MEMOIRE.md](../platform/AIDE-MEMOIRE.md); the scripts in
+[SCRIPTS.md](../SCRIPTS.md). The English documents are the reference; this page and
+those documents are translated into French (`*.fr.md`).
 
-## Sommaire
+## Contents
 
-1. [Principes](#1-principes)
-2. [Vue d'ensemble](#2-vue-densemble)
-3. [Déploiement : projets Compose et réseaux](#3-déploiement--projets-compose-et-réseaux)
-4. [Modèle de domaine (classes UML)](#4-modèle-de-domaine-classes-uml)
-5. [Arborescence et secrets](#5-arborescence-et-secrets)
-6. [Parcours d'une requête](#6-parcours-dune-requête)
-7. [Ajouter un site WordPress](#7-ajouter-un-site-wordpress)
-8. [Sauvegarde et copie S3](#8-sauvegarde-et-copie-s3)
-9. [Test de restauration](#9-test-de-restauration)
-10. [Migration depuis l'ancienne installation](#10-migration-depuis-lancienne-installation)
-11. [Monitoring et alertes](#11-monitoring-et-alertes)
-12. [Planification](#12-planification)
-13. [Les scripts et leurs dépendances](#13-les-scripts-et-leurs-dépendances)
-14. [Reprise sur un serveur vierge](#14-reprise-sur-un-serveur-vierge)
-15. [Interface terminal](#15-interface-terminal)
+1. [Principles](#1-principles)
+2. [Overview](#2-overview)
+3. [Deployment: Compose projects and networks](#3-deployment-compose-projects-and-networks)
+4. [Domain model (UML classes)](#4-domain-model-uml-classes)
+5. [Directory layout and secrets](#5-directory-layout-and-secrets)
+6. [Life of a request](#6-life-of-a-request)
+7. [Adding a WordPress site](#7-adding-a-wordpress-site)
+8. [Backup and S3 copy](#8-backup-and-s3-copy)
+9. [Restore test](#9-restore-test)
+10. [Migration from the legacy install](#10-migration-from-the-legacy-install)
+11. [Monitoring and alerts](#11-monitoring-and-alerts)
+12. [Scheduling](#12-scheduling)
+13. [The scripts and their dependencies](#13-the-scripts-and-their-dependencies)
+14. [Recovery on a blank server](#14-recovery-on-a-blank-server)
+15. [Terminal UI](#15-terminal-ui)
 
 ---
 
-## 1. Principes
+## 1. Principles
 
-| Principe | Mise en œuvre |
+| Principle | Implementation |
 |---|---|
-| Simplicité | Docker Compose, un projet par brique, aucune dépendance inutile |
-| Reproductibilité | Images figées par digest (`@sha256:…`), `pull_policy: never`, tout le code dans Git |
-| Séparation des secrets | Un fichier par secret, monté seulement dans le service concerné (`*_FILE`) |
-| Un seul point d'entrée public | Caddy (ports 80 et 443). Aucune base n'expose de port |
-| Données hors Git | Tout ce qui est persistant vit sous `PLATFORM_ROOT`, jamais dans le dépôt |
-| Scripts idempotents | Relançables sans effet de bord, `shellcheck` propre |
-| Retour arrière | La source de la migration reste intacte, la sauvegarde est testée par restauration |
+| Simplicity | Docker Compose, one project per building block, no needless dependency |
+| Reproducibility | Images pinned by digest (`@sha256:…`), `pull_policy: never`, all code in Git |
+| Secret separation | One file per secret, mounted only in the service that needs it (`*_FILE`) |
+| A single public entry point | Caddy (ports 80 and 443). No database exposes a port |
+| Data outside Git | Everything persistent lives under `PLATFORM_ROOT`, never in the repository |
+| Idempotent scripts | Safe to rerun, clean `shellcheck` |
+| Way back | The migration source stays intact, backups are tested by restoring them |
 
-## 2. Vue d'ensemble
+## 2. Overview
 
 ```mermaid
 flowchart LR
-    visiteur(["Visiteur"]):::ext
-    admin(["Administrateur"]):::ext
-    cron(["cron du serveur"]):::ext
+    visitor(["Visitor"]):::ext
+    admin(["Administrator"]):::ext
+    cron(["server cron"]):::ext
     tg["Telegram"]:::ext
-    s3[("Stockage S3<br/>copies restic chiffrées")]:::ext
-    gh["GitHub<br/>dépôt odoo-vps"]:::ext
+    s3[("S3 storage<br/>encrypted restic copies")]:::ext
+    gh["GitHub<br/>odoo-vps repository"]:::ext
 
-    subgraph vps["VPS Ubuntu 24.04 - Docker"]
+    subgraph vps["Ubuntu 24.04 VPS - Docker"]
         direction LR
-        caddy["Caddy<br/>HTTPS automatique"]
+        caddy["Caddy<br/>automatic HTTPS"]
         odoo["Odoo 19"]
         pg[("PostgreSQL 16")]
-        wp["Sites WordPress<br/>un conteneur par site"]
-        maria[("MariaDB<br/>une base par site")]
+        wp["WordPress sites<br/>one container per site"]
+        maria[("MariaDB<br/>one database per site")]
         scripts["scripts/<br/>platform-*.sh, wordpress.sh"]
         data[("PLATFORM_ROOT<br/>/srv/docker")]
     end
 
-    visiteur -- "HTTPS" --> caddy
+    visitor -- "HTTPS" --> caddy
     caddy --> odoo
     caddy --> wp
     odoo --> pg
@@ -74,11 +75,11 @@ flowchart LR
     admin -- "SSH" --> scripts
     gh -- "git pull" --> scripts
     cron --> scripts
-    scripts -- "pilote" --> caddy
-    scripts -- "pilote" --> odoo
-    scripts -- "pilote" --> wp
-    scripts -- "sauvegarde" --> s3
-    scripts -- "alertes" --> tg
+    scripts -- "drives" --> caddy
+    scripts -- "drives" --> odoo
+    scripts -- "drives" --> wp
+    scripts -- "backs up" --> s3
+    scripts -- "alerts" --> tg
     odoo -.- data
     pg -.- data
     wp -.- data
@@ -88,43 +89,43 @@ flowchart LR
     classDef ext fill:#eef,stroke:#88a
 ```
 
-Le dépôt `odoo-vps` fournit les fichiers Compose et les scripts. Les données,
-les secrets et les certificats sont sous `PLATFORM_ROOT` (`/srv/docker`), hors
+The `odoo-vps` repository provides the Compose files and the scripts. Data,
+secrets and certificates live under `PLATFORM_ROOT` (`/srv/docker`), outside
 Git.
 
-## 3. Déploiement : projets Compose et réseaux
+## 3. Deployment: Compose projects and networks
 
-Chaque brique est un **projet Compose distinct** (`--project-name` explicite),
-relié aux autres par trois **réseaux Docker externes**, créés une fois par
-`platform-networks.sh`.
+Each building block is a **separate Compose project** (explicit
+`--project-name`), linked to the others by three **external Docker networks**,
+created once by `platform-networks.sh`.
 
 ```mermaid
 flowchart TB
     internet(["Internet"])
 
-    subgraph proxy["Réseau odoo-vps-proxy"]
+    subgraph proxy["Network odoo-vps-proxy"]
         direction LR
-        caddy["odoo-vps-caddy<br/>service caddy<br/>ports 80 et 443"]
-        odoo["odoo-vps-odoo<br/>service odoo<br/>alias odoo-app"]
-        wp1["odoo-vps-wp-site1<br/>service wordpress<br/>alias wp-site1"]
-        wp2["odoo-vps-wp-site2<br/>service wordpress<br/>alias wp-site2"]
+        caddy["odoo-vps-caddy<br/>caddy service<br/>ports 80 and 443"]
+        odoo["odoo-vps-odoo<br/>odoo service<br/>alias odoo-app"]
+        wp1["odoo-vps-wp-site1<br/>wordpress service<br/>alias wp-site1"]
+        wp2["odoo-vps-wp-site2<br/>wordpress service<br/>alias wp-site2"]
     end
 
-    subgraph odb["Réseau odoo-vps-odoo-db (interne)"]
+    subgraph odb["Network odoo-vps-odoo-db (internal)"]
         direction LR
-        odoo2["odoo-vps-odoo<br/>service odoo"]
-        pg["odoo-vps-odoo<br/>service postgres"]
+        odoo2["odoo-vps-odoo<br/>odoo service"]
+        pg["odoo-vps-odoo<br/>postgres service"]
     end
 
-    subgraph wdb["Réseau odoo-vps-wordpress-db (interne)"]
+    subgraph wdb["Network odoo-vps-wordpress-db (internal)"]
         direction LR
-        maria["odoo-vps-mariadb<br/>service mariadb<br/>alias wordpress-db"]
+        maria["odoo-vps-mariadb<br/>mariadb service<br/>alias wordpress-db"]
         wp1b["wp-site1"]
         wp2b["wp-site2"]
-        cli["service cli<br/>WP-CLI à la demande"]
+        cli["cli service<br/>WP-CLI on demand"]
     end
 
-    bk["odoo-vps-backup<br/>service restic<br/>à la demande, sans réseau applicatif"]
+    bk["odoo-vps-backup<br/>restic service<br/>on demand, no application network"]
 
     internet --> caddy
     caddy --> odoo
@@ -134,202 +135,202 @@ flowchart TB
     wp1b --> maria
     wp2b --> maria
     cli --> maria
-    diag["127.0.0.1:8069<br/>accès diagnostic"] -.-> odoo
+    diag["127.0.0.1:8069<br/>diagnostic access"] -.-> odoo
 ```
 
-À retenir :
+Key points:
 
-- Les deux réseaux de bases sont `internal` : aucune sortie vers Internet, aucun
-  port publié sur l'hôte.
-- Le conteneur `odoo` est sur deux réseaux (proxy et base), de même que
-  chaque site WordPress (proxy et MariaDB). Un site WordPress n'atteint jamais
-  PostgreSQL, et Odoo n'atteint jamais MariaDB.
-- Le service `cli` (WP-CLI, profil `cli`) et le projet `backup` (restic) ne
-  tournent qu'à la demande.
-- Chaque site a son propre utilisateur MariaDB, limité à sa base `wp_<site>`
-  (jamais root, jamais `GRANT OPTION`).
+- Both database networks are `internal`: no way out to the Internet, no port
+  published on the host.
+- The `odoo` container is on two networks (proxy and database), and so is each
+  WordPress site (proxy and MariaDB). A WordPress site never reaches
+  PostgreSQL, and Odoo never reaches MariaDB.
+- The `cli` service (WP-CLI, `cli` profile) and the `backup` project (restic)
+  only run on demand.
+- Each site has its own MariaDB user, limited to its `wp_<site>` database
+  (never root, never `GRANT OPTION`).
 
-## 4. Modèle de domaine (classes UML)
+## 4. Domain model (UML classes)
 
-Les notions manipulées par les fichiers Compose et les scripts, avec leurs
-relations.
+The notions handled by the Compose files and the scripts, and how they relate.
 
 ```mermaid
 classDiagram
     direction LR
 
-    class Plateforme {
+    class Platform {
         PLATFORM_ROOT
-        .env commun sans secret
+        common .env without secrets
     }
-    class ProjetCompose {
+    class ComposeProject {
         name
-        fichier compose.yaml
+        compose.yaml file
     }
     class Service {
-        nom
+        name
         healthcheck
         pull_policy = never
     }
     class Image {
-        reference immuable
-        digest sha256
+        immutable reference
+        sha256 digest
     }
-    class Reseau {
-        nom
-        interne : bool
-        externe : bool
+    class Network {
+        name
+        internal : bool
+        external : bool
     }
     class Secret {
-        chemin du fichier
-        mode 440 ou 444
+        file path
+        mode 440 or 444
     }
     class Volume {
-        dossier sous PLATFORM_ROOT
+        folder under PLATFORM_ROOT
         bind mount
     }
-    class SiteWordPress {
-        identifiant
-        domaines
-        prefixe des tables
-        base et utilisateur wp_site
+    class WordPressSite {
+        identifier
+        domains
+        table prefix
+        wp_site database and user
     }
-    class EnsembleSauvegarde {
-        identifiant UTC
+    class BackupSet {
+        UTC identifier
         manifest.txt
         SHA256SUMS
     }
-    class CopieS3 {
-        snapshot restic
-        tag set:identifiant
+    class S3Copy {
+        restic snapshot
+        tag set:identifier
     }
     class Script {
-        nom
+        name
         idempotent
     }
 
-    Plateforme "1" *-- "many" ProjetCompose
-    ProjetCompose "1" *-- "many" Service
-    Service "many" --> "1" Image : utilise
-    Service "many" --> "many" Reseau : rejoint
-    Service "many" --> "many" Secret : lit via FILE
-    Service "many" --> "many" Volume : monte
-    SiteWordPress "1" --> "1" ProjetCompose : odoo-vps-wp-site
-    SiteWordPress "1" --> "1" Secret : db_password
-    Plateforme "1" --> "many" EnsembleSauvegarde : backups
-    EnsembleSauvegarde "1" --> "0..1" CopieS3 : copie
-    EnsembleSauvegarde ..> Image : enregistre les images
-    Script ..> Plateforme : lit le .env sans l'exécuter
-    Script ..> ProjetCompose : pilote
-    Script ..> EnsembleSauvegarde : crée ou restaure
+    Platform "1" *-- "many" ComposeProject
+    ComposeProject "1" *-- "many" Service
+    Service "many" --> "1" Image : uses
+    Service "many" --> "many" Network : joins
+    Service "many" --> "many" Secret : reads via FILE
+    Service "many" --> "many" Volume : mounts
+    WordPressSite "1" --> "1" ComposeProject : odoo-vps-wp-site
+    WordPressSite "1" --> "1" Secret : db_password
+    Platform "1" --> "many" BackupSet : backups
+    BackupSet "1" --> "0..1" S3Copy : copy
+    BackupSet ..> Image : records the images
+    Script ..> Platform : reads the .env without executing it
+    Script ..> ComposeProject : drives
+    Script ..> BackupSet : creates or restores
 ```
 
-## 5. Arborescence et secrets
+## 5. Directory layout and secrets
 
 ```text
-/srv/docker/                     PLATFORM_ROOT, hors Git
-├── odoo-vps/                    ce dépôt (Compose, scripts)
-├── .env                         chemins, images, noms non secrets
+/srv/docker/                     PLATFORM_ROOT, outside Git
+├── odoo-vps/                    this repository (Compose, scripts)
+├── .env                         paths, images, non-secret names
 ├── secrets/                     mode 700
 │   ├── odoo/                    postgres_password, odoo.conf
 │   ├── mariadb/                 root_password
 │   ├── wordpress/<site>/        db_password
 │   ├── backup/                  restic_repository, restic_password, aws_credentials
 │   └── monitor/                 telegram_bot_token, telegram_chat_id
-├── caddy/                       Caddyfile, sites/<site>.caddy, data/ (certificats), config/
+├── caddy/                       Caddyfile, sites/<site>.caddy, data/ (certificates), config/
 ├── odoo/                        addons/, filestore/, postgres/
 ├── mariadb/data/
 ├── wordpress/<site>/            site.env, html/
-└── backups/<identifiant>/       ensembles cohérents + backup-status.log, restore-tests.log
+└── backups/<identifier>/        consistent sets + backup-status.log, restore-tests.log
 ```
 
-Quel service lit quel secret :
+Which service reads which secret:
 
 ```mermaid
 flowchart LR
     s1["postgres_password"] --> pg["postgres"]
     s1 --> odoo["odoo"]
-    s2["odoo.conf<br/>lecture seule"] --> odoo
+    s2["odoo.conf<br/>read-only"] --> odoo
     s3["mariadb/root_password"] --> maria["mariadb"]
-    s4["wordpress/site/db_password"] --> wp["wordpress du site"]
-    s4 --> cli["cli du site"]
+    s4["wordpress/site/db_password"] --> wp["the site's wordpress"]
+    s4 --> cli["the site's cli"]
     s5["backup/*"] --> restic["restic"]
     s6["monitor/*"] --> mon["platform-monitor.sh"]
 ```
 
-Le mot de passe root MariaDB n'est jamais monté dans WordPress : les scripts le
-lisent dans le conteneur MariaDB pour créer ou vérifier la base d'un site.
+The MariaDB root password is never mounted in WordPress: the scripts read it
+inside the MariaDB container to create or check a site's database.
 
-## 6. Parcours d'une requête
+## 6. Life of a request
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor V as Visiteur
+    actor V as Visitor
     participant C as Caddy
     participant O as Odoo
     participant P as PostgreSQL
-    participant W as WordPress du site
+    participant W as Site WordPress
     participant M as MariaDB
 
     V->>C: HTTPS https://odoo.example.com
-    Note over C: certificat Let's Encrypt, renouvelé par Caddy
+    Note over C: Let's Encrypt certificate, renewed by Caddy
     C->>O: HTTP odoo-app:8069
-    O->>P: requêtes SQL
-    P-->>O: données
+    O->>P: SQL queries
+    P-->>O: data
     O-->>C: page
-    C-->>V: réponse
+    C-->>V: response
 
     V->>C: HTTPS https://site.example.com
     C->>W: HTTP wp-site:80
-    W->>M: requêtes SQL avec l'utilisateur wp_site
-    M-->>W: données
+    W->>M: SQL queries as user wp_site
+    M-->>W: data
     W-->>C: page
-    C-->>V: réponse
+    C-->>V: response
 ```
 
-Le routage vient du `Caddyfile` (Odoo) et d'un fichier
-`caddy/sites/<site>.caddy` par site WordPress, généré par `wordpress.sh`.
+Routing comes from the `Caddyfile` (Odoo) and from one
+`caddy/sites/<site>.caddy` file per WordPress site, generated by
+`wordpress.sh`.
 
-## 7. Ajouter un site WordPress
+## 7. Adding a WordPress site
 
-`scripts/wordpress.sh <racine> add <site> <domaines…>`, puis `import` pour
-reprendre un site existant.
+`scripts/wordpress.sh <root> add <site> <domains…>`, then `import` to bring in
+an existing site.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor A as Administrateur
+    actor A as Administrator
     participant S as wordpress.sh
     participant M as MariaDB
-    participant W as Projet odoo-vps-wp-site
+    participant W as Project odoo-vps-wp-site
     participant C as Caddy
 
-    A->>S: add site domaine1 domaine2
-    S->>S: créer site.env et html/
-    S->>S: générer secrets/wordpress/site/db_password
-    S->>M: créer wp_site et son utilisateur, ALL PRIVILEGES sur cette base seulement
+    A->>S: add site domain1 domain2
+    S->>S: create site.env and html/
+    S->>S: generate secrets/wordpress/site/db_password
+    S->>M: create wp_site and its user, ALL PRIVILEGES on that database only
     S->>W: up --wait
-    Note over W: healthcheck : wp-config.php créé, Apache répond
-    W-->>S: site prêt
-    S->>S: écrire caddy/sites/site.caddy
-    S->>C: recharger la configuration
-    S-->>A: site créé
+    Note over W: healthcheck: wp-config.php created, Apache answers
+    W-->>S: site ready
+    S->>S: write caddy/sites/site.caddy
+    S->>C: reload the configuration
+    S-->>A: site created
 
-    opt site existant à reprendre
+    opt existing site to bring in
         A->>S: import site dump archive
-        S->>S: vérifier les deux fichiers avant toute action
-        S->>W: arrêter WordPress
-        S->>M: recréer la base vide puis charger le dump avec l'utilisateur du site
-        S->>W: restaurer les fichiers, préfixe des tables détecté
-        S->>W: redémarrer
+        S->>S: check both files before any action
+        S->>W: stop WordPress
+        S->>M: recreate an empty database then load the dump as the site user
+        S->>W: restore the files, table prefix detected
+        S->>W: restart
     end
 ```
 
-## 8. Sauvegarde et copie S3
+## 8. Backup and S3 copy
 
-`scripts/platform-backup.sh <racine>`, chaque nuit. Les services restent en
-ligne (sauvegarde à chaud, chaque dump est cohérent en lui-même).
+`scripts/platform-backup.sh <root>`, every night. Services stay online (hot
+backup, each dump is consistent on its own).
 
 ```mermaid
 sequenceDiagram
@@ -337,177 +338,177 @@ sequenceDiagram
     participant K as cron
     participant B as platform-backup.sh
     participant D as Docker
-    participant E as backups/identifiant.partial
+    participant E as backups/identifier.partial
     participant R as restic
-    participant S as Stockage S3
+    participant S as S3 storage
 
-    K->>B: 02h30
-    B->>D: moteur Docker et images présentes ?
-    alt contrôle en échec
-        B-->>K: arrêt immédiat, ligne ÉCHEC dans backup-status.log
+    K->>B: 02:30
+    B->>D: Docker engine and images present?
+    alt check fails
+        B-->>K: immediate stop, FAILURE line in backup-status.log
     end
-    B->>E: dumps Odoo (globals, bases) et MariaDB (par site)
-    B->>E: archives filestore, addons, sites, Caddy, secrets
-    B->>E: manifest.txt et SHA256SUMS
-    B->>E: renommer .partial en identifiant (atomique)
-    opt S3 configuré
-        B->>R: envoyer l'ensemble en un snapshot (tag set:identifiant)
-        R->>S: copie chiffrée
+    B->>E: Odoo dumps (globals, databases) and MariaDB dumps (per site)
+    B->>E: archives of filestore, addons, sites, Caddy, secrets
+    B->>E: manifest.txt and SHA256SUMS
+    B->>E: rename .partial to identifier (atomic)
+    opt S3 configured
+        B->>R: send the set as one snapshot (tag set:identifier)
+        R->>S: encrypted copy
         S-->>R: ok
-        B->>R: rotation 7 quotidiens, 4 hebdomadaires, 12 mensuels
+        B->>R: rotation 7 daily, 4 weekly, 12 monthly
         B->>R: restic check
-        B->>E: purge locale, 3 ensembles gardés, seulement après succès de l'envoi
+        B->>E: local purge, 3 sets kept, only after the upload succeeded
     end
-    B-->>K: ligne SUCCÈS dans backup-status.log
+    B-->>K: SUCCESS line in backup-status.log
 ```
 
-Contenu d'un ensemble : voir
-[platform/README.md](../platform/README.md#ensemble-de-sauvegarde). Garde-fous :
-verrou contre deux sauvegardes simultanées, construction dans un `.partial`
-supprimé en cas d'échec, rien n'est purgé tant que la copie S3 n'a pas réussi.
+Contents of a set: see
+[platform/README.md](../platform/README.md#backup-set).
+Safeguards: a lock prevents two simultaneous backups, the set is built in a
+`.partial` folder deleted on failure, nothing is purged until the S3 copy has
+succeeded.
 
-## 9. Test de restauration
+## 9. Restore test
 
-`scripts/platform-restore-test.sh <racine> <identifiant | latest>` prouve
-qu'une sauvegarde est réellement restaurable, dans un environnement jetable.
+`scripts/platform-restore-test.sh <root> <identifier | latest>` proves that a
+backup can really be restored, in a throwaway environment.
 
 ```mermaid
 flowchart TD
-    A["Ensemble local<br/>ou copie S3 récupérée par platform-fetch.sh"] --> B{"Empreintes<br/>SHA256SUMS ok ?"}
-    B -- non --> X["ÉCHEC<br/>consigné dans restore-tests.log"]
-    B -- oui --> C{"Complétude :<br/>tout ce que le manifeste annonce<br/>et tout ce qui existait est présent ?"}
-    C -- non --> X
-    C -- oui --> D["Réseau Docker interne jetable<br/>sans accès extérieur, aucun port publié"]
-    D --> E["Odoo : import des bases<br/>pièces jointes présentes dans le filestore<br/>démarrage sans cron ni -i ni -u"]
-    D --> F["Chaque site WordPress :<br/>import avec les seuls droits du site<br/>démarrage sans WP-Cron"]
-    E --> G{"/web/health et /web/login<br/>répondent 200 ?"}
-    F --> H{"wp-login.php<br/>répond 200 ?"}
-    G -- non --> X
-    H -- non --> X
-    G -- oui --> OK["SUCCÈS<br/>durée consignée dans restore-tests.log"]
-    H -- oui --> OK
+    A["Local set<br/>or S3 copy fetched by platform-fetch.sh"] --> B{"SHA256SUMS<br/>checksums ok?"}
+    B -- no --> X["FAILURE<br/>recorded in restore-tests.log"]
+    B -- yes --> C{"Completeness:<br/>is everything the manifest announces<br/>and everything that existed present?"}
+    C -- no --> X
+    C -- yes --> D["Throwaway internal Docker network<br/>no outside access, no published port"]
+    D --> E["Odoo: databases imported<br/>attachments present in the filestore<br/>started without cron, -i or -u"]
+    D --> F["Each WordPress site:<br/>imported with the site's rights only<br/>started without WP-Cron"]
+    E --> G{"/web/health and /web/login<br/>answer 200?"}
+    F --> H{"wp-login.php<br/>answers 200?"}
+    G -- no --> X
+    H -- no --> X
+    G -- yes --> OK["SUCCESS<br/>duration recorded in restore-tests.log"]
+    H -- yes --> OK
 ```
 
-## 10. Migration depuis l'ancienne installation
+## 10. Migration from the legacy install
 
-`scripts/platform-migrate-odoo.sh <ancien> <racine>` déplace Odoo **sans mise à
-niveau** : mêmes images (par ID), mêmes données copiées à l'identique. La
-source n'est jamais modifiée, elle reste le point de retour.
+`scripts/platform-migrate-odoo.sh <old> <root>` moves Odoo **without any
+upgrade**: same images (by ID), same data copied as is. The source is never
+modified, it remains the way back.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Source_en_service
-    Source_en_service --> Inventaire : inventory
-    note right of Inventaire
-        source encore en marche
-        relève images, versions, modules
+    [*] --> Source_in_service
+    Source_in_service --> Inventory : inventory
+    note right of Inventory
+        source still running
+        records images, versions, modules
     end note
-    Inventaire --> Copie_gelee : freeze-copy
-    note right of Copie_gelee
-        début de la coupure
-        dump de point de retour
-        copie et comparaison des empreintes
+    Inventory --> Frozen_copy : freeze-copy
+    note right of Frozen_copy
+        start of the downtime
+        return-point dump
+        copy and checksum comparison
     end note
-    Copie_gelee --> Copie_gelee : échec puis reset-copy
-    Copie_gelee --> Cible_demarree : start
-    note right of Cible_demarree
-        arrêt si images, versions
-        ou modules diffèrent
-        /web/health doit répondre 200
+    Frozen_copy --> Frozen_copy : failure then reset-copy
+    Frozen_copy --> Target_started : start
+    note right of Target_started
+        stop if images, versions
+        or modules differ
+        /web/health must answer 200
     end note
-    Cible_demarree --> Source_en_service : rollback
-    Cible_demarree --> Cible_validee : tests manuels réussis
-    Cible_validee --> Source_en_sommeil : compose.yaml renommé en compose.yaml.legacy
-    Source_en_sommeil --> [*]
+    Target_started --> Source_in_service : rollback
+    Target_started --> Target_validated : manual tests passed
+    Target_validated --> Source_dormant : compose.yaml renamed to compose.yaml.legacy
+    Source_dormant --> [*]
 ```
 
-Pour revenir en arrière après la mise en sommeil, il faut d'abord remettre le
-fichier `compose.yaml` (`mv compose.yaml.legacy compose.yaml`), puis lancer
-`rollback`.
+To go back after the source was put to sleep, first restore the `compose.yaml`
+file (`mv compose.yaml.legacy compose.yaml`), then run `rollback`.
 
-## 11. Monitoring et alertes
+## 11. Monitoring and alerts
 
-`scripts/platform-monitor.sh <racine>` tourne toutes les 5 minutes. Il alerte
-sur Telegram **uniquement au changement d'état**.
+`scripts/platform-monitor.sh <root>` runs every 5 minutes. It alerts on
+Telegram **only when the state changes**.
 
 ```mermaid
 flowchart LR
-    subgraph controles["Contrôles"]
+    subgraph checks["Checks"]
         direction TB
-        c1["Disque, RAM, charge CPU<br/>MONITOR_DISK_THRESHOLD, MONITOR_RAM_THRESHOLD, MONITOR_LOAD_FACTOR"]
-        c2["Conteneurs et healthchecks"]
-        c3["HTTP : Odoo, site public, chaque WordPress"]
-        c4["Moteur Docker et images présentes"]
-        c5["Sauvegarde et copie S3 de moins de 26 h"]
-        c6["Test de restauration de moins de 35 jours"]
+        c1["Disk, RAM, CPU load<br/>MONITOR_DISK_THRESHOLD, MONITOR_RAM_THRESHOLD, MONITOR_LOAD_FACTOR"]
+        c2["Containers and healthchecks"]
+        c3["HTTP: Odoo, public site, each WordPress"]
+        c4["Docker engine and images present"]
+        c5["Backup and S3 copy less than 26 h old"]
+        c6["Restore test less than 35 days old"]
     end
-    controles --> m["platform-monitor.sh"]
-    m --> etat[("fichier d'état")]
-    m -- "changement d'état" --> tg["Telegram"]
-    m -- "07h30" --> rapport["compte rendu quotidien"]
-    rapport --> tg
+    checks --> m["platform-monitor.sh"]
+    m --> state[("state file")]
+    m -- "state change" --> tg["Telegram"]
+    m -- "07:30" --> report["daily report"]
+    report --> tg
 ```
 
 ```mermaid
 stateDiagram-v2
     [*] --> OK
-    OK --> Probleme : un contrôle échoue
-    Probleme --> OK : le contrôle repasse au vert
-    note right of Probleme
-        message 🔴 envoyé une seule fois
-        code de sortie 1 tant que le problème dure
+    OK --> Problem : a check fails
+    Problem --> OK : the check turns green again
+    note right of Problem
+        🔴 message sent once
+        exit code 1 while the problem lasts
     end note
     note right of OK
-        message ✅ de résolution
+        ✅ resolution message
     end note
 ```
 
-`--details` liste chaque contrôle avec sa valeur sans envoyer d'alerte ni
-modifier l'état. Les tâches se surveillent mutuellement : une sauvegarde
-absente depuis 26 h, un test de restauration en échec ou trop ancien, ou
-l'absence du compte rendu quotidien, signalent une tâche arrêtée.
+`--details` lists every check with its value without sending an alert or
+changing the state. The jobs watch each other: a backup missing for 26 h, a
+failed or too old restore test, or the absence of the daily report, signal a
+job that has stopped.
 
-## 12. Planification
+## 12. Scheduling
 
-| Quand (heure du serveur) | Tâche | Script |
+| When (server time) | Job | Script |
 |---|---|---|
-| Toutes les 5 minutes | Surveillance et alertes | `platform-monitor.sh` |
-| 07h30 (fuseau `MONITOR_TIMEZONE`) | Compte rendu quotidien | `platform-monitor.sh` |
-| Chaque nuit, 02h30 | Sauvegarde complète et copie S3 | `platform-backup.sh` |
-| Chaque dimanche, 04h00 | Test de restauration de la dernière sauvegarde | `platform-restore-test.sh` |
+| Every 5 minutes | Monitoring and alerts | `platform-monitor.sh` |
+| 07:30 (`MONITOR_TIMEZONE` time zone) | Daily report | `platform-monitor.sh` |
+| Every night, 02:30 | Full backup and S3 copy | `platform-backup.sh` |
+| Every Sunday, 04:00 | Restore test of the latest backup | `platform-restore-test.sh` |
 
 ```mermaid
 gantt
-    title Une semaine type
+    title A typical week
     dateFormat HH:mm
     axisFormat %H:%M
-    section Chaque nuit
-    Sauvegarde et copie S3 : 02:30, 60m
-    section Dimanche
-    Test de restauration : 04:00, 30m
-    section Chaque jour
-    Compte rendu Telegram : 07:30, 5m
+    section Every night
+    Backup and S3 copy : 02:30, 60m
+    section Sunday
+    Restore test : 04:00, 30m
+    section Every day
+    Telegram report : 07:30, 5m
 ```
 
-Les heures de cron sont celles du serveur (souvent UTC : `timedatectl`).
+Cron times are the server's (often UTC: `timedatectl`).
 
-## 13. Les scripts et leurs dépendances
+## 13. The scripts and their dependencies
 
 ```mermaid
 flowchart TD
-    lib["scripts/lib/platform.sh<br/>lecture du .env, validation de la racine, appels Compose"]
+    lib["scripts/lib/platform.sh<br/>reads the .env, validates the root, Compose calls"]
 
-    prep["prepare-platform.sh<br/>arborescence, secrets, .env"]
-    check["check-platform.sh<br/>contrôle statique"]
-    net["platform-networks.sh<br/>réseaux Docker"]
-    wps["wordpress.sh<br/>sites WordPress"]
-    odoo["platform-odoo.sh<br/>image, base, modules"]
-    img["platform-image.sh<br/>images figées par digest"]
-    mig["platform-migrate-odoo.sh<br/>déplacement depuis l'ancienne install"]
-    bak["platform-backup.sh<br/>ensemble et copie S3"]
-    fet["platform-fetch.sh<br/>récupération depuis S3"]
-    rt["platform-restore-test.sh<br/>test de restauration"]
-    mon["platform-monitor.sh<br/>surveillance"]
+    prep["prepare-platform.sh<br/>layout, secrets, .env"]
+    check["check-platform.sh<br/>static check"]
+    net["platform-networks.sh<br/>Docker networks"]
+    wps["wordpress.sh<br/>WordPress sites"]
+    odoo["platform-odoo.sh<br/>image, database, modules"]
+    img["platform-image.sh<br/>images pinned by digest"]
+    mig["platform-migrate-odoo.sh<br/>move from the legacy install"]
+    bak["platform-backup.sh<br/>set and S3 copy"]
+    fet["platform-fetch.sh<br/>fetch from S3"]
+    rt["platform-restore-test.sh<br/>restore test"]
+    mon["platform-monitor.sh<br/>monitoring"]
 
     lib --> prep
     lib --> wps
@@ -525,122 +526,119 @@ flowchart TD
     prep --> mig
     bak --> fet
     fet --> rt
-    bak -.->|"produit l'ensemble"| rt
-    bak -.->|"statut"| mon
-    rt -.->|"résultat"| mon
+    bak -.->|"produces the set"| rt
+    bak -.->|"status"| mon
+    rt -.->|"result"| mon
 ```
 
-Les scripts de l'ancienne installation (`legacy/scripts/`) sont indépendants
-de ceux-ci : voir [legacy/README.md](../legacy/README.md).
+The legacy install scripts (`legacy/scripts/`) are independent of these: see
+[legacy/README.md](../legacy/README.md).
 
-## 14. Reprise sur un serveur vierge
+## 14. Recovery on a blank server
 
-Procédure pas à pas : [platform/REPRISE.md](../platform/REPRISE.md). Elle remet la
-plateforme en place **sans l'ancien serveur et sans Komodo**, à partir d'un
-ensemble de sauvegarde S3. Seuls trois éléments doivent exister ailleurs : une
-clé de déploiement du dépôt, les trois secrets de sauvegarde (une clé S3 en
-lecture seule suffit) et la référence de l'image restic.
+Step-by-step procedure: [platform/REPRISE.md](../platform/REPRISE.md). It
+brings the platform back **without the old server and without Komodo**, from an
+S3 backup set. Only three things must exist elsewhere: a deploy key for the
+repository, the three backup secrets (a read-only S3 key is enough) and the
+restic image reference.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor O as Opérateur
-    participant V as Serveur vierge
-    participant G as Dépôt Git
-    participant R as restic (image épinglée)
-    participant S as Stockage S3
+    actor O as Operator
+    participant V as Blank server
+    participant G as Git repository
+    participant R as restic (pinned image)
+    participant S as S3 storage
 
-    O->>V: utilisateur d'exploitation, même UID et GID que l'original
-    V->>G: git clone (clé de déploiement)
+    O->>V: operating user, same UID and GID as the original
+    V->>G: git clone (deploy key)
     V->>V: prepare-platform.sh
-    O->>V: secrets/backup (3 fichiers), RESTIC_IMAGE
+    O->>V: secrets/backup (3 files), RESTIC_IMAGE
     V->>R: platform-fetch.sh list
-    R->>S: instantanés (tag set:identifiant)
-    V->>R: platform-fetch.sh identifiant
-    R->>S: lit l'ensemble
-    V->>V: backups/s3-identifiant, empreintes vérifiées
-    V->>V: platform-restore.sh plan (lecture seule)
-    V->>V: images : docker pull ou load-image
-    V->>V: platform-restore.sh apply, socle, CouchDB, Odoo et WordPress
-    V->>V: platform-restore-test.sh (environnement jetable)
-    V->>V: platform-restore.sh start (sans Caddy)
-    V->>V: platform-restore.sh verify (conteneurs et HTTP)
-    Note over V: pas encore : Caddy, HTTPS, DNS
+    R->>S: snapshots (tag set:identifier)
+    V->>R: platform-fetch.sh identifier
+    R->>S: reads the set
+    V->>V: backups/s3-identifier, checksums verified
+    V->>V: platform-restore.sh plan (read-only)
+    V->>V: images: docker pull or load-image
+    V->>V: platform-restore.sh apply, base, CouchDB, Odoo and WordPress
+    V->>V: platform-restore-test.sh (throwaway environment)
+    V->>V: platform-restore.sh start (without Caddy)
+    V->>V: platform-restore.sh verify (containers and HTTP)
+    Note over V: not yet: Caddy, HTTPS, DNS
 ```
 
 ```mermaid
 flowchart LR
-    subgraph fait["Existe et testé"]
+    subgraph done["Exists and tested"]
         direction LR
-        F1["fetch"] --> F2["plan"] --> F3["apply<br/>socle, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>sans Caddy"] --> F6["verify"]
+        F1["fetch"] --> F2["plan"] --> F3["apply<br/>base, CouchDB, Odoo, WordPress"] --> F4["restore-test"] --> F5["start<br/>no Caddy"] --> F6["verify"]
     end
-    subgraph reste["À écrire"]
+    subgraph todo["To be written"]
         direction LR
         R4["Caddy / HTTPS"] --> R5["DNS"]
     end
     F6 -.-> R4
 ```
 
-Ce qui a été constaté lors d'une reprise réelle sur une VM vierge, et qui explique
-l'ordre des étapes :
+What a real recovery on a blank VM showed, and why the steps are in this order:
 
-- **L'UID de l'opérateur doit être celui du serveur d'origine** : `apply` rétablit
-  les propriétaires d'origine, et `secrets/` est en mode 700.
-- **Le plan lit un ensemble local** : il ne va pas chercher S3. La récupération
-  (`platform-fetch.sh <identifiant>`) est une étape distincte, qui écrit sur disque.
-- **Les images viennent de deux sources** : téléchargement par digest pour celles
-  qui en ont un, rechargement depuis S3 (`load-image`) pour Odoo et PostgreSQL,
-  dont l'image n'a qu'un ID local.
-- **`apply` ne laisse rien en marche.** Il refuse un composant non vierge, n'écrase
-  jamais l'existant, et consigne chaque composant dans `backups/restore-runs.log`.
-  Pour Odoo, un PostgreSQL jetable sans réseau importe les bases dans un dossier de
-  travail, qui est contrôlé puis déplacé en place : en cas d'échec, `odoo/` reste
-  vierge. Pour WordPress, une MariaDB jetable commune restaure tous les
-  sites choisis (la sauvegarde n'en contient pas le dossier de données), puis est
-  posée de la même façon. Les quatre composants sont applicables.
-- **Sur un serveur de test**, ne démarrer ni Caddy (domaines de production,
-  demandes de certificats réelles) ni `platform-monitor.sh` (alertes réelles), et
-  ne jamais lancer `platform-backup.sh` : l'élagage restic est par nom d'hôte.
+- **The operator's UID must be the original server's**: `apply` restores the
+  original owners, and `secrets/` is mode 700.
+- **The plan reads a local set**: it does not fetch from S3. Fetching
+  (`platform-fetch.sh <identifier>`) is a separate step that writes to disk.
+- **Images come from two sources**: pull by digest for those that have one,
+  reload from S3 (`load-image`) for Odoo and PostgreSQL, whose image only has a
+  local ID.
+- **`apply` leaves nothing running.** It refuses a non-blank component, never
+  overwrites what exists, and records each component in `backups/restore-runs.log`.
+  For Odoo, a throwaway PostgreSQL with no network imports the databases into a work
+  folder, which is checked and then moved into place: on failure `odoo/` stays
+  blank. For WordPress, one shared throwaway MariaDB restores all the selected sites
+  (the backup does not contain its data folder) and is then placed the same way. All
+  four components can be applied.
+- **On a test server**, start neither Caddy (production domains, real certificate
+  requests) nor `platform-monitor.sh` (real alerts), and never run
+  `platform-backup.sh`: restic pruning is per host name.
 
-## 15. Interface terminal
+## 15. Terminal UI
 
-[`tui/`](../tui/README.md) est une couche d'**observation** posée au-dessus des
-scripts : elle ne contient aucune logique de plateforme. Elle lance des scripts
-existants avec un tableau d'arguments (sans shell), affiche leur sortie et leur
-code de retour, et ne contacte rien d'autre. Elle ne restaure ni ne démarre rien
-(`apply` et `start` en sont exclus) ; seule écriture : la ligne que `verify` ajoute
-au journal de reprise. Le mode **DÉMO** (par défaut)
-n'exécute aucun script.
+[`tui/`](../tui/README.md) (French only) is an **observation** layer on top of
+the scripts: it holds no platform logic. It runs existing scripts with an argument
+array (no shell), shows their output and exit code, and contacts nothing else. It
+restores and starts nothing (`apply` and `start` are excluded); its only possible
+write is the line `verify` appends to the recovery log. **DEMO** mode (the
+default) runs no script.
 
 ```mermaid
 flowchart LR
-    op(["Opérateur<br/>clavier"]) --> tui["tui/<br/>OpenTUI + Bun"]
-    tui -- "registre fermé<br/>sans shell" --> chk["check-platform.sh"]
+    op(["Operator<br/>keyboard"]) --> tui["tui/<br/>OpenTUI + Bun"]
+    tui -- "closed registry<br/>no shell" --> chk["check-platform.sh"]
     tui --> fet["platform-fetch.sh<br/>list, list-images"]
     tui --> rst["platform-restore.sh<br/>plan, verify"]
-    tui -. "lecture" .-> log[("backups/<br/>restore-tests.log<br/>restore-runs.log")]
-    fet -. "lecture" .-> s3[("Stockage S3")]
-    rst -. "image absente" .-> s3
-    tui ~~~ apply["Jamais lancés :<br/>apply, start, stop, load-image,<br/>--confirm, --pull-images"]
+    tui -. "read" .-> log[("backups/<br/>restore-tests.log<br/>restore-runs.log")]
+    fet -. "read" .-> s3[("S3 storage")]
+    rst -. "missing image" .-> s3
+    tui ~~~ apply["Never run:<br/>apply, start, stop, load-image,<br/>--confirm, --pull-images"]
 ```
 
-- L'écran d'ouverture est une **synthèse** : dernier résultat de chaque action de la
-  session et verdict global (échec > incomplet > avertissements > bon ; jamais de
-  vert si l'un des cinq contrôles n'a pas été lancé). `Entrée` y lance les cinq
-  contrôles en lecture seule (`check`, `list`, `images`, `plan`, `verify`), jamais
-  `apply` ni `start`. Rien n'est conservé entre deux lancements.
-- Un profil (`tui/profiles.json`, ignoré par git) désigne la racine de la
-  plateforme et une racine de reprise **vierge** pour le plan. La sous-commande
-  `init` le crée ou le met à jour (idempotente, elle n'ouvre pas l'interface).
-- Le plan lit un ensemble **local** : l'ensemble doit être récupéré avant avec
-  `platform-fetch.sh <racine> <id>` (écriture sur disque, hors de l'interface).
-- Le verdict « Plan sans blocage signalé » n'est pas une garantie de reprise :
-  les avertissements (Docker injoignable, composants partiels) restent affichés.
-- Déploiement : un binaire autonome (Bun embarqué) à copier sur la machine ; rien
-  n'est requis sur un serveur de production.
+- The opening screen is a **summary**: last result of each action in the session
+  and a global verdict (failure > incomplete > warnings > good; never green if any
+  of the five checks has not run). `Enter` there runs the five read-only checks
+  (`check`, `list`, `images`, `plan`, `verify`), never `apply` or `start`. Nothing
+  is kept between two launches.
+- A profile (`tui/profiles.json`, git-ignored) names the platform root and a
+  **blank** recovery root for the plan. The `init` subcommand creates or updates it
+  (idempotent, it does not open the interface).
+- The plan reads a **local** set: fetch it first with
+  `platform-fetch.sh <root> <id>` (writes to disk, outside the UI).
+- "Plan without reported blocker" is not a recovery guarantee: warnings (Docker
+  unreachable, partial components) stay visible.
+- Deployment: a standalone binary (Bun embedded) copied to the machine; nothing
+  is required on a production server.
 
 ---
 
-*Les schémas se modifient directement dans ce fichier. Pour les prévisualiser,
-ouvrir le fichier sur GitHub ou utiliser l'aperçu Markdown de VS Code (extension
-Mermaid si nécessaire).*
+*The diagrams are edited directly in this file. To preview them, open the file
+on GitHub or use VS Code's Markdown preview (Mermaid extension if needed).*

@@ -1,276 +1,268 @@
-# Référence des scripts de l'installation historique
+# Script reference for the legacy installation
 
-🇫🇷 Français · [🇬🇧 English](SCRIPTS.en.md)
+🇫🇷 [Français](SCRIPTS.fr.md) · 🇬🇧 English
 
-Scripts de [`legacy/scripts/`](scripts/), qui administrent l'installation Odoo
-historique (`compose.yaml` à la racine du dépôt). Pour la plateforme
-`/srv/docker`, voir [../SCRIPTS.md](../SCRIPTS.md).
+Scripts from [`legacy/scripts/`](scripts/), which administer the legacy Odoo
+installation (`compose.yaml` at the root of the repository). For the `/srv/docker`
+platform, see [../SCRIPTS.md](../SCRIPTS.md).
 
-## Vue d'ensemble
+## Overview
 
-| Script | Rôle | Où / quand | Idempotent |
+| Script | Role | Where / when | Idempotent |
 |---|---|---|---|
-| [`bootstrap.sh`](#bootstrapsh) | Provisionner un serveur Ubuntu neuf | Une fois, en `root` | Oui |
-| [`deploy.sh`](#deploysh) | Démarrer ou mettre à jour la stack | À chaque déploiement | Oui |
-| [`init-db.sh`](#init-dbsh) | Créer la base `odoo` | Une fois (appelé par `deploy.sh`) | **Non** |
-| [`update-modules.sh`](#update-modulessh) | Mettre à jour des modules Odoo (`-u`) | Après un `git pull` d'addons | Oui |
-| [`backup.sh`](#backupsh) | Sauvegarde locale + copie S3 chiffrée | Tâche planifiée | Oui |
-| [`fetch-s3-backup.sh`](#fetch-s3-backupsh) | Récupérer une sauvegarde depuis S3 | En cas de restauration | Oui |
-| [`monitor.sh`](#monitorsh) | Surveillance + alertes Telegram | Cron, toutes les 5 min | Oui |
+| [`bootstrap.sh`](#bootstrapsh) | Provision a new Ubuntu server | Once, as `root` | Yes |
+| [`deploy.sh`](#deploysh) | Start or update the stack | At each deployment | Yes |
+| [`init-db.sh`](#init-dbsh) | Create the `odoo` database | Once (called by `deploy.sh`) | **No** |
+| [`update-modules.sh`](#update-modulessh) | Update Odoo modules (`-u`) | After a `git pull` of addons | Yes |
+| [`backup.sh`](#backupsh) | Local backup + encrypted S3 copy | Scheduled task | Yes |
+| [`fetch-s3-backup.sh`](#fetch-s3-backupsh) | Retrieve a backup from S3 | When restoring | Yes |
+| [`monitor.sh`](#monitorsh) | Monitoring + Telegram alerts | Cron, every 5 min | Yes |
 
-## Conventions communes
+## Common conventions
 
-- `set -euo pipefail` : arrêt à la première erreur, y compris dans un pipe.
-- Chaque script se place d'abord à la racine du dépôt (deux niveaux au-dessus
-  de `legacy/scripts/`) : on peut le lancer depuis n'importe quel dossier.
-- La configuration vient de `.env` à la racine (variables exportées avec
-  `set -a`) ; une variable déjà présente dans l'environnement est écrasée si
-  `.env` la définit aussi.
-- Messages préfixés par le nom du script (`[backup] ...`).
-- Les tâches ponctuelles passent par des services Compose à profil
-  (`odoo-update`, `backup-s3`), lancés avec `docker compose run --rm`.
+- `set -euo pipefail`: stops at the first error, including inside a pipe.
+- Each script first moves to the repository root (two levels above
+  `legacy/scripts/`): it can be run from any directory.
+- The configuration comes from `.env` at the root (variables exported with
+  `set -a`); a variable already present in the environment is overwritten if
+  `.env` also defines it.
+- Messages prefixed with the script name (`[backup] ...`).
+- One-off tasks go through Compose services with profiles (`odoo-update`,
+  `backup-s3`), run with `docker compose run --rm`.
 
 ## `bootstrap.sh`
 
-Provisionne une machine **Ubuntu 24.04 neuve** : système à jour, utilisateur
-d'administration, Docker, firewall et Fail2ban.
+Provisions a **new Ubuntu 24.04** machine: up-to-date system, administration
+user, Docker, firewall and Fail2ban.
 
 ```bash
-# depuis la machine locale, VPS neuf avec accès root par clé
+# from the local machine, new VPS with key-based root access
 ssh root@<ip> 'bash -s' -- <utilisateur> < legacy/scripts/bootstrap.sh
 
-# script déjà présent sur la machine
+# script already present on the machine
 sudo legacy/scripts/bootstrap.sh <utilisateur>
 ```
 
-| Paramètre | Défaut | Rôle |
+| Parameter | Default | Role |
 |---|---|---|
-| `$1` | `odoo` | Utilisateur d'administration à créer |
+| `$1` | `odoo` | Administration user to create |
 
-Étapes :
+Steps:
 
 1. `apt-get update` + `apt-get upgrade`.
-2. Installe `ca-certificates`, `curl`, `gnupg`, `ufw`, `fail2ban`.
-3. Crée l'utilisateur s'il n'existe pas (sans mot de passe, groupe `sudo`).
-4. Si `/root/.ssh/authorized_keys` existe, le copie vers celui de
-   l'utilisateur. ⚠️ Cela **écrase** ses clés existantes.
-5. Installe Docker et le plugin Compose depuis le dépôt officiel Docker, si
-   `docker` est absent. Ajoute l'utilisateur au groupe `docker`.
-6. UFW : autorise SSH, 80 et 443, puis active le firewall.
-7. Fail2ban : écrit `/etc/fail2ban/jail.local` (jail `sshd`), active et
-   redémarre le service.
+2. Installs `ca-certificates`, `curl`, `gnupg`, `ufw`, `fail2ban`.
+3. Creates the user if it does not exist (no password, `sudo` group).
+4. If `/root/.ssh/authorized_keys` exists, copies it to the user's file. ⚠️ This
+   **overwrites** their existing keys.
+5. Installs Docker and the Compose plugin from the official Docker repository, if
+   `docker` is absent. Adds the user to the `docker` group.
+6. UFW: allows SSH, 80 and 443, then enables the firewall.
+7. Fail2ban: writes `/etc/fail2ban/jail.local` (`sshd` jail), enables and restarts
+   the service.
 
-Prérequis : exécution en `root` (sinon arrêt avec un message). Idempotent :
-chaque étape vérifie l'état existant ou réécrit la même configuration.
-Après exécution, se reconnecter avec l'utilisateur créé : le groupe `docker`
-ne s'applique qu'à une nouvelle session.
+Prerequisites: run as `root` (otherwise it stops with a message). Idempotent:
+each step checks the existing state or rewrites the same configuration. After
+running, log in again with the created user: the `docker` group only applies to a
+new session.
 
 ---
 
 ## `deploy.sh`
 
-Déploie ou met à jour la stack sur une machine où le dépôt est déjà cloné.
-C'est la commande lancée par la CI/CD à chaque push sur `main`.
+Deploys or updates the stack on a machine where the repository is already cloned.
+It is the command run by the CI/CD at each push to `main`.
 
 ```bash
 legacy/scripts/deploy.sh
 ```
 
-Étapes :
+Steps:
 
-1. **`.env`** : s'il est absent, le crée depuis `.env.example` avec un
-   `POSTGRES_PASSWORD` aléatoire. S'il existe, il est conservé tel quel.
-2. **`config/odoo.conf`** : s'il est absent, le crée depuis
-   `config/odoo.conf.example` avec un `admin_passwd` (mot de passe maître)
-   aléatoire. S'il existe, il est conservé.
-3. **Migration d'`addons_path`** : si `odoo.conf` contient l'ancienne valeur
-   par défaut (un seul dépôt d'addons listé), la remplace par
-   `/mnt/extra-addons,/mnt/extra-addons/*` (tous les dépôts de `addons/`).
-   Une valeur personnalisée n'est pas touchée.
-4. **`filestore/`** : le crée et le rend inscriptible par le conteneur Odoo
-   (uid 100). Si les droits ne sont pas modifiables (dossier appartenant déjà
-   au conteneur), continue sans erreur.
-5. `docker compose up -d --wait --build` : reconstruit l'image Odoo si besoin
-   et attend que les services soient prêts.
-6. Redémarre `odoo` si la configuration a été migrée à l'étape 3.
-7. Si la base `odoo` n'existe pas, lance [`init-db.sh`](#init-dbsh).
+1. **`.env`**: if absent, creates it from `.env.example` with a random
+   `POSTGRES_PASSWORD`. If it exists, it is kept as is.
+2. **`config/odoo.conf`**: if absent, creates it from `config/odoo.conf.example`
+   with a random `admin_passwd` (master password). If it exists, it is kept.
+3. **`addons_path` migration**: if `odoo.conf` contains the former default value
+   (a single addons repository listed), replaces it with
+   `/mnt/extra-addons,/mnt/extra-addons/*` (all repositories in `addons/`). A
+   custom value is left untouched.
+4. **`filestore/`**: creates it and makes it writable by the Odoo container
+   (uid 100). If the rights cannot be changed (directory already owned by the
+   container), continues without error.
+5. `docker compose up -d --wait --build`: rebuilds the Odoo image if needed and
+   waits until the services are ready.
+6. Restarts `odoo` if the configuration was migrated in step 3.
+7. If the `odoo` database does not exist, runs [`init-db.sh`](#init-dbsh).
 
-Prérequis : Docker + Compose ([`bootstrap.sh`](#bootstrapsh)), addons clonés
-dans `addons/`. Idempotent : ne régénère jamais un secret existant et ne
-réinitialise jamais une base existante.
+Prerequisites: Docker + Compose ([`bootstrap.sh`](#bootstrapsh)), addons cloned
+into `addons/`. Idempotent: never regenerates an existing secret and never resets
+an existing database.
 
 ---
 
 ## `init-db.sh`
 
-Crée la base Odoo unique `odoo` et définit le mot de passe de l'utilisateur
-`admin`.
+Creates the single Odoo database `odoo` and sets the password of the `admin`
+user.
 
 ```bash
 legacy/scripts/init-db.sh
 ```
 
-Étapes :
+Steps:
 
-1. `odoo -d odoo -i base --without-demo=True --stop-after-init` : crée la
-   base avec le module `base` seul, sans données de démonstration.
-2. Définit un mot de passe aléatoire pour `admin` via `odoo shell`.
-3. Redémarre `odoo` et affiche le login et le **mot de passe temporaire**. À
-   changer tout de suite (Réglages → Mon profil → Changer le mot de passe).
+1. `odoo -d odoo -i base --without-demo=True --stop-after-init`: creates the
+   database with the `base` module only, without demo data.
+2. Sets a random password for `admin` via `odoo shell`.
+3. Restarts `odoo` and displays the login and the **temporary password**. Change
+   it right away (`Réglages → Mon profil → Changer le mot de passe`, i.e. Settings → My profile → Change password).
 
-Prérequis : stack démarrée, `config/odoo.conf` en place. Utilise `docker
-compose run --rm`, pas `exec`, pour passer par l'entrypoint de l'image (qui
-fournit la connexion Postgres).
+Prerequisites: stack running, `config/odoo.conf` in place. Uses `docker
+compose run --rm`, not `exec`, so that it goes through the image's entrypoint
+(which provides the Postgres connection).
 
-⚠️ **Pas idempotent.** Relancé sur une base existante, il **réinitialise le
-mot de passe admin**. `deploy.sh` ne l'appelle que si la base n'existe pas.
+⚠️ **Not idempotent.** Re-run on an existing database, it **resets the admin
+password**. `deploy.sh` only calls it if the database does not exist.
 
 ---
 
 ## `update-modules.sh`
 
-Met à jour des modules Odoo dans la base (`-u`), puis redémarre Odoo.
+Updates Odoo modules in the database (`-u`), then restarts Odoo.
 
 ```bash
-legacy/scripts/update-modules.sh                  # modules par défaut
-legacy/scripts/update-modules.sh mod_a,mod_b      # liste explicite
-legacy/scripts/update-modules.sh all              # tous les modules installés
+legacy/scripts/update-modules.sh                  # default modules
+legacy/scripts/update-modules.sh mod_a,mod_b      # explicit list
+legacy/scripts/update-modules.sh all              # all installed modules
 ```
 
-| Variable (`.env`) | Défaut | Rôle |
+| Variable (`.env`) | Default | Role |
 |---|---|---|
-| `ODOO_DB` | `odoo` | Base à mettre à jour |
-| `ODOO_UPDATE_MODULES` | `comics_collections,comic_datasource,comic_shop` | Modules par défaut (`$1` est prioritaire) |
+| `ODOO_DB` | `odoo` | Database to update |
+| `ODOO_UPDATE_MODULES` | `comics_collections,comic_datasource,comic_shop` | Default modules (`$1` takes precedence) |
 
-Étapes :
+Steps:
 
-1. Arrête `odoo` : son worker cron pourrait verrouiller une ligne `ir_cron`
-   et faire échouer la mise à jour.
-2. `docker compose --profile update run --rm odoo-update` : conteneur
-   ponctuel qui hérite du service `odoo` (image, volumes, connexion), avec
+1. Stops `odoo`: its cron worker could lock an `ir_cron` row and make the update
+   fail.
+2. `docker compose --profile update run --rm odoo-update`: one-off container that
+   inherits the `odoo` service (image, volumes, connection), with
    `-u <modules> --stop-after-init`.
-3. Redémarre `odoo`, **même si la mise à jour échoue** (`trap`).
+3. Restarts `odoo`, **even if the update fails** (`trap`).
 
-Effet : site indisponible pendant la mise à jour. Idempotent : relancer une
-mise à jour déjà appliquée ne change rien. En local, les volumes ajoutés au
-service `odoo` dans `compose.override.yaml` doivent être répétés pour
-`odoo-update`.
+Effect: the site is unavailable during the update. Idempotent: re-running an
+update already applied changes nothing. Locally, the volumes added to the `odoo`
+service in `compose.override.yaml` must be repeated for `odoo-update`.
 
 ---
 
 ## `backup.sh`
 
-Sauvegarde la base et le filestore en local. Si S3 est configuré, envoie aussi
-une copie chiffrée vers un stockage S3 (restic).
+Backs up the database and the filestore locally. If S3 is configured, also sends
+an encrypted copy to S3 storage (restic).
 
 ```bash
 legacy/scripts/backup.sh
 ```
 
-| Variable (`.env`) | Défaut | Rôle |
+| Variable (`.env`) | Default | Role |
 |---|---|---|
-| `BACKUP_RETENTION_DAYS` | `7` | Jours de sauvegardes locales gardées |
-| `RESTIC_REPOSITORY` | vide | Dépôt restic S3. Vide = pas de copie distante |
-| `RESTIC_PASSWORD` | — | Clé de chiffrement (copie à garder **hors du VPS**) |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | — | Clé d'accès S3 |
-| `AWS_DEFAULT_REGION` | — | Région du bucket (ex. `gra`, `fr-par`) |
-| `BACKUP_S3_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` | `7` / `4` / `12` | Rotation distante |
+| `BACKUP_RETENTION_DAYS` | `7` | Days of local backups kept |
+| `RESTIC_REPOSITORY` | empty | restic S3 repository. Empty = no remote copy |
+| `RESTIC_PASSWORD` | — | Encryption key (keep a copy **outside the VPS**) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | — | S3 access key |
+| `AWS_DEFAULT_REGION` | — | Bucket region (e.g. `gra`, `fr-par`) |
+| `BACKUP_S3_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` | `7` / `4` / `12` | Remote rotation |
 
-Étapes locales :
+Local steps:
 
-1. `pg_dumpall` compressé → `backups/<horodatage>/db.sql.gz` (tout le cluster
-   PostgreSQL, rôles et mots de passe compris).
-2. Archive du filestore → `backups/<horodatage>/filestore.tar.gz`.
-3. Supprime les dossiers de `backups/` plus vieux que
-   `BACKUP_RETENTION_DAYS` jours.
+1. Compressed `pg_dumpall` → `backups/<horodatage>/db.sql.gz` (the whole
+   PostgreSQL cluster, roles and passwords included).
+2. Filestore archive → `backups/<horodatage>/filestore.tar.gz`.
+3. Deletes the folders in `backups/` older than `BACKUP_RETENTION_DAYS` days.
 
-Étapes distantes (seulement si `RESTIC_REPOSITORY` est renseigné), via le
-service ponctuel `backup-s3` :
+Remote steps (only if `RESTIC_REPOSITORY` is set), via the one-off service
+`backup-s3`:
 
-4. Initialise le dépôt restic s'il n'existe pas encore (restic renvoie le code
-   10). Toute autre erreur (mot de passe, réseau, accès) arrête le script.
-5. Envoie le dump **décompressé** (snapshot tag `db`) : restic n'envoie ainsi
-   que ce qui a changé depuis la veille.
-6. Envoie le filestore (snapshot tag `filestore`).
-7. `restic forget --prune` : rotation quotidienne / hebdomadaire / mensuelle.
-8. `restic check` : vérifie l'intégrité du dépôt.
+4. Initializes the restic repository if it does not exist yet (restic returns
+   code 10). Any other error (password, network, access) stops the script.
+5. Sends the **decompressed** dump (snapshot tagged `db`): restic thus only sends
+   what has changed since the previous day.
+6. Sends the filestore (snapshot tagged `filestore`).
+7. `restic forget --prune`: daily / weekly / monthly rotation.
+8. `restic check`: verifies the integrity of the repository.
 
-Prérequis : service `postgres` démarré. Le bucket S3 doit déjà exister
-(sinon restic réessaie pendant de longues minutes). Code de sortie non nul si
-une étape, locale ou distante, échoue. Configuration par fournisseur (OVH,
-Scaleway, AWS, Hetzner) : voir le [README](README.md#copie-distante-chiffrée-s3-restic).
+Prerequisites: `postgres` service running. The S3 bucket must already exist
+(otherwise restic retries for many minutes). Non-zero exit code if any step,
+local or remote, fails. Provider-specific configuration (OVH, Scaleway, AWS,
+Hetzner): see the [README](README.md#encrypted-off-site-copy-s3-restic).
 
 ---
 
 ## `fetch-s3-backup.sh`
 
-Récupère une sauvegarde depuis le dépôt restic S3 et la reconstruit **au
-format d'une sauvegarde locale**. Ne touche ni à la base ni au filestore en
-service.
+Retrieves a backup from the restic S3 repository and rebuilds it **in the format
+of a local backup**. Does not touch the live database or filestore.
 
 ```bash
-legacy/scripts/fetch-s3-backup.sh                         # dernières sauvegardes
-legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore>  # snapshots précis
+legacy/scripts/fetch-s3-backup.sh                         # latest backups
+legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore>  # specific snapshots
 
-# lister les snapshots disponibles (et leurs id)
+# list the available snapshots (and their ids)
 docker compose --profile backup run --rm backup-s3 snapshots
 ```
 
-| Paramètre | Défaut | Rôle |
+| Parameter | Default | Role |
 |---|---|---|
-| `$1` | `latest` | Snapshot du dump PostgreSQL (tag `db`) |
-| `$2` | `latest` | Snapshot du filestore (tag `filestore`) |
+| `$1` | `latest` | PostgreSQL dump snapshot (tag `db`) |
+| `$2` | `latest` | Filestore snapshot (tag `filestore`) |
 
-Variables : les mêmes que pour `backup.sh` (`RESTIC_REPOSITORY`,
-`RESTIC_PASSWORD`, clés et région S3). `RESTIC_REPOSITORY` est obligatoire.
+Variables: the same as for `backup.sh` (`RESTIC_REPOSITORY`, `RESTIC_PASSWORD`,
+S3 keys and region). `RESTIC_REPOSITORY` is mandatory.
 
-Résultat : `backups/<horodatage>-s3/db.sql.gz` + `filestore.tar.gz`. La
-restauration se fait ensuite avec la procédure d'
-[INSTALL.md](INSTALL.md#migrer-les-données-dun-ancien-serveur). Le conteneur
-restic tourne avec l'UID/GID de l'utilisateur courant, donc les fichiers
-récupérés lui appartiennent (pas à `root`). La stack n'a pas besoin d'être
-démarrée.
+Result: `backups/<horodatage>-s3/db.sql.gz` + `filestore.tar.gz`. The restore is
+then done with the procedure in [INSTALL.md](INSTALL.md#migrating-data-from-an-old-server).
+The restic container runs with the UID/GID of the current user, so the retrieved
+files belong to that user (not to `root`). The stack does not need to be running.
 
 ---
 
 ## `monitor.sh`
 
-Surveille le serveur et envoie une alerte Telegram **seulement quand l'état
-change** : quand un problème apparaît, puis quand il est résolu.
+Monitors the server and sends a Telegram alert **only when the state changes**:
+when a problem appears, then when it is resolved.
 
 ```bash
 legacy/scripts/monitor.sh
-# cron : */5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
+# cron: */5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
-| Variable (`.env`) | Défaut | Rôle |
+| Variable (`.env`) | Default | Role |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | **obligatoire** | Jeton du bot Telegram ([comment l'obtenir](README.md#obtenir-le-bot-telegram-et-le-chat-id)) |
-| `TELEGRAM_CHAT_ID` | **obligatoire** | Conversation qui reçoit les alertes ([comment l'obtenir](README.md#obtenir-le-bot-telegram-et-le-chat-id)) |
-| `MONITOR_DISK_THRESHOLD` | `85` | Seuil disque (%) de la partition racine |
-| `MONITOR_RAM_THRESHOLD` | `90` | Seuil RAM utilisée (%) |
-| `MONITOR_STATE_FILE` | `~/.odoo-vps-monitor.state` | Problèmes connus au dernier passage |
-| `MONITOR_PUBLIC_URL` | vide | URL publique à contrôler via Caddy (vide = pas de contrôle) |
-| `MONITOR_HTTP_TIMEOUT` | `10` | Délai max (s) d'une requête HTTP |
+| `TELEGRAM_BOT_TOKEN` | **mandatory** | Telegram bot token ([how to get it](README.md#getting-the-telegram-bot-and-chat-id)) |
+| `TELEGRAM_CHAT_ID` | **mandatory** | Conversation that receives the alerts ([how to get it](README.md#getting-the-telegram-bot-and-chat-id)) |
+| `MONITOR_DISK_THRESHOLD` | `85` | Disk threshold (%) of the root partition |
+| `MONITOR_RAM_THRESHOLD` | `90` | Used RAM threshold (%) |
+| `MONITOR_STATE_FILE` | `~/.odoo-vps-monitor.state` | Known problems at the last run |
+| `MONITOR_PUBLIC_URL` | empty | Public URL to check via Caddy (empty = no check) |
+| `MONITOR_HTTP_TIMEOUT` | `10` | Maximum timeout (s) of an HTTP request |
 
-Contrôles :
+Checks:
 
-- disque (`df` sur `/`) et RAM (`free`) au-delà des seuils ;
-- charge CPU sur 1 minute supérieure au nombre de cœurs ;
-- conteneurs `postgres`, `odoo` et `caddy` : chacun doit être `running`.
-  Un service absent (ex. après `docker compose down`) compte comme un
-  problème ;
-- **Odoo en direct** : `http://127.0.0.1:8069/web/health?db_server_status=1`
-  doit répondre 200. Odoo renvoie 500 s'il n'atteint pas PostgreSQL ;
-- **site public** (si `MONITOR_PUBLIC_URL` est renseigné) :
-  `<url>/web/health` doit répondre 200 via Caddy. Une erreur réseau, un délai
-  dépassé ou un certificat TLS invalide donne le code `000` dans l'alerte.
+- disk (`df` on `/`) and RAM (`free`) above the thresholds;
+- 1-minute CPU load greater than the number of cores;
+- `postgres`, `odoo` and `caddy` containers: each must be `running`. A missing
+  service (e.g. after `docker compose down`) counts as a problem;
+- **Odoo directly**: `http://127.0.0.1:8069/web/health?db_server_status=1` must
+  return 200. Odoo returns 500 if it cannot reach PostgreSQL;
+- **public site** (if `MONITOR_PUBLIC_URL` is set): `<url>/web/health` must return
+  200 via Caddy. A network error, a timeout or an invalid TLS certificate gives
+  code `000` in the alert.
 
-Odoo étant arrêté pendant [`update-modules.sh`](#update-modulessh), une
-alerte suivie de sa résolution est normale si le cron tombe à ce moment-là.
+Since Odoo is stopped during [`update-modules.sh`](#update-modulessh), an alert
+followed by its resolution is normal if the cron runs at that moment.
 
-Le fichier d'état garde les problèmes du passage précédent. Seules les
-différences déclenchent un message (🔴 nouveau problème, ✅ résolu), ce qui
-évite le spam. Linux uniquement (`df --output`, `/proc/loadavg`). Ne détecte
-pas un serveur complètement injoignable : pour ça, il faut un monitoring
-externe (voir README).
+The state file keeps the problems from the previous run. Only differences trigger
+a message (🔴 new problem, ✅ resolved), which avoids spam. Linux only (`df
+--output`, `/proc/loadavg`). Does not detect a server that is completely
+unreachable: for that, an external monitoring is needed (see README).

@@ -7,7 +7,7 @@
 # authentification ; Caddy ou Tailscale fournissent le HTTPS exigé par LiveSync.
 #
 # Compte administrateur : dans <racine>/couchdb/local.d/10-admin.ini (voir
-# platform/README.md). CouchDB 3 refuse de démarrer sans administrateur.
+# platform/README.fr.md). CouchDB 3 refuse de démarrer sans administrateur.
 # Données : <racine>/couchdb/data, sauvegardées avec le reste de la plateforme.
 
 name: odoo-vps-couchdb

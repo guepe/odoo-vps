@@ -1,92 +1,94 @@
 # odoo-vps
 
-🇫🇷 Français · [🇬🇧 English](README.en.md)
+🇫🇷 [Français](README.fr.md) · 🇬🇧 English
 
-Plateforme auto-hébergée **Odoo Community 19 + WordPress** sur un VPS Ubuntu
-24.04 : Docker Compose, PostgreSQL 16, MariaDB partagée, Caddy (HTTPS
-automatique). Objectifs : simplicité, robustesse, reproductibilité,
-documentation complète. Dimensionnement : **8 Go de RAM minimum, 16 Go
-souhaitables**.
+Self-hosted **Odoo Community 19 + WordPress** platform on an Ubuntu 24.04 VPS:
+Docker Compose, PostgreSQL 16, shared MariaDB, Caddy (automatic HTTPS).
+Goals: simplicity, robustness, reproducibility, complete documentation.
+Sizing: **8 GB of RAM minimum, 16 GB recommended**.
 
-## En un coup d'œil
+> English is the reference documentation; every document has a French
+> translation next to it (`*.fr.md`), linked from its header.
+
+## At a glance
 
 ```mermaid
 flowchart LR
-    visiteur(["Visiteur"]) -- "HTTPS" --> caddy["Caddy<br/>seul point d'entrée"]
+    visitor(["Visitor"]) -- "HTTPS" --> caddy["Caddy<br/>single entry point"]
     caddy --> odoo["Odoo 19"]
-    caddy --> wp["Sites WordPress"]
+    caddy --> wp["WordPress sites"]
     odoo --> pg[("PostgreSQL 16")]
     wp --> maria[("MariaDB")]
-    scripts["scripts/ + cron"] -. "sauvegarde chiffrée" .-> s3[("Stockage S3")]
-    scripts -. "alertes" .-> tg["Telegram"]
+    scripts["scripts/ + cron"] -. "encrypted backup" .-> s3[("S3 storage")]
+    scripts -. "alerts" .-> tg["Telegram"]
 ```
 
-Chaque brique est un projet Compose distinct, relié aux autres par des réseaux
-Docker explicites. Les bases n'exposent aucun port et ne sont joignables que
-par leurs applications.
+Each building block is a separate Compose project, linked to the others by
+explicit Docker networks. The databases expose no port and are reachable only
+by their own applications.
 
-Le cycle d'exploitation, entièrement scripté :
+The operating cycle, fully scripted:
 
 ```mermaid
 flowchart LR
-    A["Surveillance<br/>toutes les 5 min"] --> B["Alerte Telegram<br/>au changement d'état"]
-    C["Sauvegarde<br/>chaque nuit"] --> D["Copie S3<br/>chiffrée"]
-    D --> E["Test de restauration<br/>chaque dimanche"]
-    E -- "résultat" --> A
-    C -- "statut" --> A
+    A["Monitoring<br/>every 5 min"] --> B["Telegram alert<br/>on state change"]
+    C["Backup<br/>every night"] --> D["Encrypted<br/>S3 copy"]
+    D --> E["Restore test<br/>every Sunday"]
+    E -- "result" --> A
+    C -- "status" --> A
 ```
 
-Schémas détaillés (réseaux, classes UML, séquences, états) :
+Detailed diagrams (networks, UML classes, sequences, states):
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Où lire quoi
+## Where to read what
 
-| Besoin | Document |
+| Need | Document |
 |---|---|
-| Vue d'ensemble illustrée (schémas, UML) | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Architecture, secrets, procédures (migration, sauvegarde, monitoring, WordPress) | [platform/README.md](platform/README.md) |
-| Commandes du quotidien | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) |
-| Répéter la migration sur un VPS de staging | [platform/STAGING.md](platform/STAGING.md) |
-| Reprise sur un serveur vierge depuis S3 | [platform/REPRISE.md](platform/REPRISE.md) |
-| Référence des scripts `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
-| Interface terminal (démo, vérification, plan de restauration, contrôle des services, journaux), sans restaurer ni démarrer | [tui/README.md](tui/README.md) |
-| Ancienne installation (Compose à la racine, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
-| Règles de travail du dépôt | [AGENTS.md](AGENTS.md) |
+| Illustrated overview (diagrams, UML) | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ([FR](docs/ARCHITECTURE.fr.md)) |
+| Architecture, secrets, procedures (migration, backup, monitoring, WordPress) | [platform/README.md](platform/README.md) |
+| Day-to-day commands | [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md) |
+| Rehearsing the migration on a staging VPS | [platform/STAGING.md](platform/STAGING.md) |
+| Recovery on a blank server from S3 | [platform/REPRISE.md](platform/REPRISE.md) |
+| Reference of the `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
+| Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing, French only | [tui/README.md](tui/README.md) |
+| Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
+| Working rules of the repository | [AGENTS.md](AGENTS.md) |
 
-## Arborescence
+## Layout
 
 ```text
 .
-├── platform/            # projets Compose (odoo, caddy, mariadb, wordpress, backup) et docs
-├── scripts/             # scripts de la plateforme (platform-*.sh, wordpress.sh, ...)
-├── tui/                 # interface terminal en lecture seule (OpenTUI, Bun), voir tui/README.md
-├── docs/                # architecture illustrée (schémas Mermaid)
-├── tests/               # tests des scripts (python3 -m unittest tests.test_platform)
-├── legacy/              # ancienne installation : scripts, docs, workflow désactivé
-├── Dockerfile           # image Odoo (+ addons-requirements.txt), utilisée par la plateforme
-├── compose.yaml         # Compose de l'ancienne installation, ne pas l'utiliser sur un serveur migré
-├── caddy/, config/      # configuration de l'ancienne installation
-└── addons/              # addons personnalisés, hors Git (clones séparés)
+├── platform/            # Compose projects (odoo, caddy, mariadb, wordpress, backup) and docs
+├── scripts/             # platform scripts (platform-*.sh, wordpress.sh, ...)
+├── tui/                 # read-only terminal UI (OpenTUI, Bun), see tui/README.md
+├── docs/                # illustrated architecture (Mermaid diagrams)
+├── tests/               # script tests (python3 -m unittest tests.test_platform)
+├── legacy/              # legacy install: scripts, docs, disabled workflow
+├── Dockerfile           # Odoo image (+ addons-requirements.txt), used by the platform
+├── compose.yaml         # legacy install Compose, do not use it on a migrated server
+├── caddy/, config/      # legacy install configuration
+└── addons/              # custom addons, not in Git (separate clones)
 ```
 
-> **Attention : sur un serveur migré vers `/srv/docker`, le `compose.yaml` de
-> la racine (et celui de `~/apps/odoo-vps`) appartient à l'ancienne
-> installation.** Ne jamais y lancer `docker compose pull`, `up` ou `down`, ni
-> le confier à un outil (Komodo : Stack, Auto Update) : il utilise des tags
-> flottants (`postgres:16`, `caddy:2`) et d'anciens noms de conteneurs, sans
-> rapport avec les images figées de la plateforme. Utiliser les scripts
-> `scripts/platform-*.sh` (voir [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md)).
+> **Warning: on a server migrated to `/srv/docker`, the `compose.yaml` at the
+> repository root (and the one in `~/apps/odoo-vps`) belongs to the legacy
+> install.** Never run `docker compose pull`, `up` or `down` there, and never
+> hand it to a tool (Komodo: Stack, Auto Update): it uses floating tags
+> (`postgres:16`, `caddy:2`) and old container names, unrelated to the
+> platform's pinned images. Use the `scripts/platform-*.sh` scripts (see
+> [platform/AIDE-MEMOIRE.md](platform/AIDE-MEMOIRE.md)).
 
-## Vérifications
+## Checks
 
 ```bash
 shellcheck scripts/*.sh scripts/lib/*.sh legacy/scripts/*.sh
 python3 -m unittest tests.test_platform
 ```
 
-Détection de secrets avant chaque commit (hook versionné, nécessite
+Secret detection before every commit (versioned hook, requires
 [gitleaks](https://github.com/gitleaks/gitleaks), `brew install gitleaks`),
-à activer une fois par clone :
+to enable once per clone:
 
 ```bash
 git config core.hooksPath .githooks

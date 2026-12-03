@@ -1,30 +1,29 @@
-# Projet : Hébergement d'un Odoo personnel sur VPS (Docker)
+# Project: Hosting a personal Odoo on a VPS (Docker)
 
-🇫🇷 Français · [🇬🇧 English](Instructions-Projet-Odoo-VPS.en.md)
+🇫🇷 [Français](Instructions-Projet-Odoo-VPS.fr.md) · 🇬🇧 English
 
-## Objectif
+## Goal
 
-Mettre en place une plateforme Odoo Community moderne, reproductible et
-proche de l'expérience Odoo.sh, tout en restant totalement autonome.
+Set up a modern, reproducible Odoo Community platform, close to the Odoo.sh
+experience, while remaining fully self-reliant.
 
-L'évolution acceptée vers une plateforme Odoo + WordPress est détaillée dans
-[platform/README.md](../platform/README.md) : dépôt `odoo-vps` conservé,
-configuration commune sans secrets, secrets par application, MariaDB partagée
-avec une base et un utilisateur par site, projets et réseaux explicites,
-sauvegarde cohérente et restauration testée avant migration. Son étape 1 est
-locale ; l'architecture et la roadmap historiques ci-dessous restent celles
-de l'installation Odoo actuelle.
+The accepted evolution towards an Odoo + WordPress platform is detailed in
+[platform/README.md](../platform/README.md): `odoo-vps` repository kept,
+common configuration without secrets, secrets per application, MariaDB shared with
+one database and one user per site, explicit projects and networks, consistent
+backup and restore tested before migration. Its step 1 is local; the historical
+architecture and roadmap below remain those of the current Odoo installation.
 
-## Architecture cible
+## Target architecture
 
 ```text
 Internet
     │
     ▼
-Cloudflare (optionnel)
+Cloudflare (optional)
     │
     ▼
-Caddy (HTTPS automatique)
+Caddy (automatic HTTPS)
     │
     ▼
 Docker Compose
@@ -33,18 +32,18 @@ Docker Compose
 └── Backup
 ```
 
-## Hébergeur
+## Hosting provider
 
 - Hetzner Cloud
 - Ubuntu 24.04 LTS
 - 2 vCPU
-- 8 Go RAM minimum, 16 Go souhaitables pour la plateforme Odoo + WordPress
-- 40 Go SSD
+- 8 GB RAM minimum, 16 GB recommended for the Odoo + WordPress platform
+- 40 GB SSD
 
-## Arborescence historique
+## Historical layout
 
 ```text
-./                      # installation actuelle ; cible : platform/README.md
+./                      # current installation; target: platform/README.fr.md
 ├── compose.yaml
 ├── .env
 ├── config/
@@ -56,30 +55,30 @@ Docker Compose
 └── scripts/
 ```
 
-## Conteneurs
+## Containers
 
 - odoo
 - postgres
 - caddy
-- backup (script quotidien)
+- backup (daily script)
 
-## Principes
+## Principles
 
-- Toute la configuration est versionnée dans Git.
-- Les données PostgreSQL et le filestore restent hors Git.
-- Déploiement via Docker Compose.
-- Sauvegardes automatiques.
-- HTTPS automatique avec Caddy.
-- Un domaine ou sous-domaine par instance.
+- All configuration is versioned in Git.
+- PostgreSQL data and the filestore stay out of Git.
+- Deployment via Docker Compose.
+- Automatic backups.
+- Automatic HTTPS with Caddy.
+- One domain or subdomain per instance.
 
 ## Roadmap
 
 ### Phase 1
 
-- [x] Création du VPS
-- [x] Installation Docker
-- [x] Installation Docker Compose
-- [x] Création de l'utilisateur d'administration
+- [x] VPS creation
+- [x] Docker installation
+- [x] Docker Compose installation
+- [x] Creation of the administration user
 - [x] Firewall (UFW)
 - [x] Fail2ban
 
@@ -89,34 +88,33 @@ Docker Compose
 - [x] PostgreSQL
 - [x] Odoo
 - [x] Caddy
-- [x] Premier démarrage
+- [x] First startup
 
 ### Phase 3
 
-- [x] Nom de domaine
+- [x] Domain name
 - [x] HTTPS
-- [ ] Sauvegardes (script écrit et testé, pas encore planifié via cron sur le VPS)
+- [ ] Backups (script written and tested, not yet scheduled via cron on the VPS)
 - [x] GitHub
-- [x] Déploiement automatique
+- [x] Automatic deployment
 
 ### Phase 4
 
-- [x] Modules personnalisés (Comics-collections, avec déploiement automatique dédié)
-- [x] Monitoring (disque/RAM/CPU/conteneurs + Telegram fait ; uptime externe (UptimeRobot) pas encore configuré)
-- [ ] Plusieurs bases
-- [ ] Scripts de création d'instances
+- [x] Custom modules (Comics-collections, with dedicated automatic deployment)
+- [x] Monitoring (disk/RAM/CPU/containers + Telegram done; external uptime (UptimeRobot) not configured yet)
+- [ ] Multiple databases
+- [ ] Instance creation scripts
 
-## Convention Git
+## Git convention
 
     addons/
     config/
     scripts/
     compose.yaml
     .env.example
-    README.md
+    README.fr.md
 
-## Objectif final
+## Final goal
 
-Pouvoir créer une nouvelle instance Odoo en quelques minutes avec une
-simple commande, en gardant une architecture simple, portable et
-entièrement maîtrisée.
+Being able to create a new Odoo instance in a few minutes with a single command,
+while keeping a simple, portable and fully controlled architecture.

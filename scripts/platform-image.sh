@@ -14,7 +14,7 @@ set -euo pipefail
 # VARIABLE : CADDY_IMAGE, MARIADB_IMAGE, COUCHDB_IMAGE, WORDPRESS_IMAGE, WORDPRESS_CLI_IMAGE,
 # RESTIC_IMAGE. ODOO_IMAGE et POSTGRES_IMAGE sont refusées : leur changement
 # touche aux données (mise à niveau d'Odoo ou de PostgreSQL) et suit une
-# procédure planifiée (platform/README.md).
+# procédure planifiée (platform/README.fr.md).
 # Exemple : scripts/platform-image.sh /srv/docker CADDY_IMAGE caddy:2.10
 
 LOG_PREFIX="platform-image"

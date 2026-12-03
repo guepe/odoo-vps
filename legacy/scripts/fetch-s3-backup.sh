@@ -4,7 +4,7 @@ set -euo pipefail
 # Récupère une sauvegarde depuis le dépôt restic S3 et la reconstruit dans
 # backups/<horodatage>-s3/ au même format qu'une sauvegarde locale
 # (db.sql.gz + filestore.tar.gz). La restauration se fait ensuite avec la
-# procédure habituelle (INSTALL.md, « Migrer les données d'un ancien serveur »).
+# procédure habituelle (INSTALL.fr.md, « Migrer les données d'un ancien serveur »).
 # Ne touche ni à la base ni au filestore en service.
 #
 # Usage :

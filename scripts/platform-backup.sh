@@ -19,7 +19,7 @@ set -euo pipefail
 # Sauvegarde à chaud, sans arrêt des services : dumps cohérents (pg_dump,
 # mariadb-dump --single-transaction), fichiers copiés juste après. Pour un
 # point de retour de migration, arrêter d'abord les écritures (voir
-# platform/README.md). L'ensemble est construit dans <id>.partial puis renommé :
+# platform/README.fr.md). L'ensemble est construit dans <id>.partial puis renommé :
 # un ensemble sans .partial est complet.
 #
 # Si <racine>/secrets/backup/restic_repository existe (avec restic_password et

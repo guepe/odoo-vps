@@ -5,7 +5,7 @@
 # shellcheck disable=SC2016,SC2119
 set -euo pipefail
 
-# Sites WordPress de la plateforme /srv/docker (voir platform/README.md).
+# Sites WordPress de la plateforme /srv/docker (voir platform/README.fr.md).
 # Un projet Compose par site (odoo-vps-wp-<site>, modèle
 # platform/wordpress/compose.yaml), une base et un utilisateur dédiés par site
 # dans la MariaDB partagée, servi par Caddy.
@@ -61,7 +61,7 @@ require_site() {
 
 require_mariadb() {
 	is_running mariadb mariadb \
-		|| die "MariaDB n'est pas démarrée (projet odoo-vps-mariadb, voir platform/README.md)"
+		|| die "MariaDB n'est pas démarrée (projet odoo-vps-mariadb, voir platform/README.fr.md)"
 	wait_healthy mariadb mariadb || die "MariaDB démarrée mais pas prête après 60 s"
 }
 
