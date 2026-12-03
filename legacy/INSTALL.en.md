@@ -112,7 +112,7 @@ repository does not block Odoo's startup, but its modules will not be found.
 ## 4. Configure Caddy
 
 **Production**: put your domain in [caddy/Caddyfile](../caddy/Caddyfile)
-(`comics.belspace.net` currently). Caddy obtains and renews the certificate on its
+(`odoo.example.com` currently). Caddy obtains and renews the certificate on its
 own, and redirects `http://` to `https://`.
 
 ```
@@ -141,7 +141,7 @@ instead:
 
 > ⚠️ `caddy/Caddyfile` is versioned and is the production one. **Never commit a
 > test version**: the automatic deployment would send it to the VPS and
-> `comics.belspace.net` would lose its HTTPS. On the test machine, keep the change
+> `odoo.example.com` would lose its HTTPS. On the test machine, keep the change
 > local. To update the repository: `git stash && git pull && git stash pop`.
 
 ## 5. Deploy
@@ -192,7 +192,7 @@ The following steps are useless on a test machine.
 
 1. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` (where to get them:
    [README, Getting the Telegram bot and chat ID](README.en.md#getting-the-telegram-bot-and-chat-id)),
-   as well as `MONITOR_PUBLIC_URL` (e.g. `https://comics.belspace.net`) to check the
+   as well as `MONITOR_PUBLIC_URL` (e.g. `https://odoo.example.com`) to check the
    site through Caddy and HTTPS.
 2. Add the cron job with `crontab -e`:
 

@@ -230,7 +230,7 @@ class PlatformTest(PlatformCase):
 class WordPressTest(PlatformCase):
     """Sites WordPress : modèle Compose, validation et préparation d'un site."""
 
-    SITE = "ph-delaval"
+    SITE = "my-blog"
 
     def add_site_fixture(self, site=SITE, extra=""):
         site_dir = self.root / "wordpress" / site
@@ -259,23 +259,23 @@ class WordPressTest(PlatformCase):
         self.provide_fixtures()
         self.add_site_fixture()
         model = self.wordpress()
-        self.assertEqual(model["name"], "odoo-vps-wp-ph-delaval")
+        self.assertEqual(model["name"], "odoo-vps-wp-my-blog")
         self.assertEqual(set(model["services"]), {"wordpress"})
         service = model["services"]["wordpress"]
         self.assertEqual(service["image"], IMAGES["WORDPRESS_IMAGE"])
         self.assertEqual(service["pull_policy"], "never")
         self.assertNotIn("ports", service)
-        self.assertEqual(service["networks"]["proxy"]["aliases"], ["wp-ph-delaval"])
+        self.assertEqual(service["networks"]["proxy"]["aliases"], ["wp-my-blog"])
         self.assertEqual(model["networks"]["proxy"]["name"], "odoo-vps-proxy")
         self.assertEqual(model["networks"]["database"]["name"], "odoo-vps-wordpress-db")
         self.assertTrue(all(network["external"] for network in model["networks"].values()))
         env = service["environment"]
         self.assertEqual(env["WORDPRESS_DB_HOST"], "wordpress-db")
-        self.assertEqual(env["WORDPRESS_DB_NAME"], "wp_ph_delaval")
+        self.assertEqual(env["WORDPRESS_DB_NAME"], "wp_my_blog")
         self.assertEqual(env["WORDPRESS_DB_PASSWORD_FILE"], "/run/secrets/db_password")
         self.assertNotIn("fixture-only", json.dumps(model))
         html = next(m for m in service["volumes"] if m["target"] == "/var/www/html")
-        self.assertEqual(Path(html["source"]), self.root / "wordpress/ph-delaval/html")
+        self.assertEqual(Path(html["source"]), self.root / "wordpress/my-blog/html")
         self.assertFalse(html["bind"]["create_host_path"])
 
     def test_cli_runs_as_www_data_without_proxy_access(self):
@@ -296,14 +296,14 @@ class WordPressTest(PlatformCase):
         self.provide_fixtures()
         self.add_site_fixture()
         result = self.run_script("check-platform.sh")
-        self.assertIn("wp-ph-delaval : configuration valide", result.stdout)
+        self.assertIn("wp-my-blog : configuration valide", result.stdout)
 
     def test_check_platform_rejects_site_without_secret_or_with_mutable_image(self):
         self.provide_fixtures()
         self.add_site_fixture(extra="WORDPRESS_IMAGE=wordpress:6.8-php8.3-apache\n")
         result = self.run_script("check-platform.sh", success=False)
         self.assertIn("référence d'image immuable", result.stderr)
-        (self.root / "secrets/wordpress/ph-delaval/db_password").write_text("")
+        (self.root / "secrets/wordpress/my-blog/db_password").write_text("")
         result = self.run_script("check-platform.sh", success=False)
         self.assertIn("secret absent ou vide", result.stderr)
 
@@ -353,7 +353,7 @@ class WordPressTest(PlatformCase):
                 result = run(dump, archive)
                 self.assertIn("formats reconnus", result.stderr)
                 self.assertIn("MariaDB n'est pas démarrée", result.stderr)
-        self.assertIn("WP_TABLE_PREFIX=wp_", (self.root / "wordpress/ph-delaval/site.env").read_text())
+        self.assertIn("WP_TABLE_PREFIX=wp_", (self.root / "wordpress/my-blog/site.env").read_text())
 
     def test_remove_requires_exact_confirmation(self):
         self.add_site_fixture()
@@ -372,15 +372,15 @@ class WordPressTest(PlatformCase):
         result = self.run_script("wordpress.sh", "remove", self.SITE,
                                  f"--confirm={self.SITE}", success=False)
         self.assertIn("MariaDB n'est pas démarrée", result.stderr)
-        self.assertTrue((self.root / "wordpress/ph-delaval/site.env").exists())
+        self.assertTrue((self.root / "wordpress/my-blog/site.env").exists())
         self.assertFalse(any((self.root / "backups").glob("removed-*")))
 
     def test_add_normalizes_domains_and_refuses_paths(self):
         # Barre oblique finale retirée (cas du staging : « http://11om.staging/ »).
-        self.run_script("wordpress.sh", "add", self.SITE, "http://ph-delaval.staging/",
-                        "www.ph-delaval.be", success=False)
-        self.assertIn("WP_DOMAINS=http://ph-delaval.staging www.ph-delaval.be\n",
-                      (self.root / "wordpress/ph-delaval/site.env").read_text())
+        self.run_script("wordpress.sh", "add", self.SITE, "http://my-blog.staging/",
+                        "www.my-blog.exemple.be", success=False)
+        self.assertIn("WP_DOMAINS=http://my-blog.staging www.my-blog.exemple.be\n",
+                      (self.root / "wordpress/my-blog/site.env").read_text())
         for bad in ["http://site.be/blog", "site.be/", "https://", "site be", "ftp://site.be"]:
             with self.subTest(domain=bad):
                 if bad == "site.be/":
@@ -393,10 +393,10 @@ class WordPressTest(PlatformCase):
         # Sans moteur Docker, add s'arrête après avoir préparé les fichiers.
         result = self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", success=False)
         self.assertIn("MariaDB n'est pas démarrée", result.stderr)
-        site_env = (self.root / "wordpress/ph-delaval/site.env").read_text()
-        self.assertIn("WP_DB_NAME=wp_ph_delaval\n", site_env)
-        self.assertIn("WP_DB_USER=wp_ph_delaval\n", site_env)
-        secret = self.root / "secrets/wordpress/ph-delaval/db_password"
+        site_env = (self.root / "wordpress/my-blog/site.env").read_text()
+        self.assertIn("WP_DB_NAME=wp_my_blog\n", site_env)
+        self.assertIn("WP_DB_USER=wp_my_blog\n", site_env)
+        secret = self.root / "secrets/wordpress/my-blog/db_password"
         value = secret.read_text().strip()
         self.assertRegex(value, r"^[a-f0-9]{64}$")
         self.assertEqual(stat.S_IMODE(secret.stat().st_mode), 0o444)
@@ -405,7 +405,7 @@ class WordPressTest(PlatformCase):
         self.run_script("wordpress.sh", "add", self.SITE, "exemple.be", "www.exemple.be", success=False)
         self.assertEqual(secret.read_text().strip(), value)
         self.assertIn("WP_DOMAINS=exemple.be www.exemple.be\n",
-                      (self.root / "wordpress/ph-delaval/site.env").read_text())
+                      (self.root / "wordpress/my-blog/site.env").read_text())
 
 
 class BackupTest(PlatformCase):

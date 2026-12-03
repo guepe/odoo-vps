@@ -85,9 +85,9 @@ Les montages refusent de créer silencieusement une source absente.
 
 Les projets ont des noms explicites : `odoo-vps-caddy`, `odoo-vps-odoo` et
 `odoo-vps-mariadb`. Les sites sont `odoo-vps-wp-<site>` ; un identifiant de
-site contient des minuscules ASCII, chiffres et tirets (ex. `ph-delaval`).
+site contient des minuscules ASCII, chiffres et tirets (ex. `my-blog`).
 Sa base et son utilisateur MariaDB s'appellent `wp_<site>`, tirets remplacés
-par `_` (ex. `wp_ph_delaval`) : un tiret n'est pas un identifiant SQL simple.
+par `_` (ex. `wp_my_blog`) : un tiret n'est pas un identifiant SQL simple.
 Utiliser aussi `--project-name` dans les commandes, car une variable ambiante
 `COMPOSE_PROJECT_NAME` peut surcharger le `name` d'un fichier Compose.
 
@@ -201,9 +201,9 @@ géré par [`scripts/wordpress.sh`](../scripts/wordpress.sh) (référence :
 
 ```bash
 R=/srv/docker
-scripts/wordpress.sh "$R" add ph-delaval ph-delaval.be www.ph-delaval.be
-scripts/wordpress.sh "$R" import ph-delaval export.sql.gz site.tar.gz
-scripts/wordpress.sh "$R" wp ph-delaval plugin list
+scripts/wordpress.sh "$R" add my-blog my-blog.exemple.be www.my-blog.exemple.be
+scripts/wordpress.sh "$R" import my-blog export.sql.gz site.tar.gz
+scripts/wordpress.sh "$R" wp my-blog plugin list
 scripts/wordpress.sh "$R" list
 ```
 
@@ -730,7 +730,7 @@ Les images sont figées par digest et jamais téléchargées par Compose
 ```bash
 R=/srv/docker
 scripts/platform-image.sh "$R" CADDY_IMAGE caddy:2.10                 # .env commun
-scripts/platform-image.sh "$R" WORDPRESS_IMAGE wordpress:6.8-php8.4-apache --site ph-delaval
+scripts/platform-image.sh "$R" WORDPRESS_IMAGE wordpress:6.8-php8.4-apache --site my-blog
 ```
 
 Le script télécharge le tag **explicite** demandé, résout son digest

@@ -225,7 +225,7 @@ Odoo is accessible:
 
 Locally (no domain name), `caddy/Caddyfile` must stay on `:80`: `https://localhost`
 will fail since no certificate is possible without a real domain. On the VPS,
-`caddy/Caddyfile` points to `comics.belspace.net` — Caddy automatically obtains
+`caddy/Caddyfile` points to `odoo.example.com` — Caddy automatically obtains
 and renews a Let's Encrypt certificate, and redirects `http://` to `https://`
 automatically.
 
@@ -359,7 +359,7 @@ containers and **Odoo's HTTP response**:
 - **direct** (`http://127.0.0.1:8069/web/health?db_server_status=1`, always
   active): returns 200 only if Odoo responds **and** reaches PostgreSQL. Detects an
   Odoo that is stuck or in error while its container is "running";
-- **via Caddy** (`MONITOR_PUBLIC_URL`, e.g. `https://comics.belspace.net`,
+- **via Caddy** (`MONITOR_PUBLIC_URL`, e.g. `https://odoo.example.com`,
   optional): the whole chain DNS → Caddy → HTTPS → Odoo, including an expired or
   invalid certificate.
 
@@ -389,7 +389,7 @@ Deliberate limitation: this monitors the VPS **from itself** — if the VPS is
 completely unreachable (network cut, VPS stopped), this script can neither detect
 it nor send an alert. That is the role of an external monitoring service: create a
 free account on [UptimeRobot](https://uptimerobot.com) (or equivalent), add an
-HTTP(S) monitor on `https://comics.belspace.net`, and configure the Telegram and
+HTTP(S) monitor on `https://odoo.example.com`, and configure the Telegram and
 Email Alert Contacts in their interface — no configuration on the VPS side is
 needed. Not done yet; to be handled separately.
 
@@ -476,7 +476,7 @@ Actions tab or with `gh workflow run deploy.yml`.
 ## Status
 
 Stack (Odoo 19 + PostgreSQL 16 + Caddy) **deployed and working on the real VPS**,
-publicly reachable over HTTPS at `https://comics.belspace.net` (valid Let's
+publicly reachable over HTTPS at `https://odoo.example.com` (valid Let's
 Encrypt certificate, automatic renewal by Caddy, automatic `http → https`
 redirect), with its "odoo" database already created and initialized: the URL goes
 directly to the login screen, with no database selector. Every push to `main`

@@ -116,7 +116,7 @@ mais ses modules restent introuvables.
 ## 4. Configurer Caddy
 
 **Production** : mets ton domaine dans [caddy/Caddyfile](../caddy/Caddyfile)
-(`comics.belspace.net` actuellement). Caddy obtient et renouvelle le certificat
+(`odoo.example.com` actuellement). Caddy obtient et renouvelle le certificat
 tout seul, et redirige `http://` vers `https://`.
 
 ```
@@ -145,7 +145,7 @@ Pour avoir du HTTPS avec un certificat auto-signé (avertissement du navigateur
 
 > ⚠️ `caddy/Caddyfile` est versionné et c'est celui de la prod. **Ne commite
 > jamais une version de test** : le déploiement automatique l'enverrait sur le
-> VPS et `comics.belspace.net` perdrait son HTTPS. Sur la machine de test,
+> VPS et `odoo.example.com` perdrait son HTTPS. Sur la machine de test,
 > garde la modification en local. Pour mettre à jour le dépôt :
 > `git stash && git pull && git stash pop`.
 
@@ -198,7 +198,7 @@ Les étapes suivantes ne servent à rien sur une machine de test.
 1. Renseigne `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env` (où les
    obtenir : [README, Obtenir le bot Telegram et le chat ID](README.md#obtenir-le-bot-telegram-et-le-chat-id)),
    ainsi que `MONITOR_PUBLIC_URL` (ex.
-   `https://comics.belspace.net`) pour contrôler le site via Caddy et HTTPS.
+   `https://odoo.example.com`) pour contrôler le site via Caddy et HTTPS.
 2. Ajoute la tâche cron avec `crontab -e` :
 
 ```

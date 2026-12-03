@@ -85,9 +85,9 @@ The mounts refuse to silently create a missing source.
 
 The projects have explicit names: `odoo-vps-caddy`, `odoo-vps-odoo` and
 `odoo-vps-mariadb`. The sites are `odoo-vps-wp-<site>`; a site identifier
-contains ASCII lowercase letters, digits and hyphens (e.g. `ph-delaval`).
+contains ASCII lowercase letters, digits and hyphens (e.g. `my-blog`).
 Its MariaDB database and user are named `wp_<site>`, with hyphens replaced
-by `_` (e.g. `wp_ph_delaval`): a hyphen is not a simple SQL identifier.
+by `_` (e.g. `wp_my_blog`): a hyphen is not a simple SQL identifier.
 Also use `--project-name` in commands, because an ambient
 `COMPOSE_PROJECT_NAME` variable can override the `name` of a Compose file.
 
@@ -201,9 +201,9 @@ managed by [`scripts/wordpress.sh`](../scripts/wordpress.sh) (reference:
 
 ```bash
 R=/srv/docker
-scripts/wordpress.sh "$R" add ph-delaval ph-delaval.be www.ph-delaval.be
-scripts/wordpress.sh "$R" import ph-delaval export.sql.gz site.tar.gz
-scripts/wordpress.sh "$R" wp ph-delaval plugin list
+scripts/wordpress.sh "$R" add my-blog my-blog.exemple.be www.my-blog.exemple.be
+scripts/wordpress.sh "$R" import my-blog export.sql.gz site.tar.gz
+scripts/wordpress.sh "$R" wp my-blog plugin list
 scripts/wordpress.sh "$R" list
 ```
 
@@ -730,7 +730,7 @@ The images are frozen by digest and never downloaded by Compose
 ```bash
 R=/srv/docker
 scripts/platform-image.sh "$R" CADDY_IMAGE caddy:2.10                 # common .env
-scripts/platform-image.sh "$R" WORDPRESS_IMAGE wordpress:6.8-php8.4-apache --site ph-delaval
+scripts/platform-image.sh "$R" WORDPRESS_IMAGE wordpress:6.8-php8.4-apache --site my-blog
 ```
 
 The script downloads the requested **explicit** tag, resolves its digest

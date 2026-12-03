@@ -229,7 +229,7 @@ Odoo est accessible :
 
 En local (pas de nom de domaine), `caddy/Caddyfile` doit rester en `:80` :
 `https://localhost` échouera puisqu'aucun certificat n'est possible sans
-domaine réel. Sur le VPS, `caddy/Caddyfile` pointe sur `comics.belspace.net` —
+domaine réel. Sur le VPS, `caddy/Caddyfile` pointe sur `odoo.example.com` —
 Caddy y obtient et renouvelle automatiquement un certificat Let's Encrypt, et
 redirige `http://` vers `https://` automatiquement.
 
@@ -367,7 +367,7 @@ Docker Compose et **réponse HTTP d'Odoo** :
   toujours actif) : code 200 seulement si Odoo répond **et** atteint
   PostgreSQL. Détecte un Odoo bloqué ou en erreur alors que son conteneur
   est « running » ;
-- **via Caddy** (`MONITOR_PUBLIC_URL`, ex. `https://comics.belspace.net`,
+- **via Caddy** (`MONITOR_PUBLIC_URL`, ex. `https://odoo.example.com`,
   optionnel) : toute la chaîne DNS → Caddy → HTTPS → Odoo, y compris un
   certificat expiré ou invalide.
 
@@ -399,7 +399,7 @@ Limite volontaire : ceci surveille le VPS **depuis lui-même** — si le VPS est
 complètement injoignable (réseau coupé, VPS arrêté), ce script ne peut pas
 le détecter ni alerter. C'est le rôle d'un service de monitoring externe :
 créer un compte gratuit sur [UptimeRobot](https://uptimerobot.com) (ou
-équivalent), ajouter un monitor HTTP(S) sur `https://comics.belspace.net`, et
+équivalent), ajouter un monitor HTTP(S) sur `https://odoo.example.com`, et
 configurer les Alert Contacts Telegram + Email dans leur interface — aucune
 configuration côté VPS nécessaire. Pas encore fait à ce jour, à faire à part.
 
@@ -487,7 +487,7 @@ Actions du dépôt ou `gh workflow run deploy.yml`.
 ## Statut
 
 Stack (Odoo 19 + PostgreSQL 16 + Caddy) **déployée et fonctionnelle sur le
-VPS réel**, accessible publiquement en HTTPS sur `https://comics.belspace.net`
+VPS réel**, accessible publiquement en HTTPS sur `https://odoo.example.com`
 (certificat Let's Encrypt valide, renouvellement automatique par Caddy,
 redirection `http → https` automatique), avec sa base "odoo" déjà créée et
 initialisée : l'URL va directement à l'écran de connexion, plus de sélecteur

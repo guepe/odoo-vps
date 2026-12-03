@@ -28,7 +28,7 @@ set -euo pipefail
 #       (ou --confirm=<site> pour un usage non interactif)
 #
 # <racine> : chemin absolu préparé par scripts/prepare-platform.sh.
-# <site> : minuscules, chiffres, tirets (ex. ph-delaval) ; base et
+# <site> : minuscules, chiffres, tirets (ex. my-blog) ; base et
 # utilisateur MariaDB : wp_<site> avec les tirets remplacés par « _ ».
 # Prérequis : réseaux (scripts/platform-networks.sh) et MariaDB démarrée.
 # add et up sont idempotents ; import écrase la base et les fichiers du site ;

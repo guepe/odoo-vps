@@ -14,7 +14,7 @@ set -euo pipefail
 # Optionnelles : MONITOR_DISK_THRESHOLD (défaut 85), MONITOR_RAM_THRESHOLD
 # (défaut 90), MONITOR_LOAD_FACTOR (défaut 1.0 : alerte si la charge à 1 min
 # dépasse nb de coeurs × facteur), MONITOR_STATE_FILE (défaut ~/.odoo-vps-monitor.state),
-# MONITOR_PUBLIC_URL (ex. https://comics.belspace.net ; vide = pas de
+# MONITOR_PUBLIC_URL (ex. https://odoo.example.com ; vide = pas de
 # contrôle via Caddy), MONITOR_HTTP_TIMEOUT (secondes, défaut 10).
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."

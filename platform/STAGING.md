@@ -186,8 +186,8 @@ scripts/check-platform.sh "$R"
 ```
 
 Site de test. Sans DNS, déclarer les noms des sites à deux endroits :
-`<ip-staging> wp-test.staging ph-delaval.staging` dans le fichier `hosts` de
-ton poste (navigateur), et `127.0.0.1 wp-test.staging ph-delaval.staging`
+`<ip-staging> wp-test.staging my-blog.staging` dans le fichier `hosts` de
+ton poste (navigateur), et `127.0.0.1 wp-test.staging my-blog.staging`
 dans `/etc/hosts` du staging (le monitoring de l'étape 8 y appelle les sites) :
 
 ```bash
@@ -200,10 +200,10 @@ de tes vrais sites** (export SQL et archive des fichiers de l'hébergeur) dans
 un second site :
 
 ```bash
-scripts/wordpress.sh "$R" add ph-delaval http://ph-delaval.staging
-scripts/wordpress.sh "$R" import ph-delaval export.sql.gz site.tar.gz
-scripts/wordpress.sh "$R" wp ph-delaval search-replace 'https://ph-delaval.be' \
-  'http://ph-delaval.staging' --skip-columns=guid --dry-run
+scripts/wordpress.sh "$R" add my-blog http://my-blog.staging
+scripts/wordpress.sh "$R" import my-blog export.sql.gz site.tar.gz
+scripts/wordpress.sh "$R" wp my-blog search-replace 'https://my-blog.exemple.be' \
+  'http://my-blog.staging' --skip-columns=guid --dry-run
 ```
 
 Formats acceptés : dump `.sql`, `.sql.gz`, `.sql.bz2` ou `.sql.xz`, archive
@@ -277,7 +277,7 @@ reçu à 7 h 30, nouvel ensemble dans `$R/backups/`, journal
 Pour remettre le staging comme avant :
 
 ```bash
-for site in wp-test ph-delaval; do
+for site in wp-test my-blog; do
   docker compose --env-file "$R/.env" --env-file "$R/wordpress/$site/site.env" \
     --project-name "odoo-vps-wp-$site" --file platform/wordpress/compose.yaml down
 done

@@ -186,8 +186,8 @@ scripts/check-platform.sh "$R"
 ```
 
 Test site. Without DNS, declare the site names in two places:
-`<ip-staging> wp-test.staging ph-delaval.staging` in the `hosts` file of your
-machine (browser), and `127.0.0.1 wp-test.staging ph-delaval.staging` in the
+`<ip-staging> wp-test.staging my-blog.staging` in the `hosts` file of your
+machine (browser), and `127.0.0.1 wp-test.staging my-blog.staging` in the
 staging server's `/etc/hosts` (the monitoring in step 8 calls the sites from
 there):
 
@@ -200,10 +200,10 @@ shows the WordPress installation; complete it. Then, if possible, **import one o
 your real sites** (SQL export and the host's file archive) into a second site:
 
 ```bash
-scripts/wordpress.sh "$R" add ph-delaval http://ph-delaval.staging
-scripts/wordpress.sh "$R" import ph-delaval export.sql.gz site.tar.gz
-scripts/wordpress.sh "$R" wp ph-delaval search-replace 'https://ph-delaval.be' \
-  'http://ph-delaval.staging' --skip-columns=guid --dry-run
+scripts/wordpress.sh "$R" add my-blog http://my-blog.staging
+scripts/wordpress.sh "$R" import my-blog export.sql.gz site.tar.gz
+scripts/wordpress.sh "$R" wp my-blog search-replace 'https://my-blog.exemple.be' \
+  'http://my-blog.staging' --skip-columns=guid --dry-run
 ```
 
 Accepted formats: `.sql` dump, `.sql.gz`, `.sql.bz2` or `.sql.xz`; `.tar`,
@@ -275,7 +275,7 @@ lists at any time what is being monitored.
 To put staging back as it was:
 
 ```bash
-for site in wp-test ph-delaval; do
+for site in wp-test my-blog; do
   docker compose --env-file "$R/.env" --env-file "$R/wordpress/$site/site.env" \
     --project-name "odoo-vps-wp-$site" --file platform/wordpress/compose.yaml down
 done
