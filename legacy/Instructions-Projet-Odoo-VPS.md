@@ -112,7 +112,7 @@ Docker Compose
     scripts/
     compose.yaml
     .env.example
-    README.fr.md
+    README.md
 
 ## Final goal
 
