@@ -1,6 +1,6 @@
 // Registre fermé des actions : la seule source de ce que l'interface peut
-// lancer ou lire. Aucune ne restaure ni ne démarre quoi que ce soit : apply et
-// start restent à la ligne de commande. Seule écriture possible : la ligne que
+// lancer ou lire. Aucune ne restaure ni ne démarre quoi que ce soit : apply, start
+// et stop restent à la ligne de commande. Seule écriture possible : la ligne que
 // `verify` ajoute au journal de reprise (backups/restore-runs.log).
 
 export type ActionId = "check" | "list" | "images" | "plan" | "verify" | "tests" | "reprise"
@@ -108,11 +108,12 @@ export const ACTIONS: Action[] = [
 ]
 
 // Ce que « tout actualiser » lance, dans cet ordre : cinq lectures, jamais
-// apply, start ni écriture de fichier d'état. Les journaux n'en font pas partie.
+// apply, start ni stop (verify ajoute seulement sa ligne au journal de reprise).
+// Les journaux n'en font pas partie.
 export const ACTUALISABLES: ActionId[] = ["check", "list", "images", "plan", "verify"]
 
 // Arguments qui écrivent, téléchargent, appliquent ou démarrent : refusés quoi qu'il arrive.
-const INTERDITS = ["apply", "start", "load-image", "--confirm", "--pull-images"]
+const INTERDITS = ["apply", "start", "stop", "load-image", "--confirm", "--pull-images"]
 
 export function assertLectureSeule(argv: readonly string[]): void {
   for (const a of argv) {

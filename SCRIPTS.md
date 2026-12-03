@@ -224,8 +224,8 @@ identifiant, source, résultat, durée, détails) à
 ## `platform-restore.sh`
 
 Reconstruit la plateforme sur un serveur **vierge** à partir d'un ensemble de
-sauvegarde, sans Komodo ni accès au serveur d'origine. Trois phases
-(`plan`, `apply`, `start`, `verify`), et des composants restaurés un par un :
+sauvegarde, sans Komodo ni accès au serveur d'origine. Cinq phases
+(`plan`, `apply`, `start`, `stop`, `verify`), et des composants restaurés un par un :
 `socle` (secrets, `.env`, Caddy), `couchdb`, `odoo` (base PostgreSQL, filestore,
 addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB commune, fichiers).
 
@@ -233,6 +233,7 @@ addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB co
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
+scripts/platform-restore.sh <racine> stop  <identifiant> --only odoo,couchdb,wordpress:<site>[,caddy] --confirm=<identifiant>
 scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>[,caddy]
 ```
 
@@ -305,6 +306,16 @@ Compose monte à sa place via `CADDYFILE`) ou `--certificats-reels` (vrais certi
 Sans l'un des deux, ou avec les deux, elle refuse ; ces options ne concernent que `caddy`. Journal : une ligne `start:<projet>` par
 projet (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) dans
 `backups/restore-runs.log`. Aucun contrôle HTTP : c'est la phase `verify`.
+
+**Phase `stop`.** Arrête les composants restaurés depuis l'ensemble (même témoin
+`backups/.restored` que `start`), dans l'ordre inverse du démarrage : Caddy, CouchDB, Odoo,
+sites WordPress, puis MariaDB si des sites ont été arrêtés et qu'aucun autre ne tourne
+(MariaDB ne se nomme pas). `docker compose down` par projet, **sans** supprimer ni
+volumes, ni images, ni fichiers : les données restent. Elle exige `--only` et `--confirm`,
+refuse un composant inconnu ou non restauré depuis cet ensemble (sur un serveur réel, sans
+témoin, elle refuse donc tout), et signale sans erreur un composant déjà arrêté
+(idempotente). Journal : une ligne `stop:<projet>` par arrêt dans `backups/restore-runs.log`.
+Le fichier `caddy/Caddyfile.local-tls` éventuel est conservé.
 
 **Phase `verify`.** Contrôle les composants démarrés, sans rien modifier (seule écriture :
 une ligne `verify:<composant>` dans `backups/restore-runs.log`) ni exiger `--confirm`.
@@ -441,7 +452,7 @@ sans shell et sans jamais les modifier (seule écriture : la ligne de `verify` d
 | Services démarrés | `platform-restore.sh <racine> verify <ensemble> --only <composants>` |
 | Journaux des tests et de reprise | lecture de `backups/restore-tests.log` et `restore-runs.log` |
 
-Registre d'actions fermé : `apply`, `start`, `load-image`, `--confirm` et `--pull-images`
+Registre d'actions fermé : `apply`, `start`, `stop`, `load-image`, `--confirm` et `--pull-images`
 sont refusés par un garde-fou testé. Le code de retour du script est la seule
 source de vérité du verdict. Détails, profils et dépannage : [tui/README.md](tui/README.md).
 

@@ -205,5 +205,5 @@ test("synthèse réelle : tout actualiser lance cinq scripts en lecture, verdict
     "restore /srv/test-reprise plan latest --only wordpress:blog",
     "restore /srv/test verify latest --only wordpress:blog",
   ])
-  for (const a of appels) expect(a).not.toMatch(/\b(apply|start|load-image)\b|--confirm|--pull-images/)
+  for (const a of appels) expect(a).not.toMatch(/\b(apply|start|stop|load-image)\b|--confirm|--pull-images/)
 })

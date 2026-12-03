@@ -146,7 +146,7 @@ Lecture des résultats :
 
 - **Registre fermé** (`actions.ts`) : sept actions, rien d'autre ; les seules lectures
   de fichier sont celles du journal des tests et du journal de reprise.
-- **Arguments refusés** : `apply`, `start`, `load-image`, `--confirm`, `--pull-images`,
+- **Arguments refusés** : `apply`, `start`, `stop`, `load-image`, `--confirm`, `--pull-images`,
   vérifiés avant tout lancement (testé).
 - **Pas de shell** : chemin absolu du script et tableau d'arguments ; aucune
   chaîne n'est interprétée (testé avec des métacaractères).

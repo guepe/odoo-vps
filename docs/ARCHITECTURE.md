@@ -621,7 +621,7 @@ flowchart LR
     tui -. "lecture" .-> log[("backups/<br/>restore-tests.log<br/>restore-runs.log")]
     fet -. "lecture" .-> s3[("Stockage S3")]
     rst -. "image absente" .-> s3
-    tui ~~~ apply["Jamais lancés :<br/>apply, start, load-image,<br/>--confirm, --pull-images"]
+    tui ~~~ apply["Jamais lancés :<br/>apply, start, stop, load-image,<br/>--confirm, --pull-images"]
 ```
 
 - L'écran d'ouverture est une **synthèse** : dernier résultat de chaque action de la
