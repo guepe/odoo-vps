@@ -1,4 +1,5 @@
 import type { Profile } from "./actions"
+import { t } from "./i18n"
 
 const RE_SITE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 // Pas d'option déguisée, pas de saut de ligne ni d'octet nul.
@@ -13,15 +14,15 @@ export interface Brut {
 
 export function validerProfil(nom: string, b: Brut): Profile {
   const str = (v: unknown, champ: string) => {
-    if (typeof v !== "string" || v === "" || !sain(v)) throw new Error(`profil ${nom} : ${champ} invalide`)
+    if (typeof v !== "string" || v === "" || !sain(v)) throw new Error(t("erreur.profil.champ", { nom, champ }))
     return v
   }
   const racine = str(b.racine, "racine")
-  if (!racine.startsWith("/")) throw new Error(`profil ${nom} : racine doit être un chemin absolu`)
+  if (!racine.startsWith("/")) throw new Error(t("erreur.profil.racine", { nom }))
   const racinePlan = b.racinePlan === undefined ? racine : str(b.racinePlan, "racinePlan")
-  if (!racinePlan.startsWith("/")) throw new Error(`profil ${nom} : racinePlan doit être un chemin absolu`)
+  if (!racinePlan.startsWith("/")) throw new Error(t("erreur.profil.racinePlan", { nom }))
   const site = str(b.site, "site")
-  if (!RE_SITE.test(site)) throw new Error(`profil ${nom} : site invalide (lettres, chiffres, _ . -)`)
+  if (!RE_SITE.test(site)) throw new Error(t("erreur.profil.site", { nom }))
   const ensemble = b.ensemble === undefined ? "latest" : str(b.ensemble, "ensemble")
   return { nom, racine, racinePlan, site, ensemble }
 }
@@ -33,8 +34,7 @@ export interface Options {
   depot?: string
 }
 
-export const USAGE =
-  "Usage : bun run start [--profile <nom>] [--profiles <fichier>] [--repo <dépôt>]   (sans option : mode DÉMO)\n        bun run start init --profile <nom> [--racine <chemin>] [--site <nom>]   (crée ou met à jour le fichier de profils)"
+export const usage = () => t("usage.profil")
 
 export function lireOptions(argv: string[], defaut: string): Options {
   const o: Options = { fichier: defaut }
@@ -43,7 +43,7 @@ export function lireOptions(argv: string[], defaut: string): Options {
     if (a === "--profile" && argv[i + 1]) o.profil = argv[++i]!
     else if (a === "--profiles" && argv[i + 1]) o.fichier = argv[++i]!
     else if (a === "--repo" && argv[i + 1]) o.depot = argv[++i]!
-    else throw new Error(`option inconnue : ${a}\n${USAGE}`)
+    else throw new Error(t("erreur.option.inconnue", { option: a, usage: usage() }))
   }
   return o
 }
@@ -51,14 +51,14 @@ export function lireOptions(argv: string[], defaut: string): Options {
 export async function chargerProfil(o: Options): Promise<Profile | undefined> {
   if (!o.profil) return undefined
   const f = Bun.file(o.fichier)
-  if (!(await f.exists())) throw new Error(`fichier de profils introuvable : ${o.fichier}`)
+  if (!(await f.exists())) throw new Error(t("erreur.profil.fichierAbsent", { fichier: o.fichier }))
   let data: Record<string, Brut>
   try {
     data = (await f.json()) as Record<string, Brut>
   } catch {
-    throw new Error(`fichier de profils illisible (JSON attendu) : ${o.fichier}`)
+    throw new Error(t("erreur.profil.fichierIllisible", { fichier: o.fichier }))
   }
   const b = data[o.profil]
-  if (!b || typeof b !== "object") throw new Error(`profil introuvable : ${o.profil}`)
+  if (!b || typeof b !== "object") throw new Error(t("erreur.profil.introuvable", { nom: o.profil }))
   return validerProfil(o.profil, b)
 }

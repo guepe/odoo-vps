@@ -4,6 +4,7 @@
 // BLOQUANT / attention / PRÊT / NON PRÊT).
 
 import type { ActionId, Selection } from "./actions"
+import { t } from "./i18n"
 
 export type { ActionId }
 export type Scenario = "reussi" | "bloque"
@@ -14,13 +15,18 @@ export interface Outcome {
 }
 
 export const SCENARIOS: Record<Scenario, string> = {
-  reussi: "Cas réussi",
-  bloque: "Cas bloqué",
+  get reussi() {
+    return t("scenario.reussi")
+  },
+  get bloque() {
+    return t("scenario.bloque")
+  },
 }
 
 // Sites proposés en démo (en réel, ils viennent de <racine>/wordpress/).
 export const SITES_DEMO = ["blog", "boutique"]
 
+// Sorties imitées des scripts, encore en français.
 const P = "[platform-restore]"
 const C = "[check-platform]"
 
