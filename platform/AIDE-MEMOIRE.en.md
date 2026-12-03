@@ -105,6 +105,7 @@ docker pull <image>@sha256:<digest>                    # image with a digest (li
 scripts/platform-fetch.sh "$R" load-image sha256:<ID>  # local-ID image: Odoo, PostgreSQL
 scripts/platform-restore.sh "$R" apply s3-<identifier> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifier> [--pull-images]
 scripts/platform-restore.sh "$R" start s3-<identifier> --only wordpress:<site>,odoo,couchdb --confirm=<identifier>   # starts, no Caddy
+scripts/platform-restore.sh "$R" stop s3-<identifier> --only caddy,couchdb,odoo,wordpress:<site> --confirm=<identifier>   # stops (data kept)
 scripts/platform-restore.sh "$R" verify s3-<identifier> --only wordpress:<site>,odoo,couchdb   # containers + HTTP; add caddy after start --only caddy --local-tls
 scripts/check-platform.sh "$R"                         # only after the base is restored
 scripts/platform-restore-test.sh "$R" "$R/backups/s3-<identifier>"   # throwaway Odoo, WordPress, CouchDB

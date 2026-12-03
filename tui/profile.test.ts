@@ -52,8 +52,8 @@ test("verify : racine de la plateforme, --only selon le composant, jamais de soc
     expect(verify.argv(p, { ...s, composant: c })).toEqual(["/srv/odoo-vps", "verify", "20261129T020000Z", "--only", "odoo,couchdb,wordpress:blog"])
 })
 
-test("le garde-fou refuse apply, start, load-image, --confirm et --pull-images", () => {
-  for (const x of ["apply", "start", "load-image", "--confirm", "--confirm=1", "--pull-images"])
+test("le garde-fou refuse apply, start, stop, load-image, --confirm et --pull-images", () => {
+  for (const x of ["apply", "start", "stop", "load-image", "--confirm", "--confirm=1", "--pull-images"])
     expect(() => assertLectureSeule(["/r", x])).toThrow()
 })
 

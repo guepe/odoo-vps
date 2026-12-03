@@ -33,6 +33,14 @@ set -euo pipefail
 #          certificats pour les domaines de l'ensemble). Exige --only et --confirm. Refuse un composant déjà en marche. Attend
 #          les contrôles de santé Compose ; aucun contrôle HTTP (phase verify).
 #
+#   stop   Arrête les composants restaurés depuis cet ensemble (même témoin que start),
+#          dans l'ordre inverse : Caddy, CouchDB, Odoo, sites WordPress, puis MariaDB
+#          si des sites ont été arrêtés et qu'aucun autre ne tourne. `docker compose
+#          down` par projet, sans supprimer ni volumes ni images : les données restent.
+#          Exige --only (odoo, couchdb, wordpress:<site>, caddy) et --confirm. Refuse un
+#          composant non restauré depuis cet ensemble (donc un serveur réel) ; un
+#          composant déjà arrêté est signalé, sans erreur.
+#
 #   verify Contrôle les composants démarrés : conteneurs en marche et sains, puis
 #          une requête HTTP par composant (Odoo /web/health et /web/login,
 #          WordPress wp-login.php, CouchDB /_up : 200 ou 401), par une sonde sur le
@@ -51,6 +59,8 @@ set -euo pipefail
 #       --confirm=<identifiant> [--pull-images]
 #   scripts/platform-restore.sh <racine> start <latest|identifiant|chemin> --only c1,c2 \
 #       --confirm=<identifiant> [--local-tls | --certificats-reels]   (les deux : caddy seulement)
+#   scripts/platform-restore.sh <racine> stop <latest|identifiant|chemin> --only c1,c2 \
+#       --confirm=<identifiant>
 #   scripts/platform-restore.sh <racine> verify <latest|identifiant|chemin> --only c1,c2
 #   latest      : dernier ensemble local complet
 #   identifiant : ensemble local <racine>/backups/<id>
@@ -72,7 +82,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 AVAILABLE_APPLY="socle couchdb odoo wordpress"
 usage() {
-	die "usage : scripts/platform-restore.sh <racine> plan|apply|start|verify <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images] [--local-tls|--certificats-reels]"
+	die "usage : scripts/platform-restore.sh <racine> plan|apply|start|stop|verify <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images] [--local-tls|--certificats-reels]"
 }
 
 [[ $# -ge 3 ]] || usage
@@ -81,8 +91,8 @@ PHASE="$2"
 SET_ARG="$3"
 shift 3
 case "${PHASE}" in
-	plan | apply | start | verify) ;;
-	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply, start, verify)" ;;
+	plan | apply | start | stop | verify) ;;
+	*) die "phase inconnue : '${PHASE}' (disponibles : plan, apply, start, stop, verify)" ;;
 esac
 ONLY=""
 CONFIRM=""
@@ -99,7 +109,7 @@ while [[ $# -gt 0 ]]; do
 			ONLY="${1#--only=}"
 			shift ;;
 		--confirm=*)
-			[[ "${PHASE}" == "apply" || "${PHASE}" == "start" ]] || die "--confirm ne s'utilise qu'avec apply ou start"
+			[[ "${PHASE}" == "apply" || "${PHASE}" == "start" || "${PHASE}" == "stop" ]] || die "--confirm ne s'utilise qu'avec apply, start ou stop"
 			CONFIRM="${1#--confirm=}"
 			shift ;;
 		--local-tls | --certificats-reels)
@@ -279,6 +289,70 @@ phase_start() {
 }
 if [[ "${PHASE}" == "start" ]]; then
 	phase_start
+	exit 0
+fi
+
+# =====================================================================
+# stop : arrête les composants restaurés depuis cet ensemble, dans l'ordre
+# inverse de start. Rien n'est supprimé (ni volumes, ni images, ni fichiers).
+# Le témoin backups/.restored limite l'arrêt à ce que la reprise a posé : sur
+# un serveur réel (sans témoin), stop refuse.
+# =====================================================================
+stop_down() {
+	local label="$1" project="$2"
+	shift 2
+	if [[ -z "$(start_running "odoo-vps-${project}-")" ]]; then
+		log "${label} : déjà arrêté"
+		return 0
+	fi
+	log "arrêt de ${label}"
+	if ! "$@" down > /dev/null 2>&1; then
+		start_record_stop "${label}" "ÉCHEC"
+		die "arrêt de ${label} en échec (docker compose logs : projet odoo-vps-${project})"
+	fi
+	start_record_stop "${label}" "SUCCÈS"
+}
+start_record_stop() {
+	printf '%s\tensemble=%s\tcomposant=stop:%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"${SET_ID}" "$1" "$2" >> "${ROOT}/backups/restore-runs.log"
+}
+phase_stop() {
+	local comp site sites="" want_odoo=0 want_couch=0 want_caddy=0
+	[[ "$(id -u)" -ne 0 ]] || die "ne pas lancer avec sudo ni en root : utiliser l'utilisateur du groupe docker"
+	[[ -n "${ONLY}" ]] || die "--only obligatoire avec stop (composants : odoo, couchdb, wordpress:<site>, caddy)"
+	require_docker
+	for comp in ${ONLY//,/ }; do
+		case "${comp}" in
+			odoo) want_odoo=1 ;;
+			couchdb) want_couch=1 ;;
+			caddy) want_caddy=1 ;;
+			wordpress:?*)
+				sites="${sites:+${sites} }${comp#wordpress:}"
+				[[ -f "$(site_env "${comp#wordpress:}")" ]] || die "site WordPress ${comp#wordpress:} absent (${ROOT}/wordpress/${comp#wordpress:}/site.env)" ;;
+			*) die "composant inconnu : ${comp} (arrêtables : odoo, couchdb, wordpress:<site>, caddy ; MariaDB s'arrête avec le dernier site)" ;;
+		esac
+		if [[ "${comp}" == caddy ]]; then
+			start_component_restored socle || die "caddy : le socle n'a pas été restauré depuis cet ensemble (backups/.restored)"
+		else
+			start_component_restored "${comp}" || die "${comp} n'a pas été restauré depuis cet ensemble (backups/.restored)"
+		fi
+	done
+	[[ "${CONFIRM}" == "${SET_ID}" ]] \
+		|| die "confirmation requise : relancer avec --confirm=${SET_ID} (stop arrête ces services ; aucune donnée n'est supprimée)"
+
+	[[ "${want_caddy}" -eq 0 ]] || stop_down caddy caddy platform_compose caddy
+	[[ "${want_couch}" -eq 0 ]] || stop_down couchdb couchdb platform_compose couchdb
+	[[ "${want_odoo}" -eq 0 ]] || stop_down odoo odoo platform_compose odoo
+	for site in ${sites}; do
+		stop_down "wp-${site}" "wp-${site}" wp_compose "${site}"
+	done
+	if [[ -n "${sites}" && -z "$(start_running odoo-vps-wp-)" && -n "$(start_running odoo-vps-mariadb-)" ]]; then
+		stop_down mariadb mariadb platform_compose mariadb
+	fi
+	log "terminé : composants arrêtés (${ONLY}), données conservées."
+}
+if [[ "${PHASE}" == "stop" ]]; then
+	phase_stop
 	exit 0
 fi
 

@@ -1544,8 +1544,8 @@ class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
         self.assertIn("le socle (secrets, .env) doit être restauré d'abord", result.stderr)
 
 
-class RestoreStartTest(FakeEngine, PlatformCase):
-    """Phase start : démarrage ordonné des composants restaurés (faux docker, aucun moteur)."""
+class RecoveredPlatform(FakeEngine, PlatformCase):
+    """Racine restaurée avec un faux docker : socle commun des phases start et stop."""
 
     make_set = RestorePlanTest.make_set
     FAKE_START = r"""
@@ -1555,10 +1555,19 @@ class RestoreStartTest(FakeEngine, PlatformCase):
 	ps)
 		filter=""
 		for a in "$@"; do case "$a" in name=*) filter="${a#name=^}" ;; esac; done
-		[ -z "$FAKE_RUNNING" ] || echo "$FAKE_RUNNING" | grep "^$filter" || true
+		[ -n "$FAKE_RUNNING" ] || exit 0
+		out="$(echo "$FAKE_RUNNING" | grep "^$filter" || true)"
+		# Un projet arrêté par « down » ne figure plus parmi les conteneurs en marche.
+		if [ -f "$FAKE_DIR/downed" ]; then out="$(echo "$out" | grep -v -f "$FAKE_DIR/downed" || true)"; fi
+		[ -z "$out" ] || echo "$out"
 		exit 0 ;;
 	compose)
 		case " $* " in *" up "*) echo "CADDYFILE=${CADDYFILE:-}" >> "$FAKE_DIR/env.log"; [ -z "$FAKE_UP_FAIL" ] || exit 1; exit 0 ;; esac
+		case " $* " in *" down "*)
+			[ -z "$FAKE_DOWN_FAIL" ] || exit 1
+			proj=""; prev=""
+			for a in "$@"; do [ "$prev" = --project-name ] && proj="$a"; prev="$a"; done
+			echo "^${proj}-" >> "$FAKE_DIR/downed"; exit 0 ;; esac
 """
     CADDYFILE = "{\n\temail ops@example.org\n}\n\nexemple.be, www.exemple.be {\n\treverse_proxy odoo-app:8069\n}\n\nimport /etc/caddy/sites/*.caddy\n"
 
@@ -1584,6 +1593,11 @@ class RestoreStartTest(FakeEngine, PlatformCase):
         with (self.root / "backups/.restored").open("a") as stream:
             for component in components:
                 stream.write(f"{self.set_id}\t{component}\t2026-12-01T00:00:00Z\n")
+
+
+
+class RestoreStartTest(RecoveredPlatform):
+    """Phase start : démarrage ordonné des composants restaurés (faux docker, aucun moteur)."""
 
     def start(self, *components, success=True, confirm=True, options=()):
         extra = [f"--confirm={self.set_id}"] if confirm else []
@@ -1698,6 +1712,116 @@ class RestoreStartTest(FakeEngine, PlatformCase):
         result = self.start("odoo", success=False)
         self.assertIn("démarrage de odoo en échec", result.stderr)
         self.assertIn("composant=start:odoo\tresultat=ÉCHEC", (self.root / "backups/restore-runs.log").read_text())
+
+
+class RestoreStopTest(RecoveredPlatform):
+    """Phase stop : arrêt ordonné des composants restaurés (faux docker, aucun moteur)."""
+
+    RUNNING = "\n".join([
+        "odoo-vps-caddy-caddy-1 Up 1 minute",
+        "odoo-vps-couchdb-couchdb-1 Up 2 minutes (healthy)",
+        "odoo-vps-odoo-odoo-1 Up 2 minutes",
+        "odoo-vps-odoo-postgres-1 Up 3 minutes (healthy)",
+        "odoo-vps-wp-blog-wordpress-1 Up 3 minutes (healthy)",
+        "odoo-vps-mariadb-mariadb-1 Up 4 minutes (healthy)",
+    ])
+    ALL = ("caddy", "couchdb", "odoo", "wordpress:blog")
+
+    def setUp(self):
+        super().setUp()
+        self.env["FAKE_RUNNING"] = self.RUNNING
+
+    def stop(self, *components, success=True, confirm=True, options=()):
+        extra = [f"--confirm={self.set_id}"] if confirm else []
+        return self.run_script("platform-restore.sh", "stop", self.set_id, "--only", ",".join(components),
+                               *extra, *options, success=success)
+
+    def downs(self):
+        return [line.split("--project-name ")[1].split()[0] for line in self.calls().splitlines() if " down" in line]
+
+    def journal(self):
+        path = self.root / "backups/restore-runs.log"
+        return path.read_text() if path.exists() else ""
+
+    def test_components_stop_in_reverse_start_order_and_mariadb_goes_last(self):
+        result = self.stop(*self.ALL)
+        self.assertEqual(self.downs(), ["odoo-vps-caddy", "odoo-vps-couchdb", "odoo-vps-odoo",
+                                        "odoo-vps-wp-blog", "odoo-vps-mariadb"])
+        for label in ("caddy", "couchdb", "odoo", "wp-blog", "mariadb"):
+            self.assertIn(f"composant=stop:{label}\tresultat=SUCCÈS", self.journal())
+        self.assertIn("composants arrêtés", result.stderr)
+
+    def test_stop_never_removes_volumes_or_images(self):
+        self.stop(*self.ALL)
+        calls = self.calls()
+        for line in calls.splitlines():
+            if " down" in line:
+                self.assertNotIn(" -v", line)
+                self.assertNotIn("--volumes", line)
+                self.assertNotIn("--rmi", line)
+        self.assertNotIn("rmi", calls)
+
+    def test_only_and_confirm_are_mandatory(self):
+        result = self.run_script("platform-restore.sh", "stop", self.set_id, success=False)
+        self.assertIn("--only obligatoire avec stop", result.stderr)
+        result = self.stop("odoo", confirm=False, success=False)
+        self.assertIn(f"--confirm={self.set_id}", result.stderr)
+        self.assertEqual(self.downs(), [])
+
+    def test_unknown_component_is_refused_and_mariadb_cannot_be_named(self):
+        for name in ("nimporte", "mariadb"):
+            result = self.stop(name, success=False)
+            self.assertIn("composant inconnu", result.stderr)
+        self.assertEqual(self.downs(), [])
+
+    def test_component_not_restored_from_this_set_is_refused_which_protects_a_real_server(self):
+        (self.root / "backups/.restored").unlink()
+        result = self.stop("odoo", "caddy", success=False)
+        self.assertIn("odoo n'a pas été restauré depuis cet ensemble", result.stderr)
+        self.assertEqual(self.downs(), [])
+        self.mark("odoo")
+        result = self.stop("caddy", success=False)
+        self.assertIn("le socle n'a pas été restauré", result.stderr)
+        self.assertEqual(self.downs(), [])
+
+    def test_a_component_already_stopped_is_reported_and_not_an_error(self):
+        self.env["FAKE_RUNNING"] = self.RUNNING.replace("odoo-vps-odoo-odoo-1 Up 2 minutes", "").replace(
+            "odoo-vps-odoo-postgres-1 Up 3 minutes (healthy)", "")
+        result = self.stop("odoo", "couchdb")
+        self.assertIn("odoo : déjà arrêté", result.stderr)
+        self.assertEqual(self.downs(), ["odoo-vps-couchdb"])
+        self.assertNotIn("stop:odoo", self.journal())
+
+    def test_stopping_twice_is_idempotent(self):
+        self.stop("odoo")
+        result = self.stop("odoo")
+        self.assertIn("odoo : déjà arrêté", result.stderr)
+        self.assertEqual(self.downs(), ["odoo-vps-odoo"])
+
+    def test_mariadb_is_kept_while_another_wordpress_site_still_runs(self):
+        self.env["FAKE_RUNNING"] = self.RUNNING + "\nodoo-vps-wp-autre-wordpress-1 Up 3 minutes (healthy)"
+        self.stop("wordpress:blog")
+        self.assertEqual(self.downs(), ["odoo-vps-wp-blog"])
+
+    def test_mariadb_is_left_alone_when_no_wordpress_site_is_stopped(self):
+        self.stop("odoo", "couchdb")
+        self.assertNotIn("odoo-vps-mariadb", self.downs())
+
+    def test_a_failing_down_is_recorded_and_reported(self):
+        self.env["FAKE_DOWN_FAIL"] = "1"
+        result = self.stop("odoo", success=False)
+        self.assertIn("arrêt de odoo en échec", result.stderr)
+        self.assertIn("composant=stop:odoo\tresultat=ÉCHEC", self.journal())
+
+    def test_certificate_options_stay_start_only(self):
+        result = self.stop("caddy", options=["--local-tls"], success=False)
+        self.assertIn("ne s'utilise qu'avec start", result.stderr)
+
+    def test_stop_leaves_the_restored_files_untouched(self):
+        before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file() and p.name != "restore-runs.log")
+        self.stop(*self.ALL)
+        after = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file() and p.name != "restore-runs.log")
+        self.assertEqual(after, before)
 
 
 class RestoreVerifyTest(FakeEngine, PlatformCase):

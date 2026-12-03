@@ -620,7 +620,7 @@ flowchart LR
     tui -. "read" .-> log[("backups/<br/>restore-tests.log<br/>restore-runs.log")]
     fet -. "read" .-> s3[("S3 storage")]
     rst -. "missing image" .-> s3
-    tui ~~~ apply["Never run:<br/>apply, start, load-image,<br/>--confirm, --pull-images"]
+    tui ~~~ apply["Never run:<br/>apply, start, stop, load-image,<br/>--confirm, --pull-images"]
 ```
 
 - The opening screen is a **summary**: last result of each action in the session

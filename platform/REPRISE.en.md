@@ -22,6 +22,7 @@ Compose 5.8.1), then what remains to be done.
 | Check that the services answer (`verify`) | tested (containers healthy, Odoo, WordPress and CouchDB answer, through the Docker network) |
 | Start Caddy as a local trial (`--local-tls`) | tested (`start --only caddy --local-tls`: Caddy runs, `local_certs` accepted, no ACME request) |
 | Check each Caddy address (`verify --only caddy`) | tested (`:80` → Odoo `/web/login` and `http://<site>` → WordPress `wp-login.php`, 200; certificate not checked, DNS bypassed) |
+| Stop what was started (`stop`) | coded and tested with a fake Docker, **not yet run on the VM** |
 | Real certificates, DNS cutover | **not done** |
 
 At this point the procedure restores a set and starts the services, **without
@@ -264,7 +265,21 @@ the `Caddyfile` and `sites/*.caddy`:
   with the restored certificates; Caddy may request real certificates.
 
 Without either, or with both, `start` refuses. Run on the VM on 2026-12-03: Caddy starts and no ACME request is made. Note that the
-restored Caddyfile of that VM only serves HTTP (`:80` and `http://<site>`), so no TLS is served there. There is no `stop` phase: to stop, `docker compose … down` per project.
+restored Caddyfile of that VM only serves HTTP (`:80` and `http://<site>`), so no TLS is served there.
+
+**Stopping**: `stop` stops, in reverse order, what the recovery started (Caddy, CouchDB,
+Odoo, WordPress sites, then MariaDB once no site runs any more).
+
+```bash
+scripts/platform-restore.sh /srv/docker stop s3-<identifier> \
+  --only caddy,couchdb,odoo,wordpress:<site> --confirm=<identifier>
+```
+
+`docker compose down` per project, **without** removing volumes, images or files: the data
+stays, `start` can relaunch. `--only` and `--confirm` are mandatory; `stop` refuses a
+component not restored from this set (so on a real server with no `backups/.restored`
+marker it refuses everything) and reports an already stopped component without error.
+MariaDB cannot be named: it stops with the last WordPress site.
 
 ### 11. Check that the services answer
 

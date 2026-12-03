@@ -22,6 +22,7 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Contrôler que les services répondent (`verify`) | testé (conteneurs sains, Odoo, WordPress et CouchDB répondent, par le réseau Docker) |
 | Démarrer Caddy en essai local (`--local-tls`) | testé (`start --only caddy --local-tls` : Caddy tourne, `local_certs` accepté, aucune demande ACME) |
 | Contrôler chaque adresse de Caddy (`verify --only caddy`) | testé (`:80` → Odoo `/web/login` et `http://<site>` → WordPress `wp-login.php`, 200 ; certificat non contrôlé, DNS contourné) |
+| Arrêter ce qui a été démarré (`stop`) | codé et testé avec un faux Docker, **pas encore exécuté sur la VM** |
 | Vrais certificats, bascule DNS | **non fait** |
 
 À ce stade, la procédure restaure un ensemble et démarre les services, **sans
@@ -272,8 +273,21 @@ du `Caddyfile` et de `sites/*.caddy` :
 
 Sans l'un des deux, ou avec les deux, `start` refuse. Exécuté sur la VM le 2026-12-03 : Caddy démarre et
 aucune demande ACME n'est faite. Le Caddyfile restauré de cette VM ne sert que du HTTP
-(`:80` et `http://<site>`) : aucun TLS n'y est servi. Il n'existe pas de phase `stop` : pour arrêter,
-`docker compose … down` par projet.
+(`:80` et `http://<site>`) : aucun TLS n'y est servi.
+
+**Arrêter** : `stop` arrête, dans l'ordre inverse, ce que la reprise a démarré (Caddy,
+CouchDB, Odoo, sites WordPress, puis MariaDB quand plus aucun site ne tourne).
+
+```bash
+scripts/platform-restore.sh /srv/docker stop s3-<identifiant> \
+  --only caddy,couchdb,odoo,wordpress:<site> --confirm=<identifiant>
+```
+
+`docker compose down` par projet, **sans** supprimer ni volumes, ni images, ni fichiers :
+les données restent, `start` peut relancer. `--only` et `--confirm` sont obligatoires ;
+`stop` refuse un composant non restauré depuis cet ensemble (donc, sur un serveur réel
+sans témoin `backups/.restored`, il refuse tout) et signale sans erreur un composant déjà
+arrêté. MariaDB ne se nomme pas : elle s'arrête avec le dernier site WordPress.
 
 ### 11. Vérifier que les services répondent
 

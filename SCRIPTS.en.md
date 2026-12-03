@@ -220,8 +220,8 @@ identifier, source, result, duration, details) to
 ## `platform-restore.sh`
 
 Rebuilds the platform on a **blank** server from a backup set, without Komodo
-and without access to the original server. Three phases
-(`plan`, `apply`, `start`, `verify`), and components restored one at a time: `socle`
+and without access to the original server. Five phases
+(`plan`, `apply`, `start`, `stop`, `verify`), and components restored one at a time: `socle`
 (secrets, `.env`, Caddy), `couchdb`, `odoo` (PostgreSQL database, filestore,
 addons), then `wordpress:<site>` (the site's database and user in the shared MariaDB, files).
 
@@ -229,6 +229,7 @@ addons), then `wordpress:<site>` (the site's database and user in the shared Mar
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
+scripts/platform-restore.sh <racine> stop  <identifiant> --only odoo,couchdb,wordpress:<site>[,caddy] --confirm=<identifiant>
 scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>[,caddy]
 ```
 
@@ -297,6 +298,16 @@ Compose mounts instead via `CADDYFILE`) or `--certificats-reels` (real certifica
 Without either, or with both, it refuses; these options only apply to `caddy`. Journal: one `start:<project>` line per project
 (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) in `backups/restore-runs.log`. No
 HTTP check: that is the `verify` phase.
+
+**`stop` phase.** Stops the components restored from the set (same `backups/.restored`
+marker as `start`), in reverse start order: Caddy, CouchDB, Odoo, WordPress sites, then
+MariaDB if sites were stopped and no other runs (MariaDB cannot be named). `docker compose
+down` per project, **without** removing volumes, images or files: the data stays. It
+requires `--only` and `--confirm`, refuses an unknown component or one not restored from
+this set (on a real server, with no marker, it therefore refuses everything), and reports
+an already stopped component without error (idempotent). Journal: one `stop:<project>`
+line per stop in `backups/restore-runs.log`. A `caddy/Caddyfile.local-tls` file, if any,
+is kept.
 
 **`verify` phase.** Checks the started components, changing nothing (only write: a
 `verify:<component>` line in `backups/restore-runs.log`) and without `--confirm`. For
@@ -433,7 +444,7 @@ a shell and without ever modifying them (only write: `verify`'s line in
 | Started services | `platform-restore.sh <root> verify <set> --only <components>` |
 | Test and recovery logs | reads `backups/restore-tests.log` and `restore-runs.log` |
 
-The action registry is closed: `apply`, `start`, `load-image`, `--confirm` and
+The action registry is closed: `apply`, `start`, `stop`, `load-image`, `--confirm` and
 `--pull-images` are rejected by a tested guard. The script's exit code is the
 only source of truth for the verdict. Details, profiles and troubleshooting:
 [tui/README.md](tui/README.md).
