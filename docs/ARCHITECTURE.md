@@ -630,7 +630,8 @@ flowchart LR
   contrôles en lecture seule (`check`, `list`, `images`, `plan`, `verify`), jamais
   `apply` ni `start`. Rien n'est conservé entre deux lancements.
 - Un profil (`tui/profiles.json`, ignoré par git) désigne la racine de la
-  plateforme et une racine de reprise **vierge** pour le plan.
+  plateforme et une racine de reprise **vierge** pour le plan. La sous-commande
+  `init` le crée ou le met à jour (idempotente, elle n'ouvre pas l'interface).
 - Le plan lit un ensemble **local** : l'ensemble doit être récupéré avant avec
   `platform-fetch.sh <racine> <id>` (écriture sur disque, hors de l'interface).
 - Le verdict « Plan sans blocage signalé » n'est pas une garantie de reprise :
