@@ -60,9 +60,11 @@ export function verdict(action: ActionId, code: number | null, lines: string[]):
 // être présente. Le script s'arrête à la première erreur, donc une ligne peut
 // exister alors que la vérification globale a échoué.
 export function siteStatus(lines: string[], site: string, code: number | null): string {
-  // Sortie des scripts, encore en français.
-  const ligne = `[check-platform] wp-${site} : configuration valide, images immuables`
-  const presente = lines.includes(ligne)
+  // Sortie du script selon ODOO_VPS_LANG ; textes de scripts/lib/messages.{fr,en}.sh
+  // (clé check.ok_images), vérifiés par verdict.test.ts.
+  const presente =
+    lines.includes(`[check-platform] wp-${site} : configuration valide, images immuables`) ||
+    lines.includes(`[check-platform] wp-${site}: valid configuration, immutable images`)
   if (!presente) return t("site.nonConfirme", { site })
   if (code === 0) return t("site.valide", { site })
   return t("site.valideAvantEchec", { site })

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import re
 import subprocess
 import tempfile
 import unittest
@@ -1594,6 +1595,78 @@ class RecoveredPlatform(FakeEngine, PlatformCase):
             for component in components:
                 stream.write(f"{self.set_id}\t{component}\t2026-12-01T00:00:00Z\n")
 
+
+
+class ScriptsI18nTest(PlatformCase):
+    """Messages des scripts : catalogues fr/en alignés, langue choisie par ODOO_VPS_LANG."""
+
+    LIB = REPO / "scripts" / "lib"
+
+    def catalog(self, lang):
+        text = (self.LIB / f"messages.{lang}.sh").read_text()
+        pairs = re.findall(r"^[ \t]+([a-z_]+\.[a-z_0-9]+)\)\s+fmt=(.*?)\s*;;$", text, re.M)
+        return {key: value[1:-1] for key, value in pairs}
+
+    def test_catalogs_have_same_keys_and_placeholders(self):
+        fr, en = self.catalog("fr"), self.catalog("en")
+        self.assertTrue(fr)
+        self.assertEqual(sorted(fr), sorted(en))
+        for key in fr:
+            self.assertEqual(fr[key].count("%s"), en[key].count("%s"), key)
+
+    def test_every_key_used_by_scripts_exists_in_both_catalogs(self):
+        fr, en = self.catalog("fr"), self.catalog("en")
+        used = set()
+        for script in (REPO / "scripts").glob("*.sh"):
+            used.update(re.findall(r"\bmsg\s+\"?([a-z_]+\.[a-z_0-9]+)", script.read_text()))
+        self.assertTrue(used)
+        self.assertEqual(sorted(used - set(fr)), [])
+        self.assertEqual(sorted(used - set(en)), [])
+
+    def test_english_missing_file(self):
+        self.env["ODOO_VPS_LANG"] = "en"
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn(f"[check-platform] file missing or empty: {self.root}/secrets/odoo/postgres_password", result.stderr)
+        self.assertNotIn("absent", result.stderr)
+
+    def test_english_mutable_image(self):
+        self.provide_fixtures()
+        self.env["ODOO_VPS_LANG"] = "EN"
+        self.env["ODOO_IMAGE"] = "odoo:19.0"
+        result = self.run_script("check-platform.sh", success=False)
+        self.assertIn("[check-platform] odoo: an immutable image reference is required (sha256)", result.stderr)
+
+    def test_english_success(self):
+        self.provide_fixtures()
+        self.env["ODOO_VPS_LANG"] = "en"
+        result = self.run_script("check-platform.sh")
+        self.assertIn("[check-platform] caddy: valid configuration, immutable images\n", result.stdout)
+        self.assertIn("static validation complete;", result.stdout)
+
+    def test_english_usage(self):
+        self.env["ODOO_VPS_LANG"] = "en"
+        result = subprocess.run(["bash", str(REPO / "scripts/check-platform.sh")],
+                                env=self.env, text=True, capture_output=True, check=False)
+        self.assertEqual(result.stderr, "Usage: scripts/check-platform.sh /absolute/path/to/root\n")
+
+    def test_unknown_language_falls_back_to_french(self):
+        self.provide_fixtures()
+        self.env["ODOO_VPS_LANG"] = "xx"
+        result = self.run_script("check-platform.sh")
+        self.assertIn("[check-platform] caddy : configuration valide, images immuables\n", result.stdout)
+
+    def test_msg_unknown_key_prints_key_and_fails(self):
+        for lang in ("fr", "en"):
+            result = subprocess.run(
+                ["bash", "-c", f'source "{self.LIB}/i18n.sh"; source "{self.LIB}/i18n.sh"; msg no.such_key x'],
+                env={**self.env, "ODOO_VPS_LANG": lang}, text=True, capture_output=True, check=False)
+            self.assertEqual((result.returncode, result.stdout), (1, "no.such_key"))
+
+    def test_msg_formats_without_trailing_newline(self):
+        result = subprocess.run(
+            ["bash", "-c", f'source "{self.LIB}/i18n.sh"; msg check.absent_ou_vide'],
+            env={**self.env, "ODOO_VPS_LANG": "en"}, text=True, capture_output=True, check=False)
+        self.assertEqual(result.stdout, "missing or empty")
 
 
 class RestoreStartTest(RecoveredPlatform):

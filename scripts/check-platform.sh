@@ -6,8 +6,10 @@ set -euo pipefail
 # Usage : scripts/check-platform.sh /chemin/absolu/vers/la/racine
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# shellcheck source=scripts/lib/i18n.sh
+source "${REPO_DIR}/scripts/lib/i18n.sh"
 if [[ $# -ne 1 || "$1" != /* || ! -d "$1" ]]; then
-	echo "Usage : scripts/check-platform.sh /chemin/absolu/vers/la/racine" >&2
+	{ msg check.usage; echo; } >&2
 	exit 1
 fi
 PLATFORM_DIR="$(cd "$1" && pwd -P)"
@@ -23,21 +25,24 @@ file_problem() {
 		for part in "${parts[@]}"; do
 			dir="${dir}/${part}"
 			if [[ -d "${dir}" && ! -x "${dir}" ]]; then
-				echo "illisible (accès refusé à ${dir} ; voir : ls -ldn ${dir})"
+				msg check.illisible_acces "${dir}" "${dir}"
+				echo
 				return
 			fi
 		done
 	fi
 	if [[ -e "$1" && ! -r "$1" ]]; then
-		echo "illisible (droits insuffisants ; voir : ls -ln $1)"
+		msg check.illisible_droits "$1"
+		echo
 	else
-		echo "absent ou vide"
+		msg check.absent_ou_vide
+		echo
 	fi
 }
 
 for required in .env caddy/Caddyfile secrets/odoo/postgres_password secrets/odoo/odoo.conf secrets/mariadb/root_password; do
 	if [[ ! -s "${PLATFORM_DIR}/${required}" ]]; then
-		echo "[check-platform] fichier $(file_problem "${PLATFORM_DIR}/${required}") : ${PLATFORM_DIR}/${required}" >&2
+		echo "[check-platform] $(msg check.fichier "$(file_problem "${PLATFORM_DIR}/${required}")" "${PLATFORM_DIR}/${required}")" >&2
 		exit 1
 	fi
 done
@@ -48,18 +53,18 @@ for project in caddy odoo mariadb; do
 		--file "${REPO_DIR}/platform/${project}/compose.yaml")
 	resolved_root="$("${compose[@]}" config --environment | sed -n 's/^PLATFORM_ROOT=//p')"
 	if [[ "${resolved_root}" != "${PLATFORM_DIR}" ]]; then
-		echo "[check-platform] PLATFORM_ROOT ne correspond pas à la racine à vérifier" >&2
+		echo "[check-platform] $(msg check.racine_differente)" >&2
 		exit 1
 	fi
 	"${compose[@]}" config --quiet
 	images="$("${compose[@]}" config --images)"
 	while IFS= read -r image; do
 		if [[ ! "${image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
-			echo "[check-platform] ${project} : une référence d'image immuable est obligatoire (sha256)" >&2
+			echo "[check-platform] $(msg check.image_mutable "${project}")" >&2
 			exit 1
 		fi
 	done <<< "${images}"
-	echo "[check-platform] ${project} : configuration valide, images immuables"
+	echo "[check-platform] $(msg check.ok_images "${project}")"
 done
 
 # CouchDB (Obsidian) : facultatif, validé seulement si COUCHDB_IMAGE est renseigné.
@@ -70,17 +75,17 @@ if [[ -n "${couchdb_image}" ]]; then
 		--file "${REPO_DIR}/platform/couchdb/compose.yaml")
 	"${compose[@]}" config --quiet
 	if [[ ! "${couchdb_image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
-		echo "[check-platform] couchdb : une référence d'image immuable est obligatoire (sha256)" >&2
+		echo "[check-platform] $(msg check.image_mutable couchdb)" >&2
 		exit 1
 	fi
-	echo "[check-platform] couchdb : configuration valide, image immuable"
+	echo "[check-platform] $(msg check.ok_image couchdb)"
 fi
 
 # Copie S3 (platform/backup) : validée seulement si elle est configurée.
 if [[ -s "${PLATFORM_DIR}/secrets/backup/restic_repository" ]]; then
 	for required in restic_password aws_credentials; do
 		if [[ ! -s "${PLATFORM_DIR}/secrets/backup/${required}" ]]; then
-			echo "[check-platform] backup : fichier $(file_problem "${PLATFORM_DIR}/secrets/backup/${required}") : ${PLATFORM_DIR}/secrets/backup/${required}" >&2
+			echo "[check-platform] $(msg check.backup_fichier "$(file_problem "${PLATFORM_DIR}/secrets/backup/${required}")" "${PLATFORM_DIR}/secrets/backup/${required}")" >&2
 			exit 1
 		fi
 	done
@@ -90,10 +95,10 @@ if [[ -s "${PLATFORM_DIR}/secrets/backup/restic_repository" ]]; then
 	"${compose[@]}" config --quiet
 	image="$("${compose[@]}" config --images)"
 	if [[ ! "${image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
-		echo "[check-platform] backup : une référence d'image immuable est obligatoire (sha256)" >&2
+		echo "[check-platform] $(msg check.image_mutable backup)" >&2
 		exit 1
 	fi
-	echo "[check-platform] backup : configuration valide, image immuable"
+	echo "[check-platform] $(msg check.ok_image backup)"
 fi
 
 # Sites WordPress (scripts/wordpress.sh) : un projet par dossier de site.
@@ -101,7 +106,7 @@ for site_env in "${PLATFORM_DIR}"/wordpress/*/site.env; do
 	[[ -f "${site_env}" ]] || continue
 	site="$(basename "$(dirname "${site_env}")")"
 	if [[ ! -s "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" ]]; then
-		echo "[check-platform] wp-${site} : secret $(file_problem "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password") : ${PLATFORM_DIR}/secrets/wordpress/${site}/db_password" >&2
+		echo "[check-platform] $(msg check.site_secret "${site}" "$(file_problem "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password")" "${PLATFORM_DIR}/secrets/wordpress/${site}/db_password")" >&2
 		exit 1
 	fi
 	compose=(docker compose --env-file "${PLATFORM_DIR}/.env" --env-file "${site_env}"
@@ -112,11 +117,11 @@ for site_env in "${PLATFORM_DIR}"/wordpress/*/site.env; do
 	images="$("${compose[@]}" --profile cli config --images)"
 	while IFS= read -r image; do
 		if [[ ! "${image}" =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ]]; then
-			echo "[check-platform] wp-${site} : une référence d'image immuable est obligatoire (sha256)" >&2
+			echo "[check-platform] $(msg check.image_mutable "wp-${site}")" >&2
 			exit 1
 		fi
 	done <<< "${images}"
-	echo "[check-platform] wp-${site} : configuration valide, images immuables"
+	echo "[check-platform] $(msg check.ok_images "wp-${site}")"
 done
 
-echo "[check-platform] validation statique terminée ; disponibilité des images, permissions et restauration à tester séparément"
+echo "[check-platform] $(msg check.fin)"

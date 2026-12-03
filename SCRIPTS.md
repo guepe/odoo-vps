@@ -29,6 +29,24 @@ The scripts of the former installation are in [`legacy/`](legacy/):
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Move Odoo from the former installation |
 | [`platform-odoo.sh`](#platform-odoosh) | Odoo image, database, modules |
 
+## Language
+
+The scripts read the `ODOO_VPS_LANG` environment variable, the same as the
+[terminal UI](tui/README.md#language): `fr` (default) or `en`, case-insensitive.
+When it is absent or has an unknown value, messages are in French, so existing
+setups do not change. Mechanism: the `msg` function of
+[`scripts/lib/i18n.sh`](scripts/lib/i18n.sh) and the catalogues
+[`messages.fr.sh`](scripts/lib/messages.fr.sh) and
+[`messages.en.sh`](scripts/lib/messages.en.sh).
+
+The migration is progressive. Translated so far: `check-platform.sh` only. All
+the other scripts still print in French, whatever the variable. The terminal UI
+passes its language to the scripts it launches.
+
+```bash
+ODOO_VPS_LANG=en scripts/check-platform.sh /srv/docker
+```
+
 ## `prepare-platform.sh`
 
 Prepares the base described in [platform/README.md](platform/README.md), in
@@ -73,6 +91,10 @@ Idempotent and read-only. Returns a non-zero code if the preparation is
 incomplete or invalid. This validation does not confirm the presence of the
 images, their versions, the permissions inside the containers or the ability to
 restore; these checks are planned for the following steps.
+
+Language: `check-platform.sh` prints its messages in French (default) or English,
+see [Language](#language). Example: `ODOO_VPS_LANG=en scripts/check-platform.sh /srv/docker`.
+The messages quoted above ("absent ou vide", "illisible") are the French ones.
 
 ## `platform-networks.sh`
 
