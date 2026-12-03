@@ -20,7 +20,8 @@ Compose 5.8.1), then what remains to be done.
 | Actually restore WordPress into the root | tested (`apply --only wordpress:<site>`: 40 tables and `siteurl` checked, then moved into place; a real MariaDB reopens the placed folder) |
 | Start the services (MariaDB, WordPress, Odoo, CouchDB) | tested (`start`: healthy containers, Odoo `/web/health` at 200) |
 | Check that the services answer (`verify`) | tested (containers healthy, Odoo, WordPress and CouchDB answer, through the Docker network) |
-| Start Caddy as a local trial (`--local-tls`) and check each domain (`verify --only caddy`) | coded and tested with a fake Docker, **not yet tried on the VM** |
+| Start Caddy as a local trial (`--local-tls`) | tested (`start --only caddy --local-tls`: Caddy runs, `local_certs` accepted, no ACME request) |
+| Check each Caddy address (`verify --only caddy`) | coded and tested with a fake Docker, **not yet run on the VM** |
 | Real certificates, DNS cutover | **not done** |
 
 At this point the procedure restores a set and starts the services, **without
@@ -262,8 +263,8 @@ the `Caddyfile` and `sites/*.caddy`:
 - `--certificats-reels` (real recovery, after the DNS switch): the restored Caddyfile
   with the restored certificates; Caddy may request real certificates.
 
-Without either, or with both, `start` refuses. This trial has not been run on the VM
-yet. There is no `stop` phase: to stop, `docker compose … down` per project.
+Without either, or with both, `start` refuses. Run on the VM on 2026-12-03: Caddy starts and no ACME request is made. Note that the
+restored Caddyfile of that VM only serves HTTP (`:80` and `http://<site>`), so no TLS is served there. There is no `stop` phase: to stop, `docker compose … down` per project.
 
 ### 11. Check that the services answer
 
@@ -292,19 +293,19 @@ not prove that the Obsidian notes synchronise (to try by hand from Obsidian). Wi
 `caddy` in `--only`, Caddy, DNS and certificates are not checked.
 
 **`verify` with `caddy`** (after `start --only caddy --local-tls`, see step 10):
-`--only caddy` checks that Caddy runs, then calls **every domain** of the `Caddyfile`
-and `sites/*.caddy` over HTTPS with the same probe, connected to the Caddy container's
-address on the `odoo-vps-proxy` network (the site name stays the domain: SNI and
-`Host`). Path depends on the service behind the domain: `/web/login` (Odoo),
+`--only caddy` checks that Caddy runs, then calls **every address** of the `Caddyfile`
+and `sites/*.caddy` with the same probe, connected to the Caddy container's address on
+the `odoo-vps-proxy` network (the site name stays the address's: SNI and `Host`). The
+scheme follows the address: `http://site` and `:80` over HTTP (a nameless `:80` block is
+called on Caddy's own address), a bare name or `https://` over HTTPS. Path depends on the service behind the domain: `/web/login` (Odoo),
 `/wp-login.php` (WordPress), `/_up` (CouchDB, 200 or 401), `/` otherwise (any non-error
 answer). A 502 or 503 means Caddy is there but cannot reach its service. What this
 proves: Caddy starts with the restored Caddyfile, serves TLS and routes each domain to
-the right service. What it does **not** prove: the probe does not check the certificate
-(internal CA in a trial) and bypasses DNS; nor public resolution, real certificates, or
+the right service. What it does **not** prove: the probe (BusyBox `wget`) does not check
+the certificate and bypasses DNS; nor public resolution, real certificates, or
 ports 80/443 open from the Internet.
 
 ## What remains
-- Try `start --only caddy --local-tls` then `verify --only caddy` on the VM
-  (`local_certs` in the global block, the Caddy image's HTTPS probe).
+- Run `verify --only caddy` on the VM (after merging).
 - Real certificates and DNS switch: to be done in a real recovery (`--certificats-reels`).
 - A complete timed recovery, up to service restored, has not been performed.

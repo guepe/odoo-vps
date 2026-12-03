@@ -20,7 +20,8 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Restaurer réellement WordPress dans la racine | testé (`apply --only wordpress:<site>` : 40 tables et `siteurl` contrôlés, puis déplacés en place ; un vrai MariaDB rouvre le dossier posé) |
 | Démarrer les services (MariaDB, WordPress, Odoo, CouchDB) | testé (`start` : conteneurs sains, Odoo `/web/health` à 200) |
 | Contrôler que les services répondent (`verify`) | testé (conteneurs sains, Odoo, WordPress et CouchDB répondent, par le réseau Docker) |
-| Démarrer Caddy en essai local (`--local-tls`) et contrôler chaque domaine (`verify --only caddy`) | codé et testé avec un faux Docker, **pas encore essayé sur la VM** |
+| Démarrer Caddy en essai local (`--local-tls`) | testé (`start --only caddy --local-tls` : Caddy tourne, `local_certs` accepté, aucune demande ACME) |
+| Contrôler chaque adresse de Caddy (`verify --only caddy`) | codé et testé avec un faux Docker, **pas encore exécuté sur la VM** |
 | Vrais certificats, bascule DNS | **non fait** |
 
 À ce stade, la procédure restaure un ensemble et démarre les services, **sans
@@ -269,8 +270,9 @@ du `Caddyfile` et de `sites/*.caddy` :
 - `--certificats-reels` (vraie reprise, après la bascule DNS) : le Caddyfile restauré,
   avec les certificats restaurés ; Caddy peut demander de vrais certificats.
 
-Sans l'un des deux, ou avec les deux, `start` refuse. Cet essai n'a pas encore été
-exécuté sur la VM. Il n'existe pas de phase `stop` : pour arrêter,
+Sans l'un des deux, ou avec les deux, `start` refuse. Exécuté sur la VM le 2026-12-03 : Caddy démarre et
+aucune demande ACME n'est faite. Le Caddyfile restauré de cette VM ne sert que du HTTP
+(`:80` et `http://<site>`) : aucun TLS n'y est servi. Il n'existe pas de phase `stop` : pour arrêter,
 `docker compose … down` par projet.
 
 ### 11. Vérifier que les services répondent
@@ -301,10 +303,11 @@ main depuis Obsidian). Sans `caddy` dans `--only`, Caddy, le DNS et les certific
 sont pas vérifiés.
 
 **`verify` avec `caddy`** (après `start --only caddy --local-tls`, voir étape 10) :
-`--only caddy` contrôle que Caddy tourne, puis appelle **chaque domaine** du `Caddyfile`
-et de `sites/*.caddy` en HTTPS avec la même sonde, connectée à l'adresse du conteneur
-Caddy sur le réseau `odoo-vps-proxy` (le nom de site reste celui du domaine : SNI et
-`Host`). Chemin selon le service derrière le domaine : `/web/login` (Odoo), `/wp-login.php`
+`--only caddy` contrôle que Caddy tourne, puis appelle **chaque adresse** du `Caddyfile`
+et de `sites/*.caddy` avec la même sonde, connectée à l'adresse du conteneur Caddy sur
+le réseau `odoo-vps-proxy` (le nom de site reste celui de l'adresse : SNI et `Host`).
+Le schéma suit l'adresse : `http://site` et `:80` en HTTP (un bloc `:80` sans nom est
+appelé sur l'adresse de Caddy), un nom seul ou `https://` en HTTPS. Chemin selon le service derrière le domaine : `/web/login` (Odoo), `/wp-login.php`
 (WordPress), `/_up` (CouchDB, 200 ou 401), `/` sinon (toute réponse sans erreur). Une
 réponse 502 ou 503 signale que Caddy est là mais ne joint pas son service. Ce que cela
 prouve : Caddy démarre avec le Caddyfile restauré, il sert du TLS et route chaque domaine
@@ -313,7 +316,6 @@ certificat (autorité interne en essai) et contourne le DNS ; ni la résolution 
 ni les vrais certificats, ni l'ouverture des ports 80/443 depuis Internet.
 
 ## Ce qui reste à faire
-- Essayer `start --only caddy --local-tls` puis `verify --only caddy` sur la VM
-  (`local_certs` dans le bloc global, sonde HTTPS de l'image Caddy).
+- Exécuter `verify --only caddy` sur la VM (après fusion).
 - Vrais certificats et bascule DNS : à faire lors d'une vraie reprise (`--certificats-reels`).
 - Une reprise complète chronométrée, jusqu'au service rendu, n'a pas été réalisée.

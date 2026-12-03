@@ -316,9 +316,10 @@ WordPress `wp-login.php` à 200 (domaine du site en `Host`, `X-Forwarded-Proto: 
 CouchDB `/_up` à 200 ou 401 (401 : administrateur de la production restauré, accès
 anonyme refusé). Jusqu'à 15 essais espacés de 2 s par requête ; sautée si les
 conteneurs ne tournent pas. Tous les composants sont contrôlés, code de sortie 1 au
-moindre échec. Avec `--only caddy` : Caddy tourne, puis chaque domaine du `Caddyfile` et de
-`sites/*.caddy` est appelé en HTTPS par la même sonde, connectée à l'adresse du
-conteneur Caddy (nom de site conservé) ; chemin selon le service derrière (`/web/login`
+moindre échec. Avec `--only caddy` : Caddy tourne, puis chaque adresse du `Caddyfile` et de
+`sites/*.caddy` est appelée par la même sonde, connectée à l'adresse du conteneur Caddy
+(nom de site conservé), en HTTP pour `http://site` et `:80` (sans nom : sur l'adresse de
+Caddy), en HTTPS pour un nom seul ; chemin selon le service derrière (`/web/login`
 Odoo, `/wp-login.php` WordPress, `/_up` CouchDB, `/` sinon : toute réponse sans erreur).
 Limites : les identifiants CouchDB restaurés sont hachés, la synchronisation Obsidian
 reste à essayer à la main ; la sonde ne contrôle pas le certificat et contourne le DNS.

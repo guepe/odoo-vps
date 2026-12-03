@@ -38,11 +38,12 @@ set -euo pipefail
 #          WordPress wp-login.php, CouchDB /_up : 200 ou 401), par une sonde sur le
 #          réseau Docker (ni Caddy, ni DNS). Exige --only (odoo, couchdb,
 #          wordpress:<site>, caddy), ne modifie rien (seul le journal), code 1 au moindre
-#          échec. Avec caddy : Caddy en marche, puis chaque domaine du Caddyfile et de
-#          sites/*.caddy est appelé en HTTPS par la même sonde, connectée à l'adresse du
-#          conteneur Caddy (nom de site conservé) : chemin d'après le service derrière
-#          (odoo-app /web/login, wp-<site> /wp-login.php, couchdb-app /_up, autre : toute
-#          réponse sans erreur). Le certificat n'est pas contrôlé et le DNS est contourné.
+#          échec. Avec caddy : Caddy en marche, puis chaque adresse du Caddyfile et de
+#          sites/*.caddy est appelée par la même sonde, connectée à l'adresse du conteneur
+#          Caddy (nom de site conservé), avec le schéma de l'adresse : http:// et :80 en
+#          HTTP, un nom seul en HTTPS. Chemin d'après le service derrière (odoo-app
+#          /web/login, wp-<site> /wp-login.php, couchdb-app /_up, autre : toute réponse
+#          sans erreur). Le certificat n'est pas contrôlé et le DNS est contourné.
 #
 # Usage :
 #   scripts/platform-restore.sh <racine> plan  <latest|identifiant|chemin> [--only c1,c2]
@@ -142,8 +143,10 @@ start_component_restored() {
 start_running() {
 	docker ps --filter "name=^$1" --format '{{.Names}}' | tr '\n' ' '
 }
-# Routes de Caddy : « domaine service » par ligne (service : hôte du premier reverse_proxy du
-# bloc, « - » si aucun). Adresses sans nom (:80), jokers et snippets ignorés.
+# Routes de Caddy : « schéma hôte port service » par adresse de site (service : hôte du premier
+# reverse_proxy du bloc, « - » si aucun ; hôte « - » pour une adresse sans nom comme :80).
+# Schéma : celui de l'adresse (http://, https://), sinon http pour le port 80 et https pour un
+# nom (HTTPS automatique de Caddy). Jokers et snippets ignorés.
 caddy_routes() {
 	awk '
 		/^[^ \t#}({]/ && /\{[ \t]*$/ {
@@ -156,9 +159,16 @@ caddy_routes() {
 		}
 		dedans && /^\}/ {
 			for (i = 1; i <= n; i++) {
-				a = adr[i]; sub(/^https?:\/\//, "", a); sub(/:[0-9]+$/, "", a)
-				if (a == "" || a ~ /^:/ || a ~ /\*/) continue
-				print a, (amont == "" ? "-" : amont)
+				a = adr[i]; sch = ""
+				if (a ~ /^https:\/\//) { sch = "https"; sub(/^https:\/\//, "", a) }
+				else if (a ~ /^http:\/\//) { sch = "http"; sub(/^http:\/\//, "", a) }
+				port = ""; h = a
+				if (h ~ /^:[0-9]+$/) { port = substr(h, 2); h = "-"; if (sch == "") sch = (port + 0 == 443 ? "https" : "http") }
+				else if (h ~ /:[0-9]+$/) { port = h; sub(/^.*:/, "", port); sub(/:[0-9]+$/, "", h) }
+				if (h == "" || h ~ /\*/) continue
+				if (sch == "") sch = (port + 0 == 80 ? "http" : "https")
+				if (port == "") port = (sch == "http" ? 80 : 443)
+				print sch, h, port, (amont == "" ? "-" : amont)
 			}
 			dedans = 0
 		}
@@ -312,27 +322,28 @@ verify_http() {
 	done
 	verify_problem "${label} : HTTP ${code} (attendu : ${accepted})"
 }
-# verify_https <libellé> <domaine> <chemin> <codes acceptés> <adresse de Caddy> : comme verify_http,
-# mais en HTTPS vers Caddy. Le nom de site reste celui du domaine (SNI, Host) ; seule l'adresse
-# est imposée, ce qui contourne le DNS. Certificat non contrôlé (autorité interne en essai).
-verify_https() {
-	local label="$1" domain="$2" path="$3" accepted="$4" ip="$5" code="" attempt
+# verify_via_caddy <url> <codes acceptés> [domaine adresse] : comme verify_http, mais vers Caddy.
+# Avec « domaine adresse », le nom de site reste celui du domaine (SNI, Host) et seule l'adresse
+# est imposée : le DNS est contourné. Le wget de l'image (BusyBox) ne contrôle pas le certificat.
+verify_via_caddy() {
+	local url="$1" accepted="$2" host="${3:-}" ip="${4:-}" code="" attempt hostarg=()
+	[[ -z "${host}" ]] || hostarg=(--add-host "${host}:${ip}")
 	for attempt in $(seq 1 15); do
-		code="$(docker run --rm --pull never --network odoo-vps-proxy --add-host "${domain}:${ip}" --entrypoint wget "$(env_var CADDY_IMAGE)" \
-			-q -S -O /dev/null -T 10 --no-check-certificate "https://${domain}${path}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}' || true)"
+		code="$(docker run --rm --pull never --network odoo-vps-proxy ${hostarg[@]+"${hostarg[@]}"} --entrypoint wget "$(env_var CADDY_IMAGE)" \
+			-q -S -O /dev/null -T 10 "${url}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}' || true)"
 		case " ${accepted} " in
-			*" ${code} "*) log "${label} : HTTP ${code}"; return 0 ;;
+			*" ${code} "*) log "Caddy ${url} : HTTP ${code}"; return 0 ;;
 		esac
 		sleep "${VERIFY_RETRY_DELAY:-2}"
 	done
-	verify_problem "${label} : HTTP ${code} (attendu : ${accepted})"
+	verify_problem "Caddy ${url} : HTTP ${code} (attendu : ${accepted})"
 }
 verify_caddy() {
-	local container ip routes domain upstream path accepted
+	local container ip routes scheme host port upstream path accepted hp
 	verify_running "Caddy" odoo-vps-caddy- || return 0
 	routes="$(caddy_routes)"
 	if [[ -z "${routes}" ]]; then
-		verify_problem "Caddy : aucun domaine à contrôler dans ${ROOT}/caddy/Caddyfile ni sites/*.caddy"
+		verify_problem "Caddy : aucun site à contrôler dans ${ROOT}/caddy/Caddyfile ni sites/*.caddy"
 		return 0
 	fi
 	container="$(docker ps --filter "name=^odoo-vps-caddy-" --format '{{.Names}}' | head -n 1)"
@@ -341,14 +352,20 @@ verify_caddy() {
 		verify_problem "Caddy : adresse de ${container} introuvable sur le réseau odoo-vps-proxy"
 		return 0
 	fi
-	while read -r domain upstream; do
+	while read -r scheme host port upstream; do
 		case "${upstream}" in
 			odoo-app) path="/web/login"; accepted="200" ;;
 			wp-*) path="/wp-login.php"; accepted="200" ;;
 			couchdb-app) path="/_up"; accepted="200 401" ;;
 			*) path="/"; accepted="200 204 301 302 303 307 308 401 403 404" ;;
 		esac
-		verify_https "Caddy ${domain} ${path}" "${domain}" "${path}" "${accepted}" "${ip}"
+		if [[ "${host}" == "-" ]]; then
+			verify_via_caddy "${scheme}://${ip}:${port}${path}" "${accepted}"
+		else
+			hp="${host}"
+			{ [[ "${scheme}" == http && "${port}" == 80 ]] || [[ "${scheme}" == https && "${port}" == 443 ]]; } || hp="${host}:${port}"
+			verify_via_caddy "${scheme}://${hp}${path}" "${accepted}" "${host}" "${ip}"
+		fi
 	done <<< "${routes}"
 }
 verify_component() {

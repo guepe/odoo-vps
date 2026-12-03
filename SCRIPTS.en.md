@@ -308,9 +308,10 @@ WordPress `wp-login.php` at 200 (the site's domain as `Host`, `X-Forwarded-Proto
 https`), CouchDB `/_up` at 200 or 401 (401: production administrator restored,
 anonymous access refused). Up to 15 attempts 2 s apart per request; skipped if the
 containers are not running. Every component is checked, exit code 1 on any failure.
-With `--only caddy`: Caddy runs, then every domain of the `Caddyfile` and
-`sites/*.caddy` is called over HTTPS by the same probe, connected to the Caddy
-container's address (site name kept); path depends on the service behind it
+With `--only caddy`: Caddy runs, then every address of the `Caddyfile` and
+`sites/*.caddy` is called by the same probe, connected to the Caddy container's address
+(site name kept), over HTTP for `http://site` and `:80` (nameless: on Caddy's address),
+over HTTPS for a bare name; path depends on the service behind it
 (`/web/login` Odoo, `/wp-login.php` WordPress, `/_up` CouchDB, `/` otherwise: any
 non-error answer). Limits: the restored CouchDB credentials are hashed, Obsidian
 synchronisation is still to be tried by hand; the probe does not check the certificate

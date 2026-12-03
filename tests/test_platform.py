@@ -1809,29 +1809,36 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
         self.assertEqual(after, sorted(before + ["backups/restore-runs.log"]))
 
     CADDYFILE = ("{\n\temail ops@example.org\n}\n\nexemple.be, www.exemple.be {\n\treverse_proxy odoo-app:8069\n}\n\n"
-                 "couch.exemple.be {\n\treverse_proxy couchdb-app:5984\n}\n\nimport /etc/caddy/sites/*.caddy\n")
+                 "couch.exemple.be {\n\treverse_proxy couchdb-app:5984\n}\n\n"
+                 ":80 {\n\treverse_proxy odoo-app:8069\n}\n\nimport /etc/caddy/sites/*.caddy\n")
     HTTPS = ("https://exemple.be/web/login 200\nhttps://www.exemple.be/web/login 200\n"
-             "https://couch.exemple.be/_up 401\nhttps://blog.exemple.be/wp-login.php 200\n")
+             "https://couch.exemple.be/_up 401\nhttp://blog.exemple.be/wp-login.php 200\n"
+             "http://172.20.0.2:80/web/login 200\n")
 
     def with_caddy(self, caddyfile=None, https=None):
         (self.root / "caddy/sites").mkdir(parents=True, exist_ok=True)
         (self.root / "caddy/Caddyfile").write_text(self.CADDYFILE if caddyfile is None else caddyfile)
-        (self.root / "caddy/sites/blog.caddy").write_text("blog.exemple.be {\n\treverse_proxy wp-blog:80\n}\n")
+        (self.root / "caddy/sites/blog.caddy").write_text("http://blog.exemple.be {\n\treverse_proxy wp-blog:80\n}\n")
         (self.fake / "http").write_text(self.HTTP + (self.HTTPS if https is None else https))
         self.env["FAKE_RUNNING"] = self.RUNNING + "\nodoo-vps-caddy-caddy-1 Up 1 minute"
 
-    def test_caddy_probes_every_domain_through_https_with_the_right_path_per_service(self):
+    def test_caddy_probes_every_site_with_the_scheme_and_path_of_its_address(self):
         self.with_caddy()
         result = self.verify("caddy")
         self.assertIn("composant=verify:caddy\tresultat=SUCCÈS", self.journal())
         calls = self.calls()
-        # Connexion à l'adresse du conteneur Caddy sur le réseau proxy, nom de site conservé (SNI, Host).
+        # Adresse du conteneur Caddy sur le réseau proxy ; le nom de site est conservé (SNI, Host).
         self.assertIn("inspect", calls)
-        for domain, path in [("exemple.be", "/web/login"), ("www.exemple.be", "/web/login"),
-                             ("couch.exemple.be", "/_up"), ("blog.exemple.be", "/wp-login.php")]:
+        for domain, url in [("exemple.be", "https://exemple.be/web/login"),
+                            ("www.exemple.be", "https://www.exemple.be/web/login"),
+                            ("couch.exemple.be", "https://couch.exemple.be/_up"),
+                            ("blog.exemple.be", "http://blog.exemple.be/wp-login.php")]:
             self.assertIn(f"--add-host {domain}:172.20.0.2", calls)
-            self.assertIn(f"https://{domain}{path}", calls)
-        self.assertIn("--no-check-certificate", calls)
+            self.assertIn(url, calls)
+        # Bloc « :80 » sans nom : requête HTTP vers l'adresse de Caddy, sans nom de site.
+        self.assertIn("http://172.20.0.2:80/web/login", calls)
+        self.assertNotIn("--add-host -:", calls)
+        self.assertNotIn("--no-check-certificate", calls)
         self.assertIn("--network odoo-vps-proxy", calls)
         self.assertNotIn("pull ", calls.replace("--pull never", ""))
         self.assertIn("certificat", result.stderr)
@@ -1848,8 +1855,8 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
     def test_a_bad_gateway_on_one_domain_fails_but_the_other_domains_are_still_probed(self):
         self.with_caddy(https=self.HTTPS.replace("blog.exemple.be/wp-login.php 200", "blog.exemple.be/wp-login.php 502"))
         result = self.verify("caddy", success=False)
-        self.assertIn("blog.exemple.be /wp-login.php : HTTP 502", result.stderr)
-        self.assertIn("Caddy exemple.be /web/login : HTTP 200", result.stderr)
+        self.assertIn("http://blog.exemple.be/wp-login.php : HTTP 502", result.stderr)
+        self.assertIn("Caddy https://exemple.be/web/login : HTTP 200", result.stderr)
         self.assertIn("composant=verify:caddy\tresultat=ÉCHEC", self.journal())
 
     def test_a_domain_without_known_upstream_only_needs_a_non_error_answer(self):
@@ -1859,13 +1866,25 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
         self.assertIn("https://autre.exemple.be/", self.calls())
         self.with_caddy(caddyfile=extra, https=self.HTTPS + "https://autre.exemple.be/ 503\n")
         result = self.verify("caddy", success=False)
-        self.assertIn("autre.exemple.be / : HTTP 503", result.stderr)
+        self.assertIn("https://autre.exemple.be/ : HTTP 503", result.stderr)
 
     def test_caddy_without_any_probeable_domain_fails(self):
-        self.with_caddy(caddyfile=":80 {\n\treverse_proxy odoo-app:8069\n}\n")
+        self.with_caddy(caddyfile="*.exemple.be {\n\trespond \"ok\"\n}\n")
         (self.root / "caddy/sites/blog.caddy").unlink()
         result = self.verify("caddy", success=False)
-        self.assertIn("aucun domaine", result.stderr)
+        self.assertIn("aucun site", result.stderr)
+
+    def test_explicit_ports_are_kept_and_https_is_the_default_scheme_only_for_named_sites(self):
+        self.with_caddy(caddyfile="exemple.be:8443 {\n\treverse_proxy odoo-app:8069\n}\nhttps://tls.exemple.be {\n}\n"
+                                  "http://web.exemple.be:8080 {\n\treverse_proxy odoo-app:8069\n}\n:443 {\n}\n",
+                        https="https://exemple.be:8443/web/login 200\nhttps://tls.exemple.be/ 200\n"
+                              "http://web.exemple.be:8080/web/login 200\nhttps://172.20.0.2:443/ 200\n")
+        (self.root / "caddy/sites/blog.caddy").unlink()
+        self.verify("caddy")
+        calls = self.calls()
+        for url in ["https://exemple.be:8443/web/login", "https://tls.exemple.be/",
+                    "http://web.exemple.be:8080/web/login", "https://172.20.0.2:443/"]:
+            self.assertIn(url, calls)
 
     def test_caddy_can_be_verified_with_the_other_components(self):
         self.with_caddy()
