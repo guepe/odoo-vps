@@ -298,8 +298,11 @@ pas), sites WordPress, Odoo, CouchDB, puis Caddy **seulement** avec `--only cadd
 Chaque projet est lancé par `up -d --wait` (contrôles de santé Compose). Elle exige
 `--only` et `--confirm`, refuse un composant inconnu, non restauré depuis cet ensemble
 ou déjà en marche, et ne démarre jamais `platform-monitor.sh` ni le cron. Pour Caddy,
-elle affiche d'abord les domaines du `Caddyfile` et de `sites/*.caddy` et prévient
-que de vrais certificats seront demandés. Journal : une ligne `start:<projet>` par
+elle affiche d'abord les domaines du `Caddyfile` et de `sites/*.caddy` et exige un
+choix : `--local-tls` (autorité interne de Caddy, **aucune demande ACME** : écrit
+`caddy/Caddyfile.local-tls`, copie du Caddyfile restauré avec `local_certs`, que
+Compose monte à sa place via `CADDYFILE`) ou `--certificats-reels` (vrais certificats).
+Sans l'un des deux, ou avec les deux, elle refuse ; ces options ne concernent que `caddy`. Journal : une ligne `start:<projet>` par
 projet (`mariadb`, `wp-<site>`, `odoo`, `couchdb`, `caddy`) dans
 `backups/restore-runs.log`. Aucun contrôle HTTP : c'est la phase `verify`.
 

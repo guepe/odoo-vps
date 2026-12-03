@@ -257,10 +257,19 @@ Compose (`--wait` attend seulement qu'il tourne), `/web/health` répond 200 ;
 CouchDB `/_up` répond 401, car l'administrateur de la production est restauré :
 c'est la preuve que l'accès anonyme est refusé, pas une panne.
 
-**Caddy** : `--only caddy` affiche d'abord les domaines du `Caddyfile` et de
-`sites/*.caddy` et prévient qu'il va demander de **vrais certificats** pour eux.
-Sur un serveur de test, ce sont les domaines de la production : ne pas le démarrer
-(il n'a pas été essayé sur la VM). Il n'existe pas de phase `stop` : pour arrêter,
+**Caddy** : `--only caddy` exige un choix explicite, après avoir affiché les domaines
+du `Caddyfile` et de `sites/*.caddy` :
+
+- `--local-tls` (essai, serveur de test) : Caddy démarre avec `local_certs`, son
+  autorité interne, **sans aucune demande ACME**. Le Caddyfile restauré n'est pas
+  modifié : `start` écrit `caddy/Caddyfile.local-tls` (le même, avec `local_certs`
+  dans son bloc d'options globales) et Compose le monte à la place. Les domaines sont
+  ceux de la production, mais rien n'est demandé à Let's Encrypt.
+- `--certificats-reels` (vraie reprise, après la bascule DNS) : le Caddyfile restauré,
+  avec les certificats restaurés ; Caddy peut demander de vrais certificats.
+
+Sans l'un des deux, ou avec les deux, `start` refuse. Cet essai n'a pas encore été
+exécuté sur la VM. Il n'existe pas de phase `stop` : pour arrêter,
 `docker compose … down` par projet.
 
 ### 11. Vérifier que les services répondent

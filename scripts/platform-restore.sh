@@ -28,8 +28,9 @@ set -euo pipefail
 #   start  Démarre les composants déjà restaurés depuis cet ensemble (témoin
 #          backups/.restored), sans rien télécharger : réseaux, MariaDB, sites
 #          WordPress, Odoo, CouchDB, puis Caddy seulement s'il est demandé
-#          (--only caddy : vrais certificats pour les domaines de l'ensemble).
-#          Exige --only et --confirm. Refuse un composant déjà en marche. Attend
+#          (--only caddy, avec un choix explicite : --local-tls, autorité interne et
+#          aucune demande ACME, pour un essai ; ou --certificats-reels, vrais
+#          certificats pour les domaines de l'ensemble). Exige --only et --confirm. Refuse un composant déjà en marche. Attend
 #          les contrôles de santé Compose ; aucun contrôle HTTP (phase verify).
 #
 #   verify Contrôle les composants démarrés : conteneurs en marche et sains, puis
@@ -44,7 +45,7 @@ set -euo pipefail
 #   scripts/platform-restore.sh <racine> apply <latest|identifiant|chemin> --only c1,c2 \
 #       --confirm=<identifiant> [--pull-images]
 #   scripts/platform-restore.sh <racine> start <latest|identifiant|chemin> --only c1,c2 \
-#       --confirm=<identifiant>
+#       --confirm=<identifiant> [--local-tls | --certificats-reels]   (les deux : caddy seulement)
 #   scripts/platform-restore.sh <racine> verify <latest|identifiant|chemin> --only c1,c2
 #   latest      : dernier ensemble local complet
 #   identifiant : ensemble local <racine>/backups/<id>
@@ -66,7 +67,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 AVAILABLE_APPLY="socle couchdb odoo wordpress"
 usage() {
-	die "usage : scripts/platform-restore.sh <racine> plan|apply|start|verify <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images]"
+	die "usage : scripts/platform-restore.sh <racine> plan|apply|start|verify <latest|identifiant|chemin> [--only c1,c2] [--confirm=<id>] [--pull-images] [--local-tls|--certificats-reels]"
 }
 
 [[ $# -ge 3 ]] || usage
@@ -81,6 +82,8 @@ esac
 ONLY=""
 CONFIRM=""
 PULL_IMAGES=0
+LOCAL_TLS=0
+REAL_CERTS=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--only)
@@ -93,6 +96,10 @@ while [[ $# -gt 0 ]]; do
 		--confirm=*)
 			[[ "${PHASE}" == "apply" || "${PHASE}" == "start" ]] || die "--confirm ne s'utilise qu'avec apply ou start"
 			CONFIRM="${1#--confirm=}"
+			shift ;;
+		--local-tls | --certificats-reels)
+			[[ "${PHASE}" == "start" ]] || die "$1 ne s'utilise qu'avec start"
+			if [[ "$1" == "--local-tls" ]]; then LOCAL_TLS=1; else REAL_CERTS=1; fi
 			shift ;;
 		--pull-images)
 			[[ "${PHASE}" == "apply" ]] || die "--pull-images ne s'utilise qu'avec apply"
@@ -136,6 +143,27 @@ caddy_domains() {
 	awk '/^[^ \t#}({]/ && /\{[ \t]*$/ { sub(/[ \t]*\{[ \t]*$/, ""); gsub(/,[ \t]*/, " "); print }' \
 		"${ROOT}/caddy/Caddyfile" "${ROOT}"/caddy/sites/*.caddy 2> /dev/null | tr '\n' ' '
 }
+# Caddyfile d'essai : celui de la plateforme avec `local_certs` (autorité interne
+# de Caddy, aucune demande ACME) dans son bloc d'options globales, créé s'il n'y
+# en a pas. Le Caddyfile restauré n'est jamais modifié.
+caddy_local_tls_file() {
+	local src="${ROOT}/caddy/Caddyfile" dst="${ROOT}/caddy/Caddyfile.local-tls"
+	if grep -Eq '^[ 	]*local_certs([ 	]|$)' "${src}"; then
+		cp "${src}" "${dst}.new"
+	else
+		awk '
+			!fait && /^[ \t]*(#.*)?$/ { print; next }
+			!fait {
+				fait = 1
+				if ($0 ~ /^\{[ \t]*(#.*)?$/) { print; print "\tlocal_certs"; next }
+				print "{\n\tlocal_certs\n}\n"
+			}
+			{ print }
+		' "${src}" > "${dst}.new"
+	fi || die "caddy : impossible d'écrire ${dst} (propriétaire du dossier caddy/ ?)"
+	mv "${dst}.new" "${dst}"
+	echo "${dst}"
+}
 start_record() {
 	printf '%s\tensemble=%s\tcomposant=start:%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 		"${SET_ID}" "$1" "$2" >> "${ROOT}/backups/restore-runs.log"
@@ -178,8 +206,17 @@ phase_start() {
 	if [[ "${want_caddy}" -eq 1 ]]; then
 		[[ -f "${ROOT}/caddy/Caddyfile" && -n "$(env_var CADDY_IMAGE)" ]] || die "caddy : Caddyfile ou CADDY_IMAGE absent"
 		domains="$(caddy_domains)"
-		log "attention : Caddy va demander de vrais certificats pour : ${domains:-aucun domaine détecté}"
-		log "attention : sur un serveur de test, ces domaines sont ceux de la production"
+		[[ $((LOCAL_TLS + REAL_CERTS)) -le 1 ]] || die "caddy : choisir --local-tls ou --certificats-reels, pas les deux"
+		[[ $((LOCAL_TLS + REAL_CERTS)) -eq 1 ]] \
+			|| die "caddy : choix obligatoire. --local-tls : autorité interne, aucune demande ACME (essai). --certificats-reels : vrais certificats pour ${domains:-aucun domaine détecté} (les domaines de la production sur un serveur de test)"
+		if [[ "${LOCAL_TLS}" -eq 1 ]]; then
+			log "Caddy démarrera avec local_certs : autorité interne, aucune demande ACME, pour : ${domains:-aucun domaine détecté}"
+		else
+			log "attention : Caddy va demander de vrais certificats pour : ${domains:-aucun domaine détecté}"
+			log "attention : sur un serveur de test, ces domaines sont ceux de la production"
+		fi
+	else
+		[[ $((LOCAL_TLS + REAL_CERTS)) -eq 0 ]] || die "--local-tls et --certificats-reels ne concernent que caddy"
 	fi
 	[[ "${CONFIRM}" == "${SET_ID}" ]] \
 		|| die "confirmation requise : relancer avec --confirm=${SET_ID} (après avoir lu ce qui précède)"
@@ -193,7 +230,15 @@ phase_start() {
 	done
 	[[ "${want_odoo}" -eq 0 ]] || start_up odoo platform_compose odoo
 	[[ "${want_couch}" -eq 0 ]] || start_up couchdb platform_compose couchdb
-	[[ "${want_caddy}" -eq 0 ]] || start_up caddy platform_compose caddy
+	if [[ "${want_caddy}" -eq 1 ]]; then
+		if [[ "${LOCAL_TLS}" -eq 1 ]]; then
+			CADDYFILE="$(caddy_local_tls_file)"
+			export CADDYFILE
+		else
+			unset CADDYFILE
+		fi
+		start_up caddy platform_compose caddy
+	fi
 	log "terminé : composants démarrés (${ONLY}), conteneurs sains selon leurs contrôles Compose. Aucun contrôle HTTP ici : lancer la phase verify."
 }
 if [[ "${PHASE}" == "start" ]]; then
