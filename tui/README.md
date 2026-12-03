@@ -92,8 +92,8 @@ chmod +x odoo-vps-tui-linux-x64
 ```
 
 Sans `--repo`, le dépôt est déduit de l'emplacement du binaire (`<dépôt>/tui/build/`).
-Le dossier `build/` est ignoré par git. Le binaire Linux n'a pas encore été
-exécuté sur une machine Linux.
+Le dossier `build/` est ignoré par git. Le binaire Linux a été exécuté et validé
+sur la VM de test (Ubuntu 24.04).
 
 ## Clavier
 
