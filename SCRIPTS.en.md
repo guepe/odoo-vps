@@ -229,7 +229,7 @@ addons), then `wordpress:<site>` (the site's database and user in the shared Mar
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
-scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>
+scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>[,caddy]
 ```
 
 `plan` is **read-only**: it checks the checksums, the completeness against the
@@ -308,8 +308,14 @@ WordPress `wp-login.php` at 200 (the site's domain as `Host`, `X-Forwarded-Proto
 https`), CouchDB `/_up` at 200 or 401 (401: production administrator restored,
 anonymous access refused). Up to 15 attempts 2 s apart per request; skipped if the
 containers are not running. Every component is checked, exit code 1 on any failure.
-Limits: the restored CouchDB credentials are hashed, Obsidian synchronisation is still
-to be tried by hand; Caddy, DNS and certificates are not checked.
+With `--only caddy`: Caddy runs, then every address of the `Caddyfile` and
+`sites/*.caddy` is called by the same probe, connected to the Caddy container's address
+(site name kept), over HTTP for `http://site` and `:80` (nameless: on Caddy's address),
+over HTTPS for a bare name; path depends on the service behind it
+(`/web/login` Odoo, `/wp-login.php` WordPress, `/_up` CouchDB, `/` otherwise: any
+non-error answer). Limits: the restored CouchDB credentials are hashed, Obsidian
+synchronisation is still to be tried by hand; the probe does not check the certificate
+and bypasses DNS.
 
 ## `platform-monitor.sh`
 
