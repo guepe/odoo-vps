@@ -1,26 +1,25 @@
-# Test de la plateforme sur le staging
+# Platform test on staging
 
-🇫🇷 Français · [🇬🇧 English](STAGING.en.md)
+🇫🇷 [Français](STAGING.fr.md) · 🇬🇧 English
 
-Répétition générale, sur le VPS de staging, de tout ce qui a été testé en
-local : migration d'Odoo sans mise à niveau et rollback, opérations Odoo,
-WordPress, sauvegardes S3 et test de restauration, monitoring. Elle suit
-l'ordre de la future migration de production, pour la valider de bout en
-bout. Contexte et détail de chaque script : [README.md](README.md),
+Dress rehearsal, on the staging VPS, of everything tested locally: Odoo
+migration without upgrade, and rollback; Odoo operations; WordPress; S3
+backups and restore test; monitoring. It follows the order of the future
+production migration, so that it can be validated end to end. Context and
+details of each script: [README.md](README.md),
 [SCRIPTS.md](../SCRIPTS.md).
 
-Cocher chaque étape et noter tout écart avec le résultat attendu : c'est ce
-qui servira à corriger les scripts avant la production.
+Tick each step and note any deviation from the expected result: this is what
+will be used to fix the scripts before production.
 
-## Hypothèses
+## Assumptions
 
-- Staging : Ubuntu 24.04, installation historique dans `~/apps/odoo-vps`,
-  démarrée, avec ses données, utilisateur `odoo` membre du groupe `docker`.
-- Mêmes commandes que la future production, avec deux différences : pas de
-  DNS public (accès par IP ou fichier `hosts`), et un **bucket S3 de test**,
-  jamais celui de la production.
-- Les commandes sont lancées depuis le clone de la plateforme,
-  `/srv/docker/odoo-vps`, avec :
+- Staging: Ubuntu 24.04, historical installation in `~/apps/odoo-vps`,
+  running, with its data, user `odoo` a member of the `docker` group.
+- Same commands as the future production, with two differences: no public DNS
+  (access by IP or `hosts` file), and a **test S3 bucket**, never the
+  production one.
+- Commands are run from the platform clone, `/srv/docker/odoo-vps`, with:
 
 ```bash
 A=~/apps/odoo-vps
@@ -28,61 +27,61 @@ R=/srv/docker
 cd /srv/docker/odoo-vps
 ```
 
-## 0. État de départ
+## 0. Starting state
 
 ```bash
 free -h; df -h /; nproc
 cd "$A" && docker compose ps && cd -
 ```
 
-Attendu : la stack historique tourne (`postgres`, `odoo`, `caddy`). Noter la
-RAM : la cible de production est de 8 Go minimum ; un staging plus petit
-suffit pour ces tests, mais les mesures de charge n'y seront pas
-représentatives. Espace libre conseillé : au moins 3 fois la taille de
-`$A/postgres` + `$A/filestore`, plus environ 3 Go pour les images.
+Expected: the historical stack is running (`postgres`, `odoo`, `caddy`). Note
+the RAM: the production target is 8 GB minimum; a smaller staging is enough for
+these tests, but load measurements will not be representative there. Recommended
+free space: at least 3 times the size of `$A/postgres` + `$A/filestore`, plus
+about 3 GB for the images.
 
-- [ ] Stack historique en marche, RAM et disque notés.
+- [ ] Historical stack running, RAM and disk noted.
 
-## 1. Sauvegarde de sécurité de l'existant
+## 1. Safety backup of the existing setup
 
 ```bash
 cd "$A" && legacy/scripts/backup.sh && cd -
 ```
 
-Attendu : `backups/<horodatage>/db.sql.gz` et `filestore.tar.gz` dans `$A`.
-Filet de sécurité indépendant de la plateforme, avant tout le reste.
+Expected: `backups/<timestamp>/db.sql.gz` and `filestore.tar.gz` in `$A`.
+Safety net independent of the platform, before anything else.
 
-- [ ] Sauvegarde historique faite.
+- [ ] Historical backup done.
 
-## 2. Code et racine de la plateforme
+## 2. Platform code and root
 
 ```bash
 sudo mkdir -p /srv/docker && sudo chown "$USER": /srv/docker
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git /srv/docker/odoo-vps
 cd /srv/docker/odoo-vps
-python3 -m unittest discover -s tests        # facultatif, sans effet
+python3 -m unittest discover -s tests        # optional, no effect
 scripts/prepare-platform.sh "$R"
 scripts/platform-networks.sh
 ```
 
-Attendu : `$R/.env`, `$R/secrets/`, `$R/caddy/Caddyfile` (exemple local) et
-les dossiers de données vides ; 35 tests OK ; trois réseaux `odoo-vps-*`
-créés (un second lancement les dit « conformes »).
+Expected: `$R/.env`, `$R/secrets/`, `$R/caddy/Caddyfile` (local example) and the
+empty data folders; 35 tests OK; three `odoo-vps-*` networks created (a second
+run reports them as « conformes » (compliant)).
 
-Caddy reprend l'image exacte de l'installation historique :
+Caddy uses the exact image of the historical installation:
 
 ```bash
 echo "CADDY_IMAGE=$(docker inspect --format '{{.Image}}' "$(cd "$A" && docker compose ps -q caddy)")" >> "$R/.env"
 ```
 
-- [ ] Racine préparée, réseaux créés, `CADDY_IMAGE` renseignée.
+- [ ] Root prepared, networks created, `CADDY_IMAGE` set.
 
-## 3. Migration d'Odoo
+## 3. Odoo migration
 
-Début de la coupure à `freeze-copy`. Toujours sans `sudo` (refusé par le
-script). Si `freeze-copy` échoue : la source reste arrêtée et intacte ;
-`scripts/platform-migrate-odoo.sh reset-copy "$A" "$R"` vide la cible, puis
-relancer `freeze-copy`.
+The downtime starts at `freeze-copy`. Still without `sudo` (refused by the
+script). If `freeze-copy` fails: the source stays stopped and intact;
+`scripts/platform-migrate-odoo.sh reset-copy "$A" "$R"` empties the target, then
+re-run `freeze-copy`.
 
 ```bash
 scripts/platform-migrate-odoo.sh inventory   "$A" "$R"
@@ -91,16 +90,17 @@ scripts/platform-migrate-odoo.sh freeze-copy "$A" "$R"
 scripts/platform-migrate-odoo.sh start       "$A" "$R"
 ```
 
-Attendu :
+Expected:
 
-- `inventory` : Odoo 19, PostgreSQL 16, nombre de modules, commits des
-  addons ; `ODOO_IMAGE` et `POSTGRES_IMAGE` (IDs `sha256:`) dans `$R/.env`.
-- `freeze-copy` : dump de point de retour, une ligne « copié » par dossier
-  avec entrées et Ko, « Source arrêtée et intacte ».
-- `start` : « cible conforme à l'inventaire : mêmes images, versions et N
-  modules ; /web/health 200 ».
+- `inventory`: Odoo 19, PostgreSQL 16, number of modules, addon commits;
+  `ODOO_IMAGE` and `POSTGRES_IMAGE` (`sha256:` IDs) in `$R/.env`.
+- `freeze-copy`: restore-point dump, one « copié » (copied) line per folder with
+  entries and KB, and « Source arrêtée et intacte » (source stopped and intact).
+- `start`: « cible conforme à l'inventaire : mêmes images, versions et N
+  modules ; /web/health 200 » (target matches the inventory: same images,
+  versions and N modules; /web/health 200).
 
-Vérifier à la main :
+Check by hand:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8069/web/login   # 200
@@ -110,41 +110,41 @@ docker compose --env-file "$R/.env" --project-name odoo-vps-odoo \
   --file platform/odoo/compose.yaml logs odoo | grep -iE 'error|upgrad' | head
 ```
 
-Puis, dans le navigateur (`http://<ip-staging>`) : connexion, ouverture de
-fiches avec pièces jointes, page des modules Comics, tâches planifiées
-(Réglages → Technique → Actions planifiées : prochaines exécutions cohérentes).
+Then, in the browser (`http://<ip-staging>`): log in, open records with
+attachments, the Comics modules page, and scheduled actions (Settings →
+Technical → Scheduled Actions: next runs consistent).
 
-Une erreur « `comic_shop` n'est pas chargé » qui existait déjà sur la source
-n'est **pas** un défaut de migration (voir étape 5).
+An error « `comic_shop` n'est pas chargé » (`comic_shop` is not loaded) that
+already existed on the source is **not** a migration defect (see step 5).
 
-- [ ] Inventaire, copie et démarrage conformes.
-- [ ] Contrôles manuels faits (connexion, pièces jointes, modules, crons).
+- [ ] Inventory, copy and start compliant.
+- [ ] Manual checks done (login, attachments, modules, crons).
 
-## 4. Rollback, puis retour sur la cible
+## 4. Rollback, then return to the target
 
 ```bash
 docker exec "$(docker compose --env-file "$R/.env" --project-name odoo-vps-odoo \
   --file platform/odoo/compose.yaml ps -q postgres)" \
   psql -U odoo -d odoo -c "CREATE TABLE test_rollback(x int)"
 scripts/platform-migrate-odoo.sh rollback "$A" "$R"
-scripts/platform-migrate-odoo.sh start    "$A" "$R"     # doit être refusé
+scripts/platform-migrate-odoo.sh start    "$A" "$R"     # must be refused
 cd "$A" && docker compose stop && cd -
 scripts/platform-migrate-odoo.sh start    "$A" "$R"
 ```
 
-Attendu : rollback avec « source relancée et saine » ; la table
-`test_rollback` absente de la source ; `start` refusé tant que la source
-tourne ; après arrêt de la source, la cible repart, la table présente (ses
-données ont été conservées). Supprimer ensuite la table de test.
+Expected: rollback with « source relancée et saine » (source restarted and
+healthy); the `test_rollback` table absent from the source; `start` refused
+while the source is running; after stopping the source, the target restarts and
+the table is present (its data was kept). Then delete the test table.
 
-Mesurer la durée de la coupure (de `freeze-copy` à la fin de `start`) : elle
-servira à annoncer la fenêtre de maintenance de la production.
+Measure the downtime (from `freeze-copy` to the end of `start`): it will be used
+to announce the production maintenance window.
 
-- [ ] Rollback et retour validés, durée de coupure notée.
+- [ ] Rollback and return validated, downtime noted.
 
-## 5. Opérations Odoo et correction de `comic_shop`
+## 5. Odoo operations and fixing `comic_shop`
 
-`comic_shop` est désormais dans Comics-collections-pro. Sur la cible :
+`comic_shop` is now in Comics-collections-pro. On the target:
 
 ```bash
 git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git \
@@ -153,26 +153,26 @@ git -C "$R/odoo/addons/comics-collections" pull
 grep addons_path "$R/secrets/odoo/odoo.conf"
 ```
 
-Si `addons_path` ne liste que `comics-collections`, le remplacer par
-`/mnt/extra-addons,/mnt/extra-addons/*` (fichier en lecture seule : `chmod
-u+w`, modifier, `chmod 444`), puis :
+If `addons_path` only lists `comics-collections`, replace it with
+`/mnt/extra-addons,/mnt/extra-addons/*` (file is read-only: `chmod u+w`, edit,
+then `chmod 444`), then:
 
 ```bash
 docker compose --env-file "$R/.env" --project-name odoo-vps-odoo \
   --file platform/odoo/compose.yaml restart odoo
 scripts/platform-odoo.sh update "$R"
-scripts/platform-odoo.sh update "$R" module_qui_n_existe_pas    # doit être refusé
+scripts/platform-odoo.sh update "$R" module_qui_n_existe_pas    # must be refused
 ```
 
-Attendu : plus d'erreur `comic_shop` dans les logs ; `update` arrête Odoo,
-met à jour, le relance ; le module inexistant est refusé **sans** couper Odoo.
+Expected: no more `comic_shop` error in the logs; `update` stops Odoo, updates
+it, and restarts it; the nonexistent module is refused **without** stopping Odoo.
 
-- [ ] `comic_shop` chargé, `update` validé, refus validé.
+- [ ] `comic_shop` loaded, `update` validated, refusal validated.
 
 ## 6. WordPress
 
-Images (téléchargement d'un tag explicite, digest écrit dans `$R/.env`),
-secret root MariaDB, démarrage de MariaDB :
+Images (download of an explicit tag, digest written to `$R/.env`), MariaDB root
+secret, start of MariaDB:
 
 ```bash
 scripts/platform-image.sh "$R" MARIADB_IMAGE mariadb:11.4
@@ -185,39 +185,39 @@ docker compose --env-file "$R/.env" --project-name odoo-vps-mariadb \
 scripts/check-platform.sh "$R"
 ```
 
-Site de test. Sans DNS, déclarer les noms des sites à deux endroits :
-`<ip-staging> wp-test.staging ph-delaval.staging` dans le fichier `hosts` de
-ton poste (navigateur), et `127.0.0.1 wp-test.staging ph-delaval.staging`
-dans `/etc/hosts` du staging (le monitoring de l'étape 8 y appelle les sites) :
+Test site. Without DNS, declare the site names in two places:
+`<ip-staging> wp-test.staging my-blog.staging` in the `hosts` file of your
+machine (browser), and `127.0.0.1 wp-test.staging my-blog.staging` in the
+staging server's `/etc/hosts` (the monitoring in step 8 calls the sites from
+there):
 
 ```bash
 scripts/wordpress.sh "$R" add wp-test http://wp-test.staging
 ```
 
-Attendu : « site wp-test prêt » ; `http://wp-test.staging` affiche
-l'installation de WordPress ; la terminer. Puis, si possible, **importer un
-de tes vrais sites** (export SQL et archive des fichiers de l'hébergeur) dans
-un second site :
+Expected: « site wp-test prêt » (site wp-test ready); `http://wp-test.staging`
+shows the WordPress installation; complete it. Then, if possible, **import one of
+your real sites** (SQL export and the host's file archive) into a second site:
 
 ```bash
-scripts/wordpress.sh "$R" add ph-delaval http://ph-delaval.staging
-scripts/wordpress.sh "$R" import ph-delaval export.sql.gz site.tar.gz
-scripts/wordpress.sh "$R" wp ph-delaval search-replace 'https://ph-delaval.be' \
-  'http://ph-delaval.staging' --skip-columns=guid --dry-run
+scripts/wordpress.sh "$R" add my-blog http://my-blog.staging
+scripts/wordpress.sh "$R" import my-blog export.sql.gz site.tar.gz
+scripts/wordpress.sh "$R" wp my-blog search-replace 'https://my-blog.exemple.be' \
+  'http://my-blog.staging' --skip-columns=guid --dry-run
 ```
 
-Formats acceptés : dump `.sql`, `.sql.gz`, `.sql.bz2` ou `.sql.xz`, archive
-`.tar`, `.tar.gz`, `.tar.bz2` ou `.tar.xz` (un `.zip` est refusé avec la
-commande de conversion). Attendu : préfixe des tables détecté, avertissements éventuels sur
-`.user.ini`/`.htaccess` à noter ; après `search-replace` réel, site navigable
-(pages, médias, permaliens, administration).
+Accepted formats: `.sql` dump, `.sql.gz`, `.sql.bz2` or `.sql.xz`; `.tar`,
+`.tar.gz`, `.tar.bz2` or `.tar.xz` archive (a `.zip` is refused with the
+conversion command). Expected: table prefix detected, any warnings about
+`.user.ini`/`.htaccess` to note; after a real `search-replace`, the site is
+navigable (pages, media, permalinks, administration).
 
-- [ ] Site neuf créé et installé.
-- [ ] Site réel importé et navigable ; avertissements notés.
+- [ ] New site created and installed.
+- [ ] Real site imported and navigable; warnings noted.
 
-## 7. Sauvegardes, S3 et test de restauration
+## 7. Backups, S3 and restore test
 
-Bucket **de test** créé chez le fournisseur, puis :
+**Test** bucket created with the provider, then:
 
 ```bash
 scripts/platform-image.sh "$R" RESTIC_IMAGE restic/restic:0.18.1
@@ -236,13 +236,12 @@ scripts/platform-restore-test.sh "$R" "$R/backups/s3-$ID"
 cat "$R/backups/restore-tests.log"
 ```
 
-Attendu : ensemble local complet puis « S3 : ensemble … envoyé » ; deux tests
-de restauration en **SUCCÈS** (modules, fichiers joints tous présents, HTTP
-200 pour Odoo et chaque site) ; aucun conteneur `odoo-vps-restoretest-*`
-restant (`docker ps -a`). Noter la durée de la sauvegarde et la taille de
-l'ensemble.
+Expected: complete local set, then « S3 : ensemble … envoyé » (S3: set … sent);
+two restore tests with **SUCCÈS** (SUCCESS) (modules, all attachments present,
+HTTP 200 for Odoo and each site); no remaining `odoo-vps-restoretest-*`
+container (`docker ps -a`). Note the backup duration and the size of the set.
 
-- [ ] Sauvegarde locale et S3, deux tests de restauration réussis.
+- [ ] Local and S3 backup, two successful restore tests.
 
 ## 8. Monitoring
 
@@ -254,30 +253,29 @@ scripts/wordpress.sh "$R" up wp-test
 scripts/platform-monitor.sh "$R"
 ```
 
-Attendu : premier passage « aucun problème » (code 0) ; arrêt détecté
-(🔴 conteneur et HTTP), puis « ✅ problème résolu ». Facultatif : créer
-`$R/secrets/monitor/telegram_bot_token` et `telegram_chat_id` pour recevoir
-les alertes, et ajouter la ligne cron indiquée dans SCRIPTS.md.
+Expected: first run « aucun problème » (no problem) (exit code 0); shutdown
+detected (🔴 container and HTTP), then « ✅ problème résolu » (problem resolved).
+Optional: create `$R/secrets/monitor/telegram_bot_token` and `telegram_chat_id`
+to receive alerts, and add the cron line described in SCRIPTS.fr.md.
 
-- [ ] Détection et résolution vues.
+- [ ] Detection and resolution observed.
 
-## 8 bis. Planification
+## 8 bis. Scheduling
 
-Installer les tâches automatiques décrites dans
-[README.md](README.md#planification--tâches-automatiques) (cron et
-rotation des journaux), puis vérifier le lendemain : compte rendu quotidien
-reçu à 7 h 30, nouvel ensemble dans `$R/backups/`, journal
-`~/platform-backup.log` sans erreur. `scripts/platform-monitor.sh "$R"
---details` liste à tout moment ce qui est surveillé.
+Install the automatic tasks described in
+[README.md](README.md#scheduling--automatic-tasks) (cron and log
+rotation), then check the next day: daily report received at 7:30, new set in
+`$R/backups/`, `~/platform-backup.log` without errors. `scripts/platform-monitor.sh "$R" --details`
+lists at any time what is being monitored.
 
-- [ ] Tâches installées, compte rendu et sauvegarde nocturne constatés.
+- [ ] Tasks installed, report and nightly backup verified.
 
-## 9. Retour à l'état historique (fin de test)
+## 9. Return to the historical state (end of test)
 
-Pour remettre le staging comme avant :
+To put staging back as it was:
 
 ```bash
-for site in wp-test ph-delaval; do
+for site in wp-test my-blog; do
   docker compose --env-file "$R/.env" --env-file "$R/wordpress/$site/site.env" \
     --project-name "odoo-vps-wp-$site" --file platform/wordpress/compose.yaml down
 done
@@ -285,13 +283,13 @@ docker compose --env-file "$R/.env" --project-name odoo-vps-mariadb --file platf
 scripts/platform-migrate-odoo.sh rollback "$A" "$R"
 ```
 
-Garder `$R` pour un nouvel essai ou le supprimer (`sudo rm -rf /srv/docker`,
-après avoir arrêté tous ses projets). Le crontab éventuel est à retirer.
+Keep `$R` for a new trial, or delete it (`sudo rm -rf /srv/docker`, after
+stopping all its projects). Remove the crontab, if any.
 
-- [ ] Staging revenu à l'installation historique (ou laissé sur la cible, au choix).
+- [ ] Staging back to the historical installation (or left on the target, as you prefer).
 
-## À rapporter
+## To report
 
-Pour chaque étape : OK, ou l'écart constaté (message exact, commande). Aussi :
-RAM et disque du staging, durée de coupure de la migration, durée et taille
-de la sauvegarde, avertissements de l'import WordPress.
+For each step: OK, or the deviation observed (exact message, command). Also:
+staging RAM and disk, migration downtime, backup duration and size, WordPress
+import warnings.

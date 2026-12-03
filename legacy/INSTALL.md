@@ -1,69 +1,66 @@
-# Installation sur un nouveau serveur (ancienne installation)
+# Installation on a new server (legacy installation)
 
-🇫🇷 Français · [🇬🇧 English](INSTALL.en.md)
+🇫🇷 [Français](INSTALL.fr.md) · 🇬🇧 English
 
-Ce guide décrit l'installation Odoo historique. Pour le socle local de la
-future plateforme sous `/srv/docker` et les conditions de migration sans
-mise à niveau, voir [platform/README.md](../platform/README.md). Aucun déplacement
-n'est lancé par cette première étape ; ne pas appliquer ce guide à la cible
-comme s'il s'agissait d'une installation neuve.
+This guide describes the historical Odoo installation. For the local base of the
+future platform under `/srv/docker` and the migration conditions without upgrade,
+see [platform/README.md](../platform/README.md). No move is launched by this
+first step; do not apply this guide to the target as if it were a fresh
+installation.
 
-Guide pas à pas pour installer la plateforme sur une machine neuve, dans deux
-cas :
+Step-by-step guide to install the platform on a new machine, in two cases:
 
-- **Production** : VPS public (Hetzner ou autre) avec un nom de domaine et HTTPS.
-- **Test à la maison** : machine du réseau local, accessible par son IP, sans DNS.
+- **Production**: public VPS (Hetzner or other) with a domain name and HTTPS.
+- **Home test**: machine on the local network, reachable by its IP, without DNS.
 
-Les deux cas suivent les mêmes étapes. Seules l'étape 4 (Caddy) et l'étape 7
-(CI/CD) diffèrent. Le fonctionnement détaillé de chaque script est décrit dans
-[SCRIPTS.md](SCRIPTS.md), le contexte et les choix techniques dans le
+Both cases follow the same steps. Only step 4 (Caddy) and step 7 (CI/CD) differ.
+The detailed operation of each script is described in
+[SCRIPTS.md](SCRIPTS.md), and the context and technical choices in the
 [README](README.md).
 
-## Prérequis
+## Prerequisites
 
-- Une machine **Ubuntu 24.04** neuve, en **VM** (KVM, VPS…). **Pas de
-  conteneur LXC** : Docker n'y démarre pas sans bricolage (voir
-  [Dépannage](#docker--permission-denied-sur-ip_unprivileged_port_start-lxc)).
-- Un accès SSH par clé, soit en `root` (cas d'un VPS neuf), soit avec un
-  utilisateur sudo.
-- **Production uniquement** : un enregistrement DNS `A` (et `AAAA` si IPv6) du
-  domaine vers l'IP du serveur, **avant** le premier déploiement. Sans lui,
-  Caddy ne peut pas obtenir de certificat Let's Encrypt.
+- A fresh **Ubuntu 24.04** machine, as a **VM** (KVM, VPS…). **No LXC container**:
+  Docker does not start there without tinkering (see
+  [Troubleshooting](#docker-permission-denied-on-ip_unprivileged_port_start-lxc)).
+- SSH access with a key, either as `root` (fresh VPS case), or with a sudo user.
+- **Production only**: a DNS `A` record (and `AAAA` if IPv6) for the domain pointing
+  to the server's IP, **before** the first deployment. Without it, Caddy cannot
+  obtain a Let's Encrypt certificate.
 
-## 1. Provisionner le serveur
+## 1. Provision the server
 
-Le script installe les mises à jour, l'utilisateur d'administration (sudo +
-groupe docker), Docker + Compose, le firewall UFW (SSH, 80, 443) et Fail2ban. À
-lancer une seule fois. Il est idempotent.
+The script installs updates, the administration user (sudo + docker group),
+Docker + Compose, the UFW firewall (SSH, 80, 443) and Fail2ban. Run it only once.
+It is idempotent.
 
-**Cas A : accès `root` par clé (VPS neuf)**, depuis ta machine locale :
+**Case A: `root` access with a key (fresh VPS)**, from your local machine:
 
 ```bash
 ssh root@<ip> 'bash -s' -- odoo < legacy/scripts/bootstrap.sh
 ```
 
-**Cas B : utilisateur sudo avec mot de passe (machine maison)**. Le script ne
-peut pas être envoyé par `stdin`, parce que `sudo` a besoin d'un terminal pour
-demander le mot de passe. Il faut le copier puis le lancer avec `ssh -t` :
+**Case B: sudo user with a password (home machine)**. The script cannot be sent
+via `stdin`, because `sudo` needs a terminal to ask for the password. Copy it
+first, then run it with `ssh -t`:
 
 ```bash
 scp legacy/scripts/bootstrap.sh <user>@<ip>:/tmp/bootstrap.sh
 ssh -t <user>@<ip> 'sudo bash /tmp/bootstrap.sh odoo'
 ```
 
-> ⚠️ Si `/root/.ssh/authorized_keys` existe sur la machine, le script **écrase**
-> `~odoo/.ssh/authorized_keys` avec son contenu. Si l'utilisateur `odoo` existait
-> déjà avec ses propres clés, vérifie d'abord :
-> `sudo ls -l /root/.ssh/authorized_keys`.
+> ⚠️ If `/root/.ssh/authorized_keys` exists on the machine, the script **overwrites**
+> `~odoo/.ssh/authorized_keys` with its content. If the `odoo` user already existed
+> with its own keys, check first: `sudo ls -l /root/.ssh/authorized_keys`.
 
-Reconnecte-toi ensuite en tant que `odoo` (`ssh odoo@<ip>`). Le groupe `docker`
-n'est appliqué qu'à la nouvelle session.
+Then reconnect as `odoo` (`ssh odoo@<ip>`). The `docker` group only applies to the
+new session.
 
-## 2. Créer les deploy keys GitHub
+## 2. Create the GitHub deploy keys
 
-Les trois dépôts sont privés. Le serveur y accède en lecture seule avec une
-clé par dépôt (GitHub interdit d'utiliser la même deploy key sur deux dépôts),
-générée sur le serveur. La clé privée ne quitte jamais le serveur.
+The three repositories are private. The server reads them with a read-only key per
+repository (GitHub does not allow the same deploy key on two repositories),
+generated on the server. The private key never leaves the server.
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/odoo-vps -N "" -C "odoo-vps deploy key"
@@ -92,14 +89,14 @@ cat ~/.ssh/comics-collections.pub
 cat ~/.ssh/comics-collections-pro.pub
 ```
 
-Ajoute chaque clé publique dans GitHub, dans **Settings → Deploy keys → Add
-deploy key**, sans cocher *Allow write access* :
+Add each public key to GitHub, under **Settings → Deploy keys → Add deploy key**,
+without checking *Allow write access*:
 
-- `odoo-vps.pub` dans `guepe/odoo-vps`
-- `comics-collections.pub` dans `guepe/Comics-collections`
-- `comics-collections-pro.pub` dans `guepe/Comics-collections-pro`
+- `odoo-vps.pub` in `guepe/odoo-vps`
+- `comics-collections.pub` in `guepe/Comics-collections`
+- `comics-collections-pro.pub` in `guepe/Comics-collections-pro`
 
-## 3. Cloner les dépôts
+## 3. Clone the repositories
 
 ```bash
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
@@ -108,16 +105,15 @@ git clone -b 19.0 git@github.com-comics-collections:guepe/Comics-collections.git
 git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git addons/comics-collections-pro
 ```
 
-Clone les addons **avant** le premier déploiement. Chaque dossier de
-`addons/` est pris en compte automatiquement (`addons_path =
-/mnt/extra-addons/*`). Un dépôt manquant ne bloque pas le démarrage d'Odoo,
-mais ses modules restent introuvables.
+Clone the addons **before** the first deployment. Each folder in `addons/` is taken
+into account automatically (`addons_path = /mnt/extra-addons/*`). A missing
+repository does not block Odoo's startup, but its modules will not be found.
 
-## 4. Configurer Caddy
+## 4. Configure Caddy
 
-**Production** : mets ton domaine dans [caddy/Caddyfile](../caddy/Caddyfile)
-(`comics.belspace.net` actuellement). Caddy obtient et renouvelle le certificat
-tout seul, et redirige `http://` vers `https://`.
+**Production**: put your domain in [caddy/Caddyfile](../caddy/Caddyfile)
+(`odoo.example.com` currently). Caddy obtains and renews the certificate on its
+own, and redirects `http://` to `https://`.
 
 ```
 mon-domaine.example {
@@ -125,7 +121,7 @@ mon-domaine.example {
 }
 ```
 
-**Test à la maison (IP seule)** : sers Odoo en HTTP simple sur le port 80.
+**Home test (IP only)**: serve Odoo over plain HTTP on port 80.
 
 ```
 :80 {
@@ -133,8 +129,8 @@ mon-domaine.example {
 }
 ```
 
-Pour avoir du HTTPS avec un certificat auto-signé (avertissement du navigateur
-à accepter une fois), utilise plutôt :
+To have HTTPS with a self-signed certificate (browser warning to accept once), use
+instead:
 
 ```
 192.168.0.213 {
@@ -143,73 +139,71 @@ Pour avoir du HTTPS avec un certificat auto-signé (avertissement du navigateur
 }
 ```
 
-> ⚠️ `caddy/Caddyfile` est versionné et c'est celui de la prod. **Ne commite
-> jamais une version de test** : le déploiement automatique l'enverrait sur le
-> VPS et `comics.belspace.net` perdrait son HTTPS. Sur la machine de test,
-> garde la modification en local. Pour mettre à jour le dépôt :
-> `git stash && git pull && git stash pop`.
+> ⚠️ `caddy/Caddyfile` is versioned and is the production one. **Never commit a
+> test version**: the automatic deployment would send it to the VPS and
+> `odoo.example.com` would lose its HTTPS. On the test machine, keep the change
+> local. To update the repository: `git stash && git pull && git stash pop`.
 
-## 5. Déployer
+## 5. Deploy
 
 ```bash
 legacy/scripts/deploy.sh
 ```
 
-Le script :
+The script:
 
-1. génère `.env` et `config/odoo.conf` avec des secrets aléatoires (s'ils
-   n'existent pas) ;
-2. prépare `filestore/` ;
-3. construit l'image Odoo et démarre la stack ;
-4. au tout premier lancement, crée la base `odoo` et affiche un **mot de passe
-   admin temporaire**.
+1. generates `.env` and `config/odoo.conf` with random secrets (if they do not
+   exist);
+2. prepares `filestore/`;
+3. builds the Odoo image and starts the stack;
+4. on the very first launch, creates the `odoo` database and displays a
+   **temporary admin password**.
 
-Note ce mot de passe, connecte-toi avec le login `admin`, puis change-le tout
-de suite dans **Réglages → Mon profil → Changer le mot de passe**.
+Note this password, log in with the login `admin`, then change it right away in
+**Réglages → Mon profil → Changer le mot de passe** (Settings → My Profile → Change Password).
 
-Odoo est accessible :
+Odoo is accessible:
 
-- en production : `https://<domaine>`
-- en test : `http://<ip>` (ou `https://<ip>` avec `tls internal`)
+- in production: `https://<domaine>`
+- in test: `http://<ip>` (or `https://<ip>` with `tls internal`)
 
-`deploy.sh` est idempotent. Si une étape échoue, corrige la cause et relance-le :
-il garde les secrets déjà générés et ne réinitialise pas une base existante.
+`deploy.sh` is idempotent. If a step fails, fix the cause and re-run it: it keeps
+the secrets already generated and does not reset an existing database.
 
-## 6. Installer les modules Comics-collections
+## 6. Install the Comics-collections modules
 
 ```bash
 docker compose run --rm odoo odoo -d odoo -i comics_collections,comic_datasource,comic_shop --stop-after-init
 docker compose restart odoo
 ```
 
-`comic_shop` vient du dépôt pro (`Comics-collections-pro`). Pour les modules
-IA, installe aussi `comic_ai` (`-i comic_ai`). `comic_ai_shop` s'installe
-alors tout seul, puisque `comic_shop` et `comic_ai` sont présents.
+`comic_shop` comes from the pro repository (`Comics-collections-pro`). For the AI
+modules, also install `comic_ai` (`-i comic_ai`). `comic_ai_shop` then installs
+itself automatically, since `comic_shop` and `comic_ai` are present.
 
-Utilise bien `docker compose run --rm`, pas `exec` (voir le README, section
+Use `docker compose run --rm`, not `exec` (see the README, section
 *Comics-collections*).
 
 ## 7. Post-installation (production)
 
-Les étapes suivantes ne servent à rien sur une machine de test.
+The following steps are useless on a test machine.
 
 ### Monitoring
 
-1. Renseigne `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env` (où les
-   obtenir : [README, Obtenir le bot Telegram et le chat ID](README.md#obtenir-le-bot-telegram-et-le-chat-id)),
-   ainsi que `MONITOR_PUBLIC_URL` (ex.
-   `https://comics.belspace.net`) pour contrôler le site via Caddy et HTTPS.
-2. Ajoute la tâche cron avec `crontab -e` :
+1. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` (where to get them:
+   [README, Getting the Telegram bot and chat ID](README.md#getting-the-telegram-bot-and-chat-id)),
+   as well as `MONITOR_PUBLIC_URL` (e.g. `https://odoo.example.com`) to check the
+   site through Caddy and HTTPS.
+2. Add the cron job with `crontab -e`:
 
 ```
 */5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
-### Déploiement automatique (GitHub Actions)
+### Automatic deployment (GitHub Actions)
 
-Pour chaque dépôt, génère une clé SSH dédiée à l'Action. Fais-le **sur ta
-machine locale**, pas sur le serveur : la clé privée ira dans les secrets
-GitHub.
+For each repository, generate a dedicated SSH key for the Action. Do this **on your
+local machine**, not on the server: the private key will go into the GitHub secrets.
 
 ```bash
 ssh-keygen -t ed25519 -f ./gha-odoo-vps -N "" -C "gha odoo-vps"
@@ -217,8 +211,8 @@ ssh-keygen -t ed25519 -f ./gha-comics -N "" -C "gha comics-collections"
 ssh-keygen -t ed25519 -f ./gha-comics-pro -N "" -C "gha comics-collections-pro"
 ```
 
-Sur le serveur, ajoute les clés publiques dans `~/.ssh/authorized_keys`.
-Chacune est restreinte par `command=` à une seule commande :
+On the server, add the public keys to `~/.ssh/authorized_keys`. Each one is
+restricted by `command=` to a single command:
 
 ```
 command="cd ~/apps/odoo-vps && git pull && legacy/scripts/deploy.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha odoo-vps
@@ -226,51 +220,49 @@ command="cd ~/apps/odoo-vps/addons/comics-collections && git pull && cd ~/apps/o
 command="cd ~/apps/odoo-vps/addons/comics-collections-pro && git pull && cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh",no-pty,no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... gha comics-collections-pro
 ```
 
-Le dépôt `Comics-collections-pro` n'a pas encore de workflow `deploy.yml`.
-Pour l'activer, copie celui de `Comics-collections` (déclenché sur la branche
-`19.0`), puis renseigne ses secrets.
+The `Comics-collections-pro` repository does not have a `deploy.yml` workflow yet.
+To enable it, copy the one from `Comics-collections` (triggered on branch `19.0`),
+then set its secrets.
 
-Dans chaque dépôt GitHub (**Settings → Secrets and variables → Actions**),
-renseigne `VPS_HOST` (IP ou domaine), `VPS_USER` (`odoo`) et `VPS_SSH_KEY`
-(contenu de la clé **privée** correspondante). Supprime ensuite les fichiers
-de clés locaux.
+In each GitHub repository (**Settings → Secrets and variables → Actions**), set
+`VPS_HOST` (IP or domain), `VPS_USER` (`odoo`) and `VPS_SSH_KEY` (content of the
+corresponding **private** key). Then delete the local key files.
 
-Pour tester : `gh workflow run deploy.yml` dans chaque dépôt.
+To test: `gh workflow run deploy.yml` in each repository.
 
-### Monitoring externe
+### External monitoring
 
-Ajoute un monitor HTTP(S) sur le domaine dans
-[UptimeRobot](https://uptimerobot.com) ou équivalent. Il détecte une panne
-complète du serveur, ce que `monitor.sh` ne peut pas voir.
+Add an HTTP(S) monitor on the domain in [UptimeRobot](https://uptimerobot.com) or
+equivalent. It detects a complete outage of the server, which `monitor.sh` cannot
+see.
 
-## Migrer les données d'un ancien serveur
+## Migrating data from an old server
 
-Les étapes 1 à 5 créent une instance **vide**. Pour reprendre les données d'un
-serveur existant, remplace l'étape 5 par la procédure ci-dessous.
+Steps 1 to 5 create an **empty** instance. To take over the data of an existing
+server, replace step 5 with the procedure below.
 
-**Sur l'ancien serveur** :
+**On the old server**:
 
 ```bash
 cd ~/apps/odoo-vps
-legacy/scripts/backup.sh          # crée backups/<horodatage>/db.sql.gz + filestore.tar.gz
+legacy/scripts/backup.sh          # creates backups/<horodatage>/db.sql.gz + filestore.tar.gz
 ```
 
-Si l'ancien serveur est perdu mais que la copie S3 était active, récupère la
-sauvegarde depuis S3 sur le nouveau serveur à la place : remets l'ancien
-`.env` (il contient `RESTIC_PASSWORD` et les accès S3), puis lance
-`legacy/scripts/fetch-s3-backup.sh`. Il crée `backups/<horodatage>-s3/` au même
-format, et la suite de la procédure est identique.
+If the old server is lost but the S3 copy was active, retrieve the backup from S3
+on the new server instead: put back the old `.env` (it contains `RESTIC_PASSWORD`
+and the S3 access), then run `legacy/scripts/fetch-s3-backup.sh`. It creates
+`backups/<horodatage>-s3/` in the same format, and the rest of the procedure is
+identical.
 
-Copie sur le nouveau serveur, dans `~/apps/odoo-vps/` :
+Copy to the new server, in `~/apps/odoo-vps/`:
 
-- le dossier `backups/<horodatage>/` ;
-- les fichiers `.env` et `config/odoo.conf`.
+- the `backups/<horodatage>/` folder;
+- the `.env` and `config/odoo.conf` files.
 
-Reprends l'ancien `.env` : `pg_dumpall` restaure aussi le mot de passe du rôle
-PostgreSQL `odoo`. Avec un nouveau `.env`, Odoo ne pourrait plus se connecter
-à la base.
+Reuse the old `.env`: `pg_dumpall` also restores the password of the PostgreSQL
+role `odoo`. With a new `.env`, Odoo could no longer connect to the database.
 
-**Sur le nouveau serveur**, avant tout `deploy.sh` :
+**On the new server**, before any `deploy.sh`:
 
 ```bash
 cd ~/apps/odoo-vps
@@ -281,45 +273,43 @@ mkdir -p filestore
 tar -xzf "$B/filestore.tar.gz" -C filestore
 sudo chown -R 100:101 filestore
 
-# base de données (Postgres seul)
+# database (Postgres only)
 docker compose up -d --wait postgres
 gunzip -c "$B/db.sql.gz" | docker compose exec -T postgres psql -U odoo -d postgres
 
-# reste de la stack : deploy.sh voit que la base existe et ne la réinitialise pas
+# rest of the stack: deploy.sh sees that the database exists and does not reset it
 legacy/scripts/deploy.sh
 ```
 
-Pendant la restauration, une erreur `role "odoo" already exists` peut
-apparaître. Elle est normale et sans conséquence.
+During the restore, an error `role "odoo" already exists` may appear. It is normal
+and harmless.
 
-Termine par les étapes 6 et 7. Pour l'étape 6, une mise à jour suffit à la
-place de `-i`, puisque les modules sont déjà installés dans la base restaurée :
+Finish with steps 6 and 7. For step 6, an update is enough instead of `-i`, since
+the modules are already installed in the restored database:
 `legacy/scripts/update-modules.sh`.
 
-## Dépannage
+## Troubleshooting
 
 ### `sudo: a terminal is required to read the password`
 
-Ce message apparaît quand `bootstrap.sh` est envoyé par `stdin` à un
-utilisateur qui doit taper son mot de passe sudo. Utilise le cas B de
-l'étape 1 (`scp` puis `ssh -t`).
+This message appears when `bootstrap.sh` is sent via `stdin` to a user who must type
+their sudo password. Use case B of step 1 (`scp` then `ssh -t`).
 
-### Docker : `permission denied` sur `ip_unprivileged_port_start` (LXC)
+### Docker: `permission denied` on `ip_unprivileged_port_start` (LXC)
 
 ```
 OCI runtime create failed: ... open sysctl net.ipv4.ip_unprivileged_port_start file: reopen fd 8: permission denied
 ```
 
-La machine est un **conteneur LXC** (vérifie : `systemd-detect-virt` répond
-`lxc`). Depuis la mise à jour de sécurité de `runc`/`containerd.io` (fin 2025),
-Docker ne démarre plus de conteneurs dans un LXC confiné par AppArmor.
+The machine is an **LXC container** (check: `systemd-detect-virt` answers `lxc`).
+Since the security update of `runc`/`containerd.io` (end of 2025), Docker no longer
+starts containers in an LXC confined by AppArmor.
 
-Solutions, de la plus propre à la plus rapide :
+Solutions, from cleanest to quickest:
 
-1. **Utiliser une VM** au lieu d'un LXC (recommandé). C'est aussi plus fidèle
-   à la prod.
-2. **Assouplir AppArmor pour ce CT**, sur l'hôte Proxmox, dans
-   `/etc/pve/lxc/<ID>.conf`, puis `pct reboot <ID>` :
+1. **Use a VM** instead of an LXC (recommended). It is also closer to production.
+2. **Relax AppArmor for this CT**, on the Proxmox host, in
+   `/etc/pve/lxc/<ID>.conf`, then `pct reboot <ID>`:
 
    ```
    features: keyctl=1,nesting=1
@@ -327,9 +317,9 @@ Solutions, de la plus propre à la plus rapide :
    lxc.mount.entry: /dev/null sys/module/apparmor/parameters/enabled none bind 0 0
    ```
 
-   Le conteneur est alors moins isolé de l'hôte.
-3. **Revenir à l'ancienne version de containerd**, dans le LXC. Cette solution
-   bloque une mise à jour de sécurité : réserve-la à un dépannage temporaire.
+   The container is then less isolated from the host.
+3. **Go back to the older containerd version**, inside the LXC. This solution blocks
+   a security update: reserve it for temporary troubleshooting.
 
    ```bash
    apt-cache madison containerd.io
@@ -338,21 +328,21 @@ Solutions, de la plus propre à la plus rapide :
    sudo systemctl restart docker
    ```
 
-Relance ensuite `legacy/scripts/deploy.sh`.
+Then re-run `legacy/scripts/deploy.sh`.
 
-### Erreur HTTP 500 juste après l'installation
+### HTTP 500 error right after installation
 
-`filestore/` a été créé par Docker en `root:root`, généralement parce que
-`docker compose up` a été lancé avant `deploy.sh`. Corrige les droits :
+`filestore/` was created by Docker as `root:root`, usually because `docker compose
+up` was run before `deploy.sh`. Fix the permissions:
 
 ```bash
 sudo chown -R 100:101 filestore
 docker compose restart odoo
 ```
 
-### Caddy n'obtient pas de certificat (production)
+### Caddy does not get a certificate (production)
 
-- Vérifie que le DNS pointe bien vers le serveur : `dig +short <domaine>`.
-- Vérifie que les ports 80 et 443 sont ouverts, y compris dans un éventuel
-  firewall chez l'hébergeur.
-- Consulte les logs : `docker compose logs caddy`.
+- Check that the DNS points to the server: `dig +short <domaine>`.
+- Check that ports 80 and 443 are open, including in any firewall at the hosting
+  provider.
+- Check the logs: `docker compose logs caddy`.

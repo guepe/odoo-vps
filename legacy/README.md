@@ -1,41 +1,40 @@
-# odoo-vps : ancienne installation (legacy)
+# odoo-vps: legacy installation
 
-🇫🇷 Français · [🇬🇧 English](README.en.md)
+🇫🇷 [Français](README.fr.md) · 🇬🇧 English
 
-> Ce dossier regroupe l'ancienne installation Odoo seul (Compose à la racine
-> du dépôt, scripts dans `legacy/scripts/`). Pour la plateforme actuelle
-> `/srv/docker`, voir le [README racine](../README.md). Les commandes
-> ci-dessous se lancent depuis la racine du dépôt.
+> This folder contains the legacy installation of Odoo alone (Compose at the root
+> of the repository, scripts in `legacy/scripts/`). For the current platform
+> `/srv/docker`, see the [root README](../README.md). The commands below
+> are run from the root of the repository.
 
-Plateforme d'hébergement pour une instance Odoo Community personnelle sur VPS,
-via Docker Compose — reproductible, versionnée, proche de l'expérience Odoo.sh.
+Hosting platform for a personal Odoo Community instance on a VPS, via Docker
+Compose — reproducible, versioned, close to the Odoo.sh experience.
 
-**Évolution vers `/srv/docker` (socle local, étape 1)** : voir
-[platform/README.md](../platform/README.md) pour l'architecture Odoo + WordPress,
-les secrets séparés, les projets/réseaux explicites et les procédures de
-migration, sauvegarde et rollback. Dimensionnement cible : **8 Go minimum,
-16 Go souhaitables**. Les instructions ci-dessous décrivent l'installation
-Odoo historique ; la cible n'est pas encore déployée.
+**Evolution towards `/srv/docker` (local base, step 1)**: see
+[platform/README.md](../platform/README.md) for the Odoo + WordPress
+architecture, separate secrets, explicit projects/networks, and the migration,
+backup and rollback procedures. Target sizing: **8 GB minimum, 16 GB
+recommended**. The instructions below describe the historical Odoo installation;
+the target is not deployed yet.
 
-> **Attention : sur un serveur migré vers `/srv/docker`, le `compose.yaml` de
-> la racine de ce dépôt (et celui de `~/apps/odoo-vps`) appartient à
-> l'ancienne installation.** Ne jamais y lancer `docker compose pull`,
-> `up` ou `down`, ni le confier à un outil (Komodo : Stack, Auto Update) : il
-> utilise des tags flottants (`postgres:16`, `caddy:2`) et d'anciens noms de
-> conteneurs, sans rapport avec les images figées de la plateforme. Utiliser
-> les scripts `scripts/platform-*.sh` (voir
+> **Warning: on a server migrated to `/srv/docker`, the `compose.yaml` at the
+> root of this repository (and the one in `~/apps/odoo-vps`) belongs to the
+> legacy installation.** Never run `docker compose pull`, `up` or `down` there,
+> nor hand it over to a tool (Komodo: Stack, Auto Update): it uses floating tags
+> (`postgres:16`, `caddy:2`) and old container names, unrelated to the platform's
+> frozen images. Use the `scripts/platform-*.sh` scripts (see
 > [platform/AIDE-MEMOIRE.md](../platform/AIDE-MEMOIRE.md)).
-Commandes du quotidien de la plateforme :
+Day-to-day platform commands:
 [platform/AIDE-MEMOIRE.md](../platform/AIDE-MEMOIRE.md).
 
-Le détail du projet (objectif, architecture, roadmap) est décrit dans
+The project details (goal, architecture, roadmap) are described in
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md).
 
-**Installer sur un nouveau serveur** (VPS de production ou machine de test
-sans DNS) : voir [INSTALL.md](INSTALL.md).
+**Installing on a new server** (production VPS or test machine without DNS):
+see [INSTALL.md](INSTALL.md).
 
-**Référence de tous les scripts** (rôle, paramètres, variables, étapes,
-idempotence) : voir [SCRIPTS.md](SCRIPTS.md).
+**Reference for all scripts** (role, parameters, variables, steps,
+idempotence): see [SCRIPTS.md](SCRIPTS.md).
 
 ## Architecture
 
@@ -43,10 +42,10 @@ idempotence) : voir [SCRIPTS.md](SCRIPTS.md).
 Internet
     │
     ▼
-Cloudflare (optionnel)
+Cloudflare (optional)
     │
     ▼
-Caddy (HTTPS automatique)
+Caddy (automatic HTTPS)
     │
     ▼
 Docker Compose
@@ -55,76 +54,75 @@ Docker Compose
 └── Backup
 ```
 
-## Arborescence
+## Directory layout
 
 ```text
 .
 ├── compose.yaml
-├── Dockerfile            # image odoo + dépendances Python des addons
+├── Dockerfile            # odoo image + Python dependencies of the addons
 ├── addons-requirements.txt
 ├── .env.example
 ├── config/
 │   └── odoo.conf.example
 ├── caddy/
 │   ├── Caddyfile
-│   ├── data/            # hors Git (certificats, état ACME)
-│   └── config/          # hors Git (cache runtime Caddy)
+│   ├── data/            # outside Git (certificates, ACME state)
+│   └── config/          # outside Git (Caddy runtime cache)
 ├── addons/
-│   ├── comics-collections/      # hors Git, clone séparé (voir "Addons personnalisés")
-│   └── comics-collections-pro/  # hors Git, clone séparé
-├── backups/             # hors Git
-├── filestore/           # hors Git
-├── postgres/            # hors Git
+│   ├── comics-collections/      # outside Git, separate clone (see "Custom addons")
+│   └── comics-collections-pro/  # outside Git, separate clone
+├── backups/             # outside Git
+├── filestore/           # outside Git
+├── postgres/            # outside Git
 └── legacy/scripts/
 ```
 
-## Addons personnalisés
+## Custom addons
 
-Le service `odoo` construit sa propre image (`Dockerfile`) au lieu d'utiliser
-l'image officielle telle quelle, pour pouvoir installer les dépendances
-Python requises par les addons personnalisés (`addons-requirements.txt`).
-`docker compose up --build` (déjà dans `legacy/scripts/deploy.sh`) reconstruit
-l'image automatiquement si besoin — rapide grâce au cache Docker quand rien
-n'a changé.
+The `odoo` service builds its own image (`Dockerfile`) instead of using the
+official image as is, so that it can install the Python dependencies required by
+the custom addons (`addons-requirements.txt`). `docker compose up --build`
+(already in `legacy/scripts/deploy.sh`) automatically rebuilds the image when
+needed — fast thanks to the Docker cache when nothing has changed.
 
-Si l'installation échoue avec `Cannot uninstall <paquet>, RECORD file not
-found. Hint: The package was installed by debian.`, une dépendance exige une
-version plus récente d'un paquet Python fourni par Debian dans l'image
-officielle. Ajouter ce paquet à la liste `--ignore-installed` du `Dockerfile`
-(actuellement `typing_extensions` et `idna`, requis par `openai`/`anthropic`) :
-il est alors installé dans `/usr/local`, prioritaire, sans toucher au paquet
-Debian.
+If the installation fails with `Cannot uninstall <paquet>, RECORD file not
+found. Hint: The package was installed by debian.`, a dependency requires a
+newer version of a Python package provided by Debian in the official image. Add
+this package to the `--ignore-installed` list of the `Dockerfile` (currently
+`typing_extensions` and `idna`, required by `openai`/`anthropic`): it is then
+installed in `/usr/local`, which takes precedence, without touching the Debian
+package.
 
-Chaque dépôt d'addons est cloné séparément dans `addons/<nom>/` (hors Git de
-`odoo-vps`, chacun avec sa propre deploy key en lecture seule). Ce sont des
-dépôts Git indépendants, pas des sous-modules : chacun peut avoir son propre
-déploiement automatique, sans coupler leur historique à celui de `odoo-vps`.
+Each addons repository is cloned separately into `addons/<nom>/` (outside the
+Git of `odoo-vps`, each with its own read-only deploy key). They are independent
+Git repositories, not submodules: each can have its own automatic deployment,
+without coupling their history to that of `odoo-vps`.
 
-`addons_path = /mnt/extra-addons,/mnt/extra-addons/*` (`config/odoo.conf`) :
-Odoo 19 accepte les jokers, donc **tout dépôt cloné dans `addons/` est pris
-en compte automatiquement**, sans modifier la configuration. Un dossier vide
-ou sans module est ignoré avec un simple avertissement dans les logs, ce qui
-vaut aussi pour `/mnt/extra-addons` lui-même (il ne contient que des dépôts).
-Ajouter un dépôt : le cloner dans `addons/<nom>/`, puis `docker compose
-restart odoo`. Un même module ne doit exister que dans un seul dépôt : en cas
-de doublon, Odoo prend le premier trouvé (ordre alphabétique des dossiers).
+`addons_path = /mnt/extra-addons,/mnt/extra-addons/*` (`config/odoo.conf`): Odoo
+19 accepts wildcards, so **any repository cloned into `addons/` is automatically
+taken into account**, without changing the configuration. An empty folder or one
+without a module is ignored with a simple warning in the logs, which also applies
+to `/mnt/extra-addons` itself (it only contains repositories). To add a
+repository: clone it into `addons/<nom>/`, then `docker compose restart odoo`. A
+given module must exist in only one repository: in case of duplicates, Odoo takes
+the first one found (alphabetical order of the folders).
 
-`deploy.sh` migre automatiquement un `config/odoo.conf` plus ancien, qui ne
-listait que `comics-collections`, vers ce joker (puis redémarre `odoo`).
+`deploy.sh` automatically migrates an older `config/odoo.conf`, which only listed
+`comics-collections`, to this wildcard (then restarts `odoo`).
 
 ### Comics-collections
 
-Dépôt : [`guepe/Comics-collections`](https://github.com/guepe/Comics-collections)
-(privé, branche `19.0`). Modules gratuits (LGPL-3) : `comics_collections`,
-`comic_datasource`. (`comic_shop` est passé dans le dépôt pro ci-dessous ;
-`comic_bdgest` a été retiré, non installé.)
+Repository: [`guepe/Comics-collections`](https://github.com/guepe/Comics-collections)
+(private, branch `19.0`). Free modules (LGPL-3): `comics_collections`,
+`comic_datasource`. (`comic_shop` moved to the pro repository below;
+`comic_bdgest` was removed, not installed.)
 
-Sur le VPS : cloné dans `addons/comics-collections/` via une deploy key
-dédiée (lecture seule, alias SSH `github.com-comics-collections`).
+On the VPS: cloned into `addons/comics-collections/` via a dedicated deploy key
+(read-only, SSH alias `github.com-comics-collections`).
 
-Déploiement automatique : chaque push sur `19.0` déclenche
-`.github/workflows/deploy.yml` **dans le dépôt Comics-collections** (pas dans
-celui-ci), qui se connecte en SSH au VPS et lance :
+Automatic deployment: every push to `19.0` triggers
+`.github/workflows/deploy.yml` **in the Comics-collections repository** (not in
+this one), which connects via SSH to the VPS and runs:
 
 ```bash
 cd addons/comics-collections && git pull
@@ -133,226 +131,221 @@ cd ~/apps/odoo-vps && legacy/scripts/update-modules.sh
 
 ### Comics-collections-pro
 
-Dépôt : [`guepe/Comics-collections-pro`](https://github.com/guepe/Comics-collections-pro)
-(privé, branche `19.0`). Modules payants (OPL-1), qui dépendent des modules
-gratuits ci-dessus :
+Repository: [`guepe/Comics-collections-pro`](https://github.com/guepe/Comics-collections-pro)
+(private, branch `19.0`). Paid modules (OPL-1), which depend on the free modules
+above:
 
-| Module | Rôle |
+| Module | Role |
 |---|---|
-| `comic_shop` | Shop en ligne, caisse, bibliothèque client sur le portail |
-| `comic_ai` | IA (Claude / OpenAI) : synopsis, traductions, biographies |
-| `comic_ai_shop` | IA sur le portail et le shop (s'installe tout seul avec `comic_shop` + `comic_ai`) |
+| `comic_shop` | Online shop, checkout, customer library on the portal |
+| `comic_ai` | AI (Claude / OpenAI): synopsis, translations, biographies |
+| `comic_ai_shop` | AI on the portal and the shop (installs automatically with `comic_shop` + `comic_ai`) |
 
-Les dépendances Python de `comic_ai` (`openai`, `anthropic`) sont déjà dans
+The Python dependencies of `comic_ai` (`openai`, `anthropic`) are already in
 `addons-requirements.txt`.
 
-Sur le VPS : cloné dans `addons/comics-collections-pro/` via une deploy key
-dédiée (lecture seule, alias SSH `github.com-comics-collections-pro`), voir
-[INSTALL.md](INSTALL.md#2-créer-les-deploy-keys-github).
+On the VPS: cloned into `addons/comics-collections-pro/` via a dedicated deploy
+key (read-only, SSH alias `github.com-comics-collections-pro`), see
+[INSTALL.md](INSTALL.md#2-create-the-github-deploy-keys).
 
-Pas encore de déploiement automatique : le dépôt n'a pas de workflow
-`deploy.yml`. Voir INSTALL.md, étape 7, pour le mettre en place sur le modèle
-de Comics-collections.
+No automatic deployment yet: the repository has no `deploy.yml` workflow. See
+INSTALL.fr.md, step 7, to set it up following the Comics-collections model.
 
-**Migration du VPS existant** (où `comic_shop` vient encore de
-`addons/comics-collections`) : `comic_shop` a quitté le dépôt
-Comics-collections. Dès que ce dépôt est mis à jour sur le VPS (`git pull`
-manuel ou push sur `19.0`), Odoo ne trouve plus le code de `comic_shop` alors
-que le module est installé. Le dépôt pro doit donc être cloné **avant** ou en
-même temps :
+**Migration of the existing VPS** (where `comic_shop` still comes from
+`addons/comics-collections`): `comic_shop` has left the Comics-collections
+repository. As soon as that repository is updated on the VPS (manual `git pull`
+or push to `19.0`), Odoo can no longer find the code of `comic_shop` while the
+module is installed. The pro repository must therefore be cloned **before** or at
+the same time:
 
 ```bash
 cd ~/apps/odoo-vps
 git pull && legacy/scripts/deploy.sh          # addons_path -> /mnt/extra-addons/*
-# deploy key comics-collections-pro : voir INSTALL.md, étape 2
+# deploy key comics-collections-pro: see INSTALL.fr.md, step 2
 git clone -b 19.0 git@github.com-comics-collections-pro:guepe/Comics-collections-pro.git addons/comics-collections-pro
-git -C addons/comics-collections pull  # retire l'ancienne copie de comic_shop
-legacy/scripts/update-modules.sh              # recharge comic_shop depuis le dépôt pro
+git -C addons/comics-collections pull  # removes the old copy of comic_shop
+legacy/scripts/update-modules.sh              # reloads comic_shop from the pro repository
 ```
 
-### Mettre à jour des modules (`legacy/scripts/update-modules.sh`)
+### Updating modules (`legacy/scripts/update-modules.sh`)
 
-`compose.yaml` contient un service ponctuel `odoo-update` (profil `update`,
-jamais lancé par `docker compose up`) qui exécute
-`odoo -d odoo -u <modules> --stop-after-init --http-port=8070`. Il hérite du
-service `odoo` (même image, mêmes volumes, connexion Postgres via
-l'entrypoint) : aucun identifiant à passer sur la ligne de commande.
+`compose.yaml` contains a one-off service `odoo-update` (profile `update`, never
+started by `docker compose up`) which runs
+`odoo -d odoo -u <modules> --stop-after-init --http-port=8070`. It inherits from
+the `odoo` service (same image, same volumes, Postgres connection via the
+entrypoint): no credentials need to be passed on the command line.
 
 ```bash
 legacy/scripts/update-modules.sh                 # comics_collections,comic_datasource,comic_shop
-legacy/scripts/update-modules.sh mon_module      # autre(s) module(s), séparés par des virgules
-legacy/scripts/update-modules.sh all             # tous les modules installés
+legacy/scripts/update-modules.sh mon_module      # other module(s), comma-separated
+legacy/scripts/update-modules.sh all             # all installed modules
 ```
 
-Le script arrête le service `odoo` (`docker compose stop odoo`), lance
-`docker compose --profile update run --rm odoo-update`, puis redémarre `odoo`
-(`docker compose start odoo`) — y compris si la mise à jour échoue. Arrêter
-`odoo` est nécessaire : si son worker cron exécute une tâche planifiée pendant
-la mise à jour, la ligne `ir_cron` est verrouillée et Odoo 19 refuse de la
-réécrire (`UserError: This cron task is currently being executed and may not
-be modified`), ce qui fait échouer le `-u`. Le site est donc indisponible
-pendant la durée de la mise à jour. Valeurs par défaut surchargeables dans `.env` :
-`ODOO_DB` et `ODOO_UPDATE_MODULES`.
+The script stops the `odoo` service (`docker compose stop odoo`), runs
+`docker compose --profile update run --rm odoo-update`, then restarts `odoo`
+(`docker compose start odoo`) — including if the update fails. Stopping `odoo` is
+necessary: if its cron worker runs a scheduled task during the update, the
+`ir_cron` row is locked and Odoo 19 refuses to rewrite it (`UserError: This cron
+task is currently being executed and may not be modified`), which makes the `-u`
+fail. The site is therefore unavailable for the duration of the update. Default
+values can be overridden in `.env`: `ODOO_DB` and `ODOO_UPDATE_MODULES`.
 
-`compose.override.yaml` (local) : les volumes ajoutés au service `odoo` ne
-sont pas hérités par `odoo-update` — les y répéter.
+`compose.override.yaml` (local): the volumes added to the `odoo` service are not
+inherited by `odoo-update` — repeat them there.
 
-L'ancienne commande (`docker compose run --rm odoo odoo -d odoo -u ...
---stop-after-init` puis `docker compose restart odoo`) reste valable.
+The old command (`docker compose run --rm odoo odoo -d odoo -u ... --stop-after-init`
+then `docker compose restart odoo`) remains valid.
 
-Sécurité : même principe que le déploiement de `odoo-vps` lui-même — clé SSH
-dédiée à ce seul usage, restreinte côté VPS via `command=` dans
-`authorized_keys` (secrets `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY` du dépôt
-Comics-collections, distincts de ceux de `odoo-vps`).
+Security: same principle as the deployment of `odoo-vps` itself — an SSH key
+dedicated to this single use, restricted on the VPS side via `command=` in
+`authorized_keys` (secrets `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY` of the
+Comics-collections repository, distinct from those of `odoo-vps`).
 
-Piège rencontré et corrigé : `docker compose exec` sur le conteneur déjà
-lancé contourne l'entrypoint de l'image Odoo (qui traduit les variables
-d'environnement `HOST`/`USER`/`PASSWORD` en connexion Postgres) — la
-commande de mise à jour doit utiliser `docker compose run --rm`, comme
-`legacy/scripts/init-db.sh` et `legacy/scripts/update-modules.sh`, pas `exec`.
+Pitfall encountered and fixed: `docker compose exec` on the already running
+container bypasses the entrypoint of the Odoo image (which translates the
+`HOST`/`USER`/`PASSWORD` environment variables into a Postgres connection) — the
+update command must use `docker compose run --rm`, like
+`legacy/scripts/init-db.sh` and `legacy/scripts/update-modules.sh`, not `exec`.
 
-## Démarrage (local / test)
+## Startup (local / test)
 
 ```bash
 legacy/scripts/deploy.sh
 ```
 
-Une seule commande : génère `.env` et `config/odoo.conf` avec des secrets
-aléatoires s'ils n'existent pas encore, prépare les permissions de
-`filestore/`, démarre Docker Compose, puis initialise la base au tout premier
-lancement (voir "Initialisation de la base" ci-dessous). Idempotent —
-relançable après un `git pull` sans rien casser (voir `legacy/scripts/deploy.sh`).
+A single command: generates `.env` and `config/odoo.conf` with random secrets if
+they do not exist yet, prepares the permissions of `filestore/`, starts Docker
+Compose, then initializes the database on the very first launch (see "Database
+initialization" below). Idempotent — can be re-run after a `git pull` without
+breaking anything (see `legacy/scripts/deploy.sh`).
 
-Odoo est accessible :
-- via Caddy (flux normal) : `http://localhost` (port 80)
-- en direct, pour debug (bypass Caddy) : `http://127.0.0.1:8069`
+Odoo is accessible:
+- via Caddy (normal flow): `http://localhost` (port 80)
+- directly, for debugging (bypassing Caddy): `http://127.0.0.1:8069`
 
-En local (pas de nom de domaine), `caddy/Caddyfile` doit rester en `:80` :
-`https://localhost` échouera puisqu'aucun certificat n'est possible sans
-domaine réel. Sur le VPS, `caddy/Caddyfile` pointe sur `comics.belspace.net` —
-Caddy y obtient et renouvelle automatiquement un certificat Let's Encrypt, et
-redirige `http://` vers `https://` automatiquement.
+Locally (no domain name), `caddy/Caddyfile` must stay on `:80`: `https://localhost`
+will fail since no certificate is possible without a real domain. On the VPS,
+`caddy/Caddyfile` points to `odoo.example.com` — Caddy automatically obtains
+and renews a Let's Encrypt certificate, and redirects `http://` to `https://`
+automatically.
 
-`config/odoo.conf` (généré par `deploy.sh`, gitignored) contient un
-`admin_passwd` (mot de passe maître, protège `/web/database/manager`) généré
-aléatoirement.
+`config/odoo.conf` (generated by `deploy.sh`, gitignored) contains an
+`admin_passwd` (master password, protects `/web/database/manager`) generated
+randomly.
 
-## Initialisation de la base
+## Database initialization
 
-Faite automatiquement par `legacy/scripts/deploy.sh` au tout premier lancement (peut
-aussi être lancée seule : `legacy/scripts/init-db.sh`). Crée et installe la base
-unique `odoo` (module `base`, sans données de démo), puis affiche un mot de
-passe admin **temporaire** — à changer immédiatement après la première
-connexion (`Réglages > Mon profil > Changer le mot de passe`).
+Done automatically by `legacy/scripts/deploy.sh` on the very first launch (can
+also be run on its own: `legacy/scripts/init-db.sh`). Creates and installs the
+single `odoo` database (`base` module, without demo data), then displays a
+**temporary** admin password — to be changed immediately after the first login
+(**Réglages > Mon profil > Changer le mot de passe** (Settings > My Profile > Change Password)).
 
-Avec `list_db = False` et `dbfilter = ^odoo$` dans `config/odoo.conf`, une
-fois cette base créée, Odoo s'y connecte automatiquement : plus de sélecteur
-ni de gestionnaire de bases visibles (`/web/database/selector` et
-`/web/database/manager` restent chargeables mais inertes — `Access Denied`
-sur la liste des bases). Ouvrir l'URL va directement à l'écran de connexion.
+With `list_db = False` and `dbfilter = ^odoo$` in `config/odoo.conf`, once this
+database is created, Odoo connects to it automatically: no more visible selector
+or database manager (`/web/database/selector` and `/web/database/manager` remain
+loadable but inert — `Access Denied` on the database list). Opening the URL goes
+directly to the login screen.
 
-Limite actuelle : une seule base fixe (`dbfilter = ^odoo$`). Plusieurs bases
-Odoo (Phase 4) demanderont de revoir `dbfilter`/`list_db` et probablement ce
+Current limitation: a single fixed database (`dbfilter = ^odoo$`). Multiple Odoo
+databases (Phase 4) will require revising `dbfilter`/`list_db` and probably this
 script.
 
-### Piège connu : permissions de `filestore/`
+### Known pitfall: `filestore/` permissions
 
-`filestore/`, `postgres/` et `backups/` sont hors Git (voir `.gitignore`), donc
-sur un nouveau clone (VPS ou ailleurs), ces dossiers n'existent pas encore.
-`deploy.sh` s'en occupe (crée `filestore/` et le rend inscriptible avant de
-démarrer), mais si Docker l'a déjà créé lui-même en `root:root` (ex. `docker
-compose up` lancé manuellement avant `deploy.sh`), le conteneur Odoo
-(`uid=100 gid=101`) ne peut pas y écrire ses sessions → erreur HTTP 500, et
-`deploy.sh` ne peut pas non plus corriger un dossier `root:root` sans `sudo`.
-Dans ce cas, une seule fois, manuellement :
+`filestore/`, `postgres/` and `backups/` are outside Git (see `.gitignore`), so
+on a new clone (VPS or elsewhere), these folders do not exist yet. `deploy.sh`
+takes care of it (creates `filestore/` and makes it writable before starting),
+but if Docker has already created it itself as `root:root` (e.g. `docker compose
+up` run manually before `deploy.sh`), the Odoo container (`uid=100 gid=101`)
+cannot write its sessions there → HTTP 500 error, and `deploy.sh` cannot fix a
+`root:root` folder without `sudo` either. In that case, once, manually:
 
 ```bash
 sudo chown -R 100:101 filestore
 docker compose restart odoo
 ```
 
-`postgres/` n'a pas ce problème : l'image officielle corrige elle-même les
-permissions de son volume au démarrage.
+`postgres/` does not have this problem: the official image fixes the permissions
+of its volume itself at startup.
 
-## Sauvegardes
+## Backups
 
 ```bash
 legacy/scripts/backup.sh
 ```
 
-Dump PostgreSQL (`pg_dumpall`, compressé) + archive du filestore, dans
-`backups/<horodatage>/`. Purge automatiquement les sauvegardes de plus de
-`BACKUP_RETENTION_DAYS` jours (7 par défaut). Nécessite que le service
-`postgres` soit démarré. Prévu pour être appelé par une tâche cron sur le VPS
-une fois celui-ci en place.
+PostgreSQL dump (`pg_dumpall`, compressed) + archive of the filestore, in
+`backups/<horodatage>/`. Automatically purges backups older than
+`BACKUP_RETENTION_DAYS` days (7 by default). Requires the `postgres` service to be
+running. Meant to be called by a cron job on the VPS once it is in place.
 
-### Copie distante chiffrée (S3, restic)
+### Encrypted off-site copy (S3, restic)
 
-Si `RESTIC_REPOSITORY` est renseigné dans `.env`, `backup.sh` envoie en plus
-le dump et le filestore vers un stockage S3 avec
-[restic](https://restic.net), via le service ponctuel `backup-s3` de
-`compose.yaml` (profil `backup`, image `restic/restic`, rien à installer sur
-le VPS). Sans cette variable, le comportement reste celui d'avant :
-sauvegarde locale uniquement.
+If `RESTIC_REPOSITORY` is set in `.env`, `backup.sh` additionally sends the dump
+and the filestore to an S3 storage with [restic](https://restic.net), via the
+one-off `backup-s3` service of `compose.yaml` (profile `backup`, image
+`restic/restic`, nothing to install on the VPS). Without this variable, the
+behavior stays as before: local backup only.
 
-- **Chiffrement côté client** : le fournisseur S3 ne voit que des données
-  chiffrées. La clé est `RESTIC_PASSWORD`. **Si elle est perdue, les
-  sauvegardes sont irrécupérables** : en garder une copie hors du VPS.
-- **Déduplication** : seuls les blocs modifiés sont envoyés. Le dump est
-  envoyé décompressé exprès (un fichier gzip change entièrement chaque jour).
-- **Rotation** : 7 quotidiennes, 4 hebdomadaires, 12 mensuelles par défaut
-  (`BACKUP_S3_KEEP_DAILY`, `_WEEKLY`, `_MONTHLY`).
-- **Vérification** : `restic check` à chaque passage.
-- Le dépôt est initialisé automatiquement au premier passage. Le **bucket**,
-  lui, doit être créé avant dans la console du fournisseur (sinon restic
-  réessaie pendant de longues minutes avant d'abandonner).
-- Snapshots enregistrés sous le nom d'hôte fixe `odoo-vps` : après une
-  migration vers un autre serveur, la chaîne de sauvegardes continue.
-- Code de sortie non nul si une étape échoue, locale ou distante.
+- **Client-side encryption**: the S3 provider only sees encrypted data. The key is
+  `RESTIC_PASSWORD`. **If it is lost, the backups are unrecoverable**: keep a copy
+  outside the VPS.
+- **Deduplication**: only modified blocks are sent. The dump is sent uncompressed
+  on purpose (a gzip file changes entirely every day).
+- **Rotation**: 7 daily, 4 weekly, 12 monthly by default (`BACKUP_S3_KEEP_DAILY`,
+  `_WEEKLY`, `_MONTHLY`).
+- **Verification**: `restic check` on each run.
+- The repository is initialized automatically on the first run. The **bucket**,
+  however, must be created beforehand in the provider's console (otherwise restic
+  retries for several minutes before giving up).
+- Snapshots are recorded under the fixed hostname `odoo-vps`: after a migration to
+  another server, the backup chain continues.
+- Non-zero exit code if a step fails, local or remote.
 
-Mise en place : créer un bucket et une clé d'accès chez le fournisseur,
-renseigner `RESTIC_REPOSITORY`, `AWS_DEFAULT_REGION`, `RESTIC_PASSWORD` (ex.
-`openssl rand -base64 32`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` dans
-`.env` (voir `.env.example`), puis lancer `legacy/scripts/backup.sh`.
+Setup: create a bucket and an access key with the provider, set
+`RESTIC_REPOSITORY`, `AWS_DEFAULT_REGION`, `RESTIC_PASSWORD` (e.g.
+`openssl rand -base64 32`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` in `.env`
+(see `.env.example`), then run `legacy/scripts/backup.sh`.
 
-Compatible avec tout stockage S3. Le fournisseur se choisit uniquement par
-l'endpoint et la région, sans changer de code :
+Compatible with any S3 storage. The provider is chosen only through the endpoint
+and the region, without changing any code:
 
-| Fournisseur | `RESTIC_REPOSITORY` | `AWS_DEFAULT_REGION` | Clés d'accès |
+| Provider | `RESTIC_REPOSITORY` | `AWS_DEFAULT_REGION` | Access keys |
 |---|---|---|---|
-| OVHcloud | `s3:https://s3.<région>.io.cloud.ovh.net/<bucket>/odoo-vps` | `gra`, `sbg`, `rbx`, `de`… | Public Cloud → Object Storage → Utilisateurs S3 |
-| Scaleway | `s3:https://s3.<région>.scw.cloud/<bucket>/odoo-vps` | `fr-par`, `nl-ams`, `pl-waw` | IAM → Clés API |
-| AWS S3 | `s3:https://s3.<région>.amazonaws.com/<bucket>/odoo-vps` | `eu-west-3` (Paris), `eu-central-1`… | IAM → utilisateur dédié |
+| OVHcloud | `s3:https://s3.<région>.io.cloud.ovh.net/<bucket>/odoo-vps` | `gra`, `sbg`, `rbx`, `de`… | Public Cloud → Object Storage → S3 users |
+| Scaleway | `s3:https://s3.<région>.scw.cloud/<bucket>/odoo-vps` | `fr-par`, `nl-ams`, `pl-waw` | IAM → API keys |
+| AWS S3 | `s3:https://s3.<région>.amazonaws.com/<bucket>/odoo-vps` | `eu-west-3` (Paris), `eu-central-1`… | IAM → dedicated user |
 | Hetzner | `s3:https://<région>.your-objectstorage.com/<bucket>/odoo-vps` | `fsn1`, `nbg1`, `hel1` | Console → Object Storage → S3 credentials |
 
-La région doit correspondre à celle de l'endpoint. Sinon, le fournisseur
-refuse la signature des requêtes, avec une erreur du type `region 'us-east-1'
-is wrong`. Pour la clé d'accès, se limiter à ce bucket quand le fournisseur le
-permet. Le dépôt peut changer de fournisseur : créer un nouveau dépôt ailleurs
-(un nouveau `RESTIC_REPOSITORY`) et garder l'ancien le temps que la rotation
-le rende inutile. (`restic copy` permet aussi de recopier l'historique.)
+The region must match the endpoint's region. Otherwise, the provider rejects the
+request signatures, with an error such as `region 'us-east-1' is wrong`. For the
+access key, limit it to this bucket when the provider allows it. The repository
+can change provider: create a new repository elsewhere (a new `RESTIC_REPOSITORY`)
+and keep the old one until rotation makes it useless. (`restic copy` can also copy
+the history over.)
 
-Commandes utiles :
+Useful commands:
 
 ```bash
-docker compose --profile backup run --rm backup-s3 snapshots   # lister
-docker compose --profile backup run --rm backup-s3 stats       # volume
-legacy/scripts/fetch-s3-backup.sh                                     # récupérer la dernière
+docker compose --profile backup run --rm backup-s3 snapshots   # list
+docker compose --profile backup run --rm backup-s3 stats       # storage size
+legacy/scripts/fetch-s3-backup.sh                                     # fetch the latest one
 ```
 
-`fetch-s3-backup.sh` reconstruit `backups/<horodatage>-s3/` au même format
-qu'une sauvegarde locale (`db.sql.gz` + `filestore.tar.gz`), sans toucher à
-la base ni au filestore en service. On restaure ensuite avec la procédure
-d'[INSTALL.md](INSTALL.md#migrer-les-données-dun-ancien-serveur). Pour un
-snapshot précis : `legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore>`.
+`fetch-s3-backup.sh` rebuilds `backups/<horodatage>-s3/` in the same format as a
+local backup (`db.sql.gz` + `filestore.tar.gz`), without touching the running
+database or filestore. You then restore with the procedure in
+[INSTALL.md](INSTALL.md#migrating-data-from-an-old-server). For a
+specific snapshot: `legacy/scripts/fetch-s3-backup.sh <id_db> <id_filestore>`.
 
-Limite : sur macOS (Docker Desktop), restic peut échouer à lire le filestore
-monté (`input/output error`), un problème propre au partage de fichiers de
-Docker Desktop. Sans effet sur le VPS Linux.
+Limitation: on macOS (Docker Desktop), restic may fail to read the mounted
+filestore (`input/output error`), a problem specific to Docker Desktop's file
+sharing. No effect on the Linux VPS.
 
-Limite actuelle : `pg_dumpall` sauvegarde tout le cluster PostgreSQL en un
-bloc. Quand plusieurs bases Odoo coexisteront (Phase 4), ce script devra
-probablement évoluer vers un dump par base.
+Current limitation: `pg_dumpall` backs up the whole PostgreSQL cluster as a single
+block. When multiple Odoo databases coexist (Phase 4), this script will probably
+need to evolve to one dump per database.
 
 ## Monitoring
 
@@ -360,159 +353,153 @@ probablement évoluer vers un dump par base.
 legacy/scripts/monitor.sh
 ```
 
-Vérifie disque (partition racine), RAM, charge CPU, état des conteneurs
-Docker Compose et **réponse HTTP d'Odoo** :
+Checks disk (root partition), RAM, CPU load, the state of Docker Compose
+containers and **Odoo's HTTP response**:
 
-- **en direct** (`http://127.0.0.1:8069/web/health?db_server_status=1`,
-  toujours actif) : code 200 seulement si Odoo répond **et** atteint
-  PostgreSQL. Détecte un Odoo bloqué ou en erreur alors que son conteneur
-  est « running » ;
-- **via Caddy** (`MONITOR_PUBLIC_URL`, ex. `https://comics.belspace.net`,
-  optionnel) : toute la chaîne DNS → Caddy → HTTPS → Odoo, y compris un
-  certificat expiré ou invalide.
+- **direct** (`http://127.0.0.1:8069/web/health?db_server_status=1`, always
+  active): returns 200 only if Odoo responds **and** reaches PostgreSQL. Detects an
+  Odoo that is stuck or in error while its container is "running";
+- **via Caddy** (`MONITOR_PUBLIC_URL`, e.g. `https://odoo.example.com`,
+  optional): the whole chain DNS → Caddy → HTTPS → Odoo, including an expired or
+  invalid certificate.
 
-Envoie une alerte Telegram **uniquement au changement d'état**
-(apparition d'un problème, puis résolution) — pas à chaque exécution, pour
-éviter le spam. Linux/VPS uniquement (utilise `df --output`, `/proc/loadavg`).
+Sends a Telegram alert **only on a state change** (a problem appears, then when it
+is resolved) — not on every run, to avoid spam. Linux/VPS only (uses
+`df --output`, `/proc/loadavg`).
 
-Tourne via cron toutes les 5 minutes sur le VPS :
+Runs via cron every 5 minutes on the VPS:
 
 ```
 */5 * * * * /home/odoo/apps/odoo-vps/legacy/scripts/monitor.sh >> /home/odoo/.odoo-vps-monitor.log 2>&1
 ```
 
-Variables (`.env`) : `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (voir
-ci-dessous). Optionnelles : `MONITOR_DISK_THRESHOLD` (défaut 85%),
-`MONITOR_RAM_THRESHOLD` (défaut 90%), `MONITOR_LOAD_FACTOR` (défaut 1.0 : alerte
-si la charge à 1 min dépasse cœurs × facteur), `MONITOR_PUBLIC_URL` (vide par défaut),
-`MONITOR_HTTP_TIMEOUT` (défaut 10 s).
+Variables (`.env`): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (see below).
+Optional: `MONITOR_DISK_THRESHOLD` (default 85%), `MONITOR_RAM_THRESHOLD`
+(default 90%), `MONITOR_LOAD_FACTOR` (default 1.0: alerts if the 1-minute load
+exceeds cores × factor), `MONITOR_PUBLIC_URL` (empty by default),
+`MONITOR_HTTP_TIMEOUT` (default 10 s).
 
-Pendant `legacy/scripts/update-modules.sh`, Odoo est arrêté volontairement : une
-alerte, puis sa résolution, sont donc normales si le cron tombe pendant la
-mise à jour.
+During `legacy/scripts/update-modules.sh`, Odoo is stopped on purpose: an alert,
+followed by its resolution, is therefore normal if the cron runs during the update.
 
-Piège rencontré et corrigé : `awk` (gawk, sur Ubuntu) refuse `load` comme nom
-de variable (`-v load=...`), c'est un mot réservé — utiliser un autre nom
-(`l`, `c`).
+Pitfall encountered and fixed: `awk` (gawk, on Ubuntu) refuses `load` as a
+variable name (`-v load=...`), it is a reserved word — use another name (`l`, `c`).
 
-Limite volontaire : ceci surveille le VPS **depuis lui-même** — si le VPS est
-complètement injoignable (réseau coupé, VPS arrêté), ce script ne peut pas
-le détecter ni alerter. C'est le rôle d'un service de monitoring externe :
-créer un compte gratuit sur [UptimeRobot](https://uptimerobot.com) (ou
-équivalent), ajouter un monitor HTTP(S) sur `https://comics.belspace.net`, et
-configurer les Alert Contacts Telegram + Email dans leur interface — aucune
-configuration côté VPS nécessaire. Pas encore fait à ce jour, à faire à part.
+Deliberate limitation: this monitors the VPS **from itself** — if the VPS is
+completely unreachable (network cut, VPS stopped), this script can neither detect
+it nor send an alert. That is the role of an external monitoring service: create a
+free account on [UptimeRobot](https://uptimerobot.com) (or equivalent), add an
+HTTP(S) monitor on `https://odoo.example.com`, and configure the Telegram and
+Email Alert Contacts in their interface — no configuration on the VPS side is
+needed. Not done yet; to be handled separately.
 
-### Obtenir le bot Telegram et le chat ID
+### Getting the Telegram bot and chat ID
 
-Utiliser un bot dédié à ce projet.
+Use a bot dedicated to this project.
 
-1. **Créer le bot** : dans Telegram, ouvrir
-   [@BotFather](https://t.me/BotFather), envoyer `/newbot`, puis choisir un
-   nom et un identifiant (qui doit finir par `bot`). BotFather répond avec le
-   **token** (`123456789:AA...`) : c'est `TELEGRAM_BOT_TOKEN`. Guide officiel :
+1. **Create the bot**: in Telegram, open
+   [@BotFather](https://t.me/BotFather), send `/newbot`, then choose a name and an
+   identifier (which must end with `bot`). BotFather replies with the **token**
+   (`123456789:AA...`): that is `TELEGRAM_BOT_TOKEN`. Official guide:
    [Obtain your bot token](https://core.telegram.org/bots/tutorial#obtain-your-bot-token).
-2. **Démarrer la conversation** : ouvrir le bot (lien `t.me/<identifiant>`
-   donné par BotFather) et lui envoyer un message quelconque. Sans ça, il n'a
-   pas le droit de t'écrire.
-3. **Récupérer le chat ID** : ouvrir dans un navigateur
-   `https://api.telegram.org/bot<TOKEN>/getUpdates` (remplacer `<TOKEN>`). Le
-   nombre affiché dans `"chat":{"id":...}` est `TELEGRAM_CHAT_ID`. Si la
-   réponse est vide (`"result":[]`), renvoyer un message au bot et
-   recharger la page. Pour un **groupe**, ajouter le bot au groupe, y écrire
-   un message : l'ID commence alors par `-`.
-4. **Tester** :
+2. **Start the conversation**: open the bot (the `t.me/<identifier>` link given by
+   BotFather) and send it any message. Without this, it is not allowed to write to
+   you.
+3. **Get the chat ID**: open in a browser
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` (replace `<TOKEN>`). The number
+   shown in `"chat":{"id":...}` is `TELEGRAM_CHAT_ID`. If the response is empty
+   (`"result":[]`), send a message to the bot and reload the page. For a **group**,
+   add the bot to the group and write a message there: the ID then starts with `-`.
+4. **Test**:
 
    ```bash
    curl -s "https://api.telegram.org/bot<TOKEN>/sendMessage" \
      --data-urlencode "chat_id=<CHAT_ID>" --data-urlencode "text=test odoo-vps"
    ```
 
-Le token donne le contrôle du bot : il reste uniquement dans `.env`, jamais
-dans le dépôt. S'il fuit, BotFather permet de le régénérer (`/revoke`).
+The token gives control of the bot: it stays only in `.env`, never in the
+repository. If it leaks, BotFather lets you regenerate it (`/revoke`).
 
-## Provisioning du VPS (Phase 1)
+## VPS provisioning (Phase 1)
 
 ```bash
 ssh root@<ip> 'bash -s' -- <nom_utilisateur> < legacy/scripts/bootstrap.sh
 ```
 
-A exécuter une seule fois, en root, sur un VPS Ubuntu 24.04 neuf. Met à jour
-le système, crée un utilisateur d'administration (sudo + groupe docker, clé
-SSH copiée depuis `root`), installe Docker + Docker Compose, configure UFW
-(SSH, 80, 443 uniquement) et active Fail2ban sur SSH. Idempotent : peut être
-relancé sans effet de bord.
+To be run only once, as root, on a fresh Ubuntu 24.04 VPS. Updates the system,
+creates an administration user (sudo + docker group, SSH key copied from `root`),
+installs Docker + Docker Compose, configures UFW (SSH, 80, 443 only) and enables
+Fail2ban on SSH. Idempotent: can be re-run without side effects.
 
-Validé sur le VPS réel (Hetzner, Ubuntu 24.04).
+Validated on the real VPS (Hetzner, Ubuntu 24.04).
 
-Volontairement séparé du déploiement (voir ci-dessous) : ce script tourne en
-`root` sur un VPS où rien n'est encore cloné, l'autre tourne en tant
-qu'utilisateur applicatif dans le dépôt.
+Deliberately separate from the deployment (see below): this script runs as `root`
+on a VPS where nothing is cloned yet, whereas the other one runs as the
+application user inside the repository.
 
-## Déploiement sur le VPS
+## Deployment on the VPS
 
-Le dépôt est privé sur GitHub (`guepe/odoo-vps`). Le VPS y accède en lecture
-via une deploy key dédiée (générée sur le VPS, clé privée jamais sortie du
-serveur), sous l'alias SSH `github.com-odoo-vps` dans `~/.ssh/config`.
+The repository is private on GitHub (`guepe/odoo-vps`). The VPS reads it via a
+dedicated deploy key (generated on the VPS, private key never leaving the server),
+under the SSH alias `github.com-odoo-vps` in `~/.ssh/config`.
 
 ```bash
-# sur le VPS, première fois seulement
+# on the VPS, first time only
 git clone git@github.com-odoo-vps:guepe/odoo-vps.git ~/apps/odoo-vps
 cd ~/apps/odoo-vps
-legacy/scripts/deploy.sh   # génère les secrets, démarre la stack, initialise la base
+legacy/scripts/deploy.sh   # generates the secrets, starts the stack, initializes the database
 ```
 
-## Déploiement automatique (CI/CD)
+## Automatic deployment (CI/CD)
 
-Chaque push sur `main` déclenchait [deploy.yml.disabled](deploy.yml.disabled)
-(workflow **désactivé**, rangé ici ; pour le réactiver, le copier en
-`.github/workflows/deploy.yml`) :
-GitHub Actions se connecte en SSH au VPS et lance `git pull && legacy/scripts/deploy.sh`.
+Every push to `main` used to trigger [deploy.yml.disabled](deploy.yml.disabled)
+(workflow **disabled**, stored here; to re-enable it, copy it to
+`.github/workflows/deploy.yml`): GitHub Actions connects via SSH to the VPS and
+runs `git pull && legacy/scripts/deploy.sh`.
 
-Sécurité : la clé SSH utilisée par l'Action est dédiée et restreinte côté VPS.
-Dans `~/.ssh/authorized_keys` de l'utilisateur `odoo`, l'option `command=`
-force l'exécution de `git pull && legacy/scripts/deploy.sh` **quelle que soit la
-commande demandée par le client** (`no-pty`, `no-port-forwarding`,
-`no-X11-forwarding`, `no-agent-forwarding` en plus) : même si le secret GitHub
-`VPS_SSH_KEY` fuitait, il ne donnerait accès à rien d'autre qu'à relancer ce
-déploiement précis — pas de shell libre sur le VPS.
+Security: the SSH key used by the Action is dedicated and restricted on the VPS
+side. In the `~/.ssh/authorized_keys` of the `odoo` user, the `command=` option
+forces the execution of `git pull && legacy/scripts/deploy.sh` **whatever command
+the client requests** (plus `no-pty`, `no-port-forwarding`, `no-X11-forwarding`,
+`no-agent-forwarding`): even if the GitHub secret `VPS_SSH_KEY` leaked, it would
+give access to nothing other than re-running this specific deployment — no free
+shell on the VPS.
 
-Secrets du dépôt GitHub (`guepe/odoo-vps`) : `VPS_HOST`, `VPS_USER`,
-`VPS_SSH_KEY`. La clé privée n'existe que dans ces secrets et dans
-`authorized_keys` sur le VPS — jamais dans le dépôt ni ailleurs en clair.
+GitHub repository secrets (`guepe/odoo-vps`): `VPS_HOST`, `VPS_USER`,
+`VPS_SSH_KEY`. The private key exists only in these secrets and in
+`authorized_keys` on the VPS — never in the repository or anywhere else in plain
+text.
 
-Déclenchement manuel possible aussi (`workflow_dispatch`), depuis l'onglet
-Actions du dépôt ou `gh workflow run deploy.yml`.
+Manual triggering is also possible (`workflow_dispatch`), from the repository's
+Actions tab or with `gh workflow run deploy.yml`.
 
-## Statut
+## Status
 
-Stack (Odoo 19 + PostgreSQL 16 + Caddy) **déployée et fonctionnelle sur le
-VPS réel**, accessible publiquement en HTTPS sur `https://comics.belspace.net`
-(certificat Let's Encrypt valide, renouvellement automatique par Caddy,
-redirection `http → https` automatique), avec sa base "odoo" déjà créée et
-initialisée : l'URL va directement à l'écran de connexion, plus de sélecteur
-de bases. Chaque push sur `main` déploie automatiquement (GitHub Actions).
-Provisioning (Phase 1) validé en conditions réelles. Dépôt GitHub privé en
-place avec deploy key.
+Stack (Odoo 19 + PostgreSQL 16 + Caddy) **deployed and working on the real VPS**,
+publicly reachable over HTTPS at `https://odoo.example.com` (valid Let's
+Encrypt certificate, automatic renewal by Caddy, automatic `http → https`
+redirect), with its "odoo" database already created and initialized: the URL goes
+directly to the login screen, with no database selector. Every push to `main`
+deploys automatically (GitHub Actions). Provisioning (Phase 1) validated in real
+conditions. Private GitHub repository in place with a deploy key.
 
-Sauvegardes : le script (`legacy/scripts/backup.sh`) existe et est testé (copie S3
-via restic testée contre un serveur S3 local, pas encore contre un vrai
-fournisseur), mais sa
-planification (cron sur le VPS) est volontairement mise en pause — à
-reprendre plus tard avec une approche plus robuste qu'un simple cron.
+Backups: the script (`legacy/scripts/backup.sh`) exists and is tested (S3 copy via
+restic tested against a local S3 server, not yet against a real provider), but its
+scheduling (cron on the VPS) is deliberately on hold — to be resumed later with a
+more robust approach than a simple cron.
 
-Monitoring : disque/RAM/CPU/conteneurs surveillés depuis le VPS via cron +
-alertes Telegram, validé en conditions réelles. Monitoring externe (uptime,
-via UptimeRobot ou équivalent) pas encore mis en place.
+Monitoring: disk/RAM/CPU/containers monitored from the VPS via cron + Telegram
+alerts, validated in real conditions. External monitoring (uptime, via UptimeRobot
+or equivalent) not set up yet.
 
-Voir la roadmap dans
+See the roadmap in
 [Instructions-Projet-Odoo-VPS.md](Instructions-Projet-Odoo-VPS.md#roadmap).
 
-## Principes
+## Principles
 
-- Toute la configuration est versionnée dans Git (`addons/`, `config/`, `scripts/`, `compose.yaml`, `.env.example`).
-- Les données PostgreSQL et le filestore restent hors Git.
-- Déploiement via Docker Compose.
-- Sauvegardes automatiques.
-- HTTPS automatique avec Caddy.
-- Un domaine ou sous-domaine par instance.
+- All configuration is versioned in Git (`addons/`, `config/`, `scripts/`, `compose.yaml`, `.env.example`).
+- PostgreSQL data and the filestore stay out of Git.
+- Deployment via Docker Compose.
+- Automatic backups.
+- Automatic HTTPS with Caddy.
+- One domain or subdomain per instance.

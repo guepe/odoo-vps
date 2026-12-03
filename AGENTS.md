@@ -23,6 +23,7 @@ Créer une plateforme Odoo Community auto-hébergée.
 
 - ne jamais casser la compatibilité
 - documenter chaque fonctionnalité
+- documentation en anglais d'abord (`X.md`), traduction française à côté (`X.fr.md`)
 - un commit = une fonctionnalité
 - privilégier la simplicité
 - scripts idempotents

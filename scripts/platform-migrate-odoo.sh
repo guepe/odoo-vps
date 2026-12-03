@@ -8,7 +8,7 @@ set -euo pipefail
 # données copiées à l'identique, aucun build, pull, -i ou -u. La source n'est
 # jamais modifiée (copie, pas déplacement) : elle reste le point de retour.
 #
-# Phases, à lancer dans l'ordre (voir platform/README.md, « Déplacement Odoo ») :
+# Phases, à lancer dans l'ordre (voir platform/README.fr.md, « Déplacement Odoo ») :
 #   inventory   <ancien> <racine>  source en marche : relève images, versions,
 #                                  modules installés ; fige ODOO_IMAGE et
 #                                  POSTGRES_IMAGE (IDs exacts) dans la cible
