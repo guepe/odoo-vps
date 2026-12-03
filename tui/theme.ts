@@ -1,3 +1,5 @@
+import { t } from "./i18n"
+
 // Palettes de l'écran : sombre (par défaut) et clair.
 export type ThemeName = "sombre" | "clair"
 
@@ -55,6 +57,11 @@ export const THEMES: Record<ThemeName, Theme> = {
 
 export function autreTheme(n: ThemeName): ThemeName {
   return n === "sombre" ? "clair" : "sombre"
+}
+
+// Nom affiché du thème ; les identifiants internes restent sombre / clair.
+export function nomTheme(n: ThemeName): string {
+  return t(n === "sombre" ? "theme.sombre" : "theme.clair")
 }
 
 // Luminance relative et rapport de contraste WCAG entre deux couleurs « #rrggbb ».

@@ -3,6 +3,8 @@
 // et stop restent à la ligne de commande. Seule écriture possible : la ligne que
 // `verify` ajoute au journal de reprise (backups/restore-runs.log).
 
+import { t } from "./i18n"
+
 export type ActionId = "check" | "list" | "images" | "plan" | "verify" | "tests" | "reprise"
 
 export type Composant = "tous" | "socle" | "couchdb" | "odoo" | "wordpress"
@@ -31,6 +33,8 @@ export interface Action {
   label: string
   // Un caractère Unicode courant (largeur 1) : seul visible quand le menu est replié.
   icone: string
+  // Identifiant stable du groupe (pour les comparaisons) et son titre traduit.
+  groupeId: "configuration" | "s3" | "reprise" | "journaux"
   // Titre sous lequel l'action est rangée dans le menu (actions consécutives).
   groupe: string
   // Un script du dépôt, ou la lecture d'un fichier (journal des tests).
@@ -47,30 +51,58 @@ const composantsVerify = (s: Selection) =>
   s.composant === "tous" || s.composant === "socle" ? `odoo,couchdb,wordpress:${s.site}` : nomComposant(s)
 
 export const ACTIONS: Action[] = [
-  { id: "check", label: "Vérifier la configuration", icone: "✓", groupe: "Configuration", type: "script", script: "check-platform.sh", argv: (p) => [p.racine] },
+  {
+    id: "check",
+    get label() {
+      return t("action.check")
+    },
+    icone: "✓",
+    groupeId: "configuration",
+    get groupe() {
+      return t("groupe.configuration")
+    },
+    type: "script",
+    script: "check-platform.sh",
+    argv: (p) => [p.racine],
+  },
   {
     id: "list",
-    label: "Lister les sauvegardes S3",
+    get label() {
+      return t("action.list")
+    },
     icone: "≡",
-    groupe: "Sauvegardes S3",
+    groupeId: "s3",
+    get groupe() {
+      return t("groupe.s3")
+    },
     type: "script",
     script: "platform-fetch.sh",
     argv: (p) => [p.racine, "list"],
   },
   {
     id: "images",
-    label: "Lister les images sauvegardées",
+    get label() {
+      return t("action.images")
+    },
     icone: "▣",
-    groupe: "Sauvegardes S3",
+    groupeId: "s3",
+    get groupe() {
+      return t("groupe.s3")
+    },
     type: "script",
     script: "platform-fetch.sh",
     argv: (p) => [p.racine, "list-images"],
   },
   {
     id: "plan",
-    label: "Afficher un plan de restauration",
+    get label() {
+      return t("action.plan")
+    },
     icone: "◇",
-    groupe: "Reprise",
+    groupeId: "reprise",
+    get groupe() {
+      return t("groupe.reprise")
+    },
     type: "script",
     script: "platform-restore.sh",
     argv: (p, s) => [p.racinePlan, "plan", p.ensemble, ...(s.composant === "tous" ? [] : ["--only", nomComposant(s)])],
@@ -78,18 +110,28 @@ export const ACTIONS: Action[] = [
   {
     // Contrôle les services démarrés de la plateforme (racine), pas la racine de plan.
     id: "verify",
-    label: "Vérifier les services démarrés",
+    get label() {
+      return t("action.verify")
+    },
     icone: "◉",
-    groupe: "Reprise",
+    groupeId: "reprise",
+    get groupe() {
+      return t("groupe.reprise")
+    },
     type: "script",
     script: "platform-restore.sh",
     argv: (p, s) => [p.racine, "verify", p.ensemble, "--only", composantsVerify(s)],
   },
   {
     id: "tests",
-    label: "Journal des tests de restauration",
+    get label() {
+      return t("action.tests")
+    },
     icone: "▤",
-    groupe: "Journaux",
+    groupeId: "journaux",
+    get groupe() {
+      return t("groupe.journaux")
+    },
     type: "fichier",
     script: "",
     argv: () => [],
@@ -97,9 +139,14 @@ export const ACTIONS: Action[] = [
   },
   {
     id: "reprise",
-    label: "Journal de reprise",
+    get label() {
+      return t("action.reprise")
+    },
     icone: "↻",
-    groupe: "Journaux",
+    groupeId: "journaux",
+    get groupe() {
+      return t("groupe.journaux")
+    },
     type: "fichier",
     script: "",
     argv: () => [],
@@ -119,7 +166,7 @@ export function assertLectureSeule(argv: readonly string[]): void {
   for (const a of argv) {
     for (const interdit of INTERDITS) {
       if (a === interdit || a.startsWith(interdit + "=")) {
-        throw new Error(`argument interdit dans l'interface : ${interdit}`)
+        throw new Error(t("action.interdit", { arg: interdit }))
       }
     }
   }
@@ -131,6 +178,6 @@ const MODELE: Profile = { nom: "", racine: "<racine>", racinePlan: "<racine>", s
 export function commandeTexte(a: Action, p?: Profile, s?: Selection): string {
   const prof = p ?? MODELE
   const sel = s ?? { site: "<site>", composant: p ? "tous" : "wordpress" }
-  if (a.type === "fichier") return `lecture de ${a.fichier!(prof)} (dernières lignes)`
+  if (a.type === "fichier") return t("action.lecture", { fichier: a.fichier!(prof) })
   return ["scripts/" + a.script, ...a.argv(prof, sel)].join(" ")
 }

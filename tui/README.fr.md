@@ -36,6 +36,26 @@ bun install
 bun run demo            # mode DÉMO
 ```
 
+### Langue
+
+La langue se choisit avec la variable d'environnement `ODOO_VPS_LANG` (`fr` ou `en`,
+insensible à la casse), lue une fois au démarrage. Absente ou avec une valeur
+inconnue, l'interface est en français : l'existant ne change pas. Elle couvre
+l'interface, les libellés, les verdicts et les erreurs, y compris la sous-commande
+`init`.
+
+```bash
+ODOO_VPS_LANG=en bun run demo
+ODOO_VPS_LANG=en bun run start --profile staging
+ODOO_VPS_LANG=en ./odoo-vps-tui-linux-x64 --profile staging
+```
+
+Pas encore traduit : les scripts du dépôt (`scripts/*.sh`) restent en français, et
+leur sortie, affichée telle quelle dans le journal, le reste même avec
+`ODOO_VPS_LANG=en`. Le mode démo imite cette sortie : ses lignes restent donc aussi
+en français. La traduction des scripts est une étape ultérieure, avec la même
+variable.
+
 ### Mode réel (VM de test ou staging)
 
 ```bash
@@ -116,6 +136,9 @@ sur la VM de test (Ubuntu 24.04).
 | `q` ou `Ctrl+C` | quitter (interrompt l'action en cours) |
 
 ## L'écran
+
+> L'interface existe en français (défaut) et en anglais, voir [Langue](#langue).
+> Les libellés cités ici sont les français ; en anglais, ils se lisent autrement.
 
 - **Synthèse** : écran d'ouverture (première entrée du menu, icône ◈). Une ligne par
   action avec son dernier résultat de la session (ok, avertissements, échec,
@@ -200,6 +223,9 @@ bun run typecheck
 | `S3 non configuré` | `<racine>/secrets/backup/restic_repository` absent | Ajouter les secrets de sauvegarde à cette racine (à la main, ce sont des secrets). |
 | `NON PRÊT` sur un site déjà présent | `racinePlan` n'est pas vierge | Utiliser une racine vierge : c'est voulu. |
 | Lignes du journal sur fond clair, ou dernière ligne coupée | Terminal à couleurs limitées ou trop court | Vérifier `echo $TERM` (256 couleurs ou plus attendu) et agrandir la fenêtre. |
+
+Les messages de scripts cités ci-dessus (`aucun ensemble…`, `NON PRÊT`…) sont
+affichés en français par les scripts, quelle que soit la langue de l'interface.
 
 ## Fichiers
 
