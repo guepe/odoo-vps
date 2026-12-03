@@ -233,7 +233,7 @@ addons), puis `wordpress:<site>` (base et utilisateur du site dans la MariaDB co
 scripts/platform-restore.sh <racine> plan  latest|<identifiant>|<chemin> [--only socle,couchdb,odoo,wordpress:<site>]
 scripts/platform-restore.sh <racine> apply <identifiant> --only socle,couchdb,odoo,wordpress:<site> --confirm=<identifiant> [--pull-images]
 scripts/platform-restore.sh <racine> start <identifiant> --only odoo,couchdb,wordpress:<site> --confirm=<identifiant>
-scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>
+scripts/platform-restore.sh <racine> verify <identifiant> --only odoo,couchdb,wordpress:<site>[,caddy]
 ```
 
 `plan` est en **lecture seule** : il vérifie les empreintes, la complétude d'après
@@ -316,9 +316,12 @@ WordPress `wp-login.php` à 200 (domaine du site en `Host`, `X-Forwarded-Proto: 
 CouchDB `/_up` à 200 ou 401 (401 : administrateur de la production restauré, accès
 anonyme refusé). Jusqu'à 15 essais espacés de 2 s par requête ; sautée si les
 conteneurs ne tournent pas. Tous les composants sont contrôlés, code de sortie 1 au
-moindre échec. Limites : les identifiants CouchDB restaurés sont hachés, la
-synchronisation Obsidian reste à essayer à la main ; Caddy, DNS et certificats ne sont
-pas vérifiés.
+moindre échec. Avec `--only caddy` : Caddy tourne, puis chaque domaine du `Caddyfile` et de
+`sites/*.caddy` est appelé en HTTPS par la même sonde, connectée à l'adresse du
+conteneur Caddy (nom de site conservé) ; chemin selon le service derrière (`/web/login`
+Odoo, `/wp-login.php` WordPress, `/_up` CouchDB, `/` sinon : toute réponse sans erreur).
+Limites : les identifiants CouchDB restaurés sont hachés, la synchronisation Obsidian
+reste à essayer à la main ; la sonde ne contrôle pas le certificat et contourne le DNS.
 
 ## `platform-monitor.sh`
 

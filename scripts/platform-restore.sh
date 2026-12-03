@@ -37,8 +37,12 @@ set -euo pipefail
 #          une requête HTTP par composant (Odoo /web/health et /web/login,
 #          WordPress wp-login.php, CouchDB /_up : 200 ou 401), par une sonde sur le
 #          réseau Docker (ni Caddy, ni DNS). Exige --only (odoo, couchdb,
-#          wordpress:<site>), ne modifie rien (seul le journal), code 1 au moindre
-#          échec. Caddy, DNS et certificats ne sont pas vérifiés.
+#          wordpress:<site>, caddy), ne modifie rien (seul le journal), code 1 au moindre
+#          échec. Avec caddy : Caddy en marche, puis chaque domaine du Caddyfile et de
+#          sites/*.caddy est appelé en HTTPS par la même sonde, connectée à l'adresse du
+#          conteneur Caddy (nom de site conservé) : chemin d'après le service derrière
+#          (odoo-app /web/login, wp-<site> /wp-login.php, couchdb-app /_up, autre : toute
+#          réponse sans erreur). Le certificat n'est pas contrôlé et le DNS est contourné.
 #
 # Usage :
 #   scripts/platform-restore.sh <racine> plan  <latest|identifiant|chemin> [--only c1,c2]
@@ -137,6 +141,28 @@ start_component_restored() {
 }
 start_running() {
 	docker ps --filter "name=^$1" --format '{{.Names}}' | tr '\n' ' '
+}
+# Routes de Caddy : « domaine service » par ligne (service : hôte du premier reverse_proxy du
+# bloc, « - » si aucun). Adresses sans nom (:80), jokers et snippets ignorés.
+caddy_routes() {
+	awk '
+		/^[^ \t#}({]/ && /\{[ \t]*$/ {
+			ligne = $0; sub(/[ \t]*\{[ \t]*$/, "", ligne); gsub(/,[ \t]*/, " ", ligne)
+			n = split(ligne, adr, " "); amont = ""; dedans = 1; next
+		}
+		dedans && amont == "" && /^[ \t]*reverse_proxy[ \t]/ {
+			t = $2; if (t ~ /^[\/*]/) t = $3
+			sub(/^[a-z]+:\/\//, "", t); sub(/:.*/, "", t); amont = t; next
+		}
+		dedans && /^\}/ {
+			for (i = 1; i <= n; i++) {
+				a = adr[i]; sub(/^https?:\/\//, "", a); sub(/:[0-9]+$/, "", a)
+				if (a == "" || a ~ /^:/ || a ~ /\*/) continue
+				print a, (amont == "" ? "-" : amont)
+			}
+			dedans = 0
+		}
+	' "${ROOT}/caddy/Caddyfile" "${ROOT}"/caddy/sites/*.caddy 2> /dev/null || true
 }
 # Domaines servis par Caddy : adresses de site (lignes « adresse {  ») du Caddyfile et de sites/*.caddy.
 caddy_domains() {
@@ -286,10 +312,50 @@ verify_http() {
 	done
 	verify_problem "${label} : HTTP ${code} (attendu : ${accepted})"
 }
+# verify_https <libellé> <domaine> <chemin> <codes acceptés> <adresse de Caddy> : comme verify_http,
+# mais en HTTPS vers Caddy. Le nom de site reste celui du domaine (SNI, Host) ; seule l'adresse
+# est imposée, ce qui contourne le DNS. Certificat non contrôlé (autorité interne en essai).
+verify_https() {
+	local label="$1" domain="$2" path="$3" accepted="$4" ip="$5" code="" attempt
+	for attempt in $(seq 1 15); do
+		code="$(docker run --rm --pull never --network odoo-vps-proxy --add-host "${domain}:${ip}" --entrypoint wget "$(env_var CADDY_IMAGE)" \
+			-q -S -O /dev/null -T 10 --no-check-certificate "https://${domain}${path}" 2>&1 | awk '/^  HTTP\//{code=$2} END{print code+0}' || true)"
+		case " ${accepted} " in
+			*" ${code} "*) log "${label} : HTTP ${code}"; return 0 ;;
+		esac
+		sleep "${VERIFY_RETRY_DELAY:-2}"
+	done
+	verify_problem "${label} : HTTP ${code} (attendu : ${accepted})"
+}
+verify_caddy() {
+	local container ip routes domain upstream path accepted
+	verify_running "Caddy" odoo-vps-caddy- || return 0
+	routes="$(caddy_routes)"
+	if [[ -z "${routes}" ]]; then
+		verify_problem "Caddy : aucun domaine à contrôler dans ${ROOT}/caddy/Caddyfile ni sites/*.caddy"
+		return 0
+	fi
+	container="$(docker ps --filter "name=^odoo-vps-caddy-" --format '{{.Names}}' | head -n 1)"
+	ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "odoo-vps-proxy").IPAddress}}' "${container}" 2> /dev/null || true)"
+	if [[ -z "${ip}" ]]; then
+		verify_problem "Caddy : adresse de ${container} introuvable sur le réseau odoo-vps-proxy"
+		return 0
+	fi
+	while read -r domain upstream; do
+		case "${upstream}" in
+			odoo-app) path="/web/login"; accepted="200" ;;
+			wp-*) path="/wp-login.php"; accepted="200" ;;
+			couchdb-app) path="/_up"; accepted="200 401" ;;
+			*) path="/"; accepted="200 204 301 302 303 307 308 401 403 404" ;;
+		esac
+		verify_https "Caddy ${domain} ${path}" "${domain}" "${path}" "${accepted}" "${ip}"
+	done <<< "${routes}"
+}
 verify_component() {
 	local comp="$1" site domain
 	COMP_OK=1
 	case "${comp}" in
+		caddy) verify_caddy ;;
 		odoo)
 			verify_running "Odoo" odoo-vps-odoo- && {
 				verify_http "Odoo /web/health" "http://odoo-app:8069/web/health?db_server_status=1" 200
@@ -319,14 +385,14 @@ verify_component() {
 }
 phase_verify() {
 	local comp failed=0
-	[[ -n "${ONLY}" ]] || die "--only obligatoire avec verify (composants : odoo, couchdb, wordpress:<site>)"
+	[[ -n "${ONLY}" ]] || die "--only obligatoire avec verify (composants : odoo, couchdb, wordpress:<site>, caddy)"
 	require_docker
 	[[ -n "$(env_var CADDY_IMAGE)" ]] || die "CADDY_IMAGE absent du .env : la sonde HTTP en a besoin"
 	for comp in ${ONLY//,/ }; do
 		case "${comp}" in
-			odoo | couchdb) ;;
+			odoo | couchdb | caddy) ;;
 			wordpress:?*) [[ -f "$(site_env "${comp#wordpress:}")" ]] || die "site WordPress ${comp#wordpress:} absent (${ROOT}/wordpress/${comp#wordpress:}/site.env)" ;;
-			*) die "composant inconnu : ${comp} (vérifiables : odoo, couchdb, wordpress:<site>)" ;;
+			*) die "composant inconnu : ${comp} (vérifiables : odoo, couchdb, wordpress:<site>, caddy)" ;;
 		esac
 	done
 	for comp in ${ONLY//,/ }; do
@@ -335,7 +401,11 @@ phase_verify() {
 		[[ "${COMP_OK}" -eq 1 ]] || failed=$((failed + 1))
 	done
 	if [[ "${failed}" -eq 0 ]]; then
-		log "tout est conforme : conteneurs en marche, services qui répondent (Caddy, DNS et certificats non vérifiés)"
+		if [[ ",${ONLY}," == *,caddy,* ]]; then
+			log "tout est conforme : conteneurs en marche, services qui répondent, Caddy route chaque domaine (certificat non contrôlé, DNS contourné)"
+		else
+			log "tout est conforme : conteneurs en marche, services qui répondent (Caddy, DNS et certificats non vérifiés)"
+		fi
 	else
 		log "${failed} composant(s) en échec"
 		return 1

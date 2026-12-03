@@ -20,7 +20,8 @@ Compose 5.8.1), then what remains to be done.
 | Actually restore WordPress into the root | tested (`apply --only wordpress:<site>`: 40 tables and `siteurl` checked, then moved into place; a real MariaDB reopens the placed folder) |
 | Start the services (MariaDB, WordPress, Odoo, CouchDB) | tested (`start`: healthy containers, Odoo `/web/health` at 200) |
 | Check that the services answer (`verify`) | tested (containers healthy, Odoo, WordPress and CouchDB answer, through the Docker network) |
-| Caddy and HTTPS, DNS cutover | **not done** |
+| Start Caddy as a local trial (`--local-tls`) and check each domain (`verify --only caddy`) | coded and tested with a fake Docker, **not yet tried on the VM** |
+| Real certificates, DNS cutover | **not done** |
 
 At this point the procedure restores a set and starts the services, **without
 Caddy**: the services run and answer, but are not exposed to the public yet.
@@ -287,10 +288,23 @@ Odoo, code 1.
 
 **What `verify` does not prove.** CouchDB answers 401 because the production
 administrator is restored: the password is hashed, `verify` cannot log in, so it does
-not prove that the Obsidian notes synchronise (to try by hand from Obsidian). Caddy,
-DNS and certificates are not checked.
+not prove that the Obsidian notes synchronise (to try by hand from Obsidian). Without
+`caddy` in `--only`, Caddy, DNS and certificates are not checked.
+
+**`verify` with `caddy`** (after `start --only caddy --local-tls`, see step 10):
+`--only caddy` checks that Caddy runs, then calls **every domain** of the `Caddyfile`
+and `sites/*.caddy` over HTTPS with the same probe, connected to the Caddy container's
+address on the `odoo-vps-proxy` network (the site name stays the domain: SNI and
+`Host`). Path depends on the service behind the domain: `/web/login` (Odoo),
+`/wp-login.php` (WordPress), `/_up` (CouchDB, 200 or 401), `/` otherwise (any non-error
+answer). A 502 or 503 means Caddy is there but cannot reach its service. What this
+proves: Caddy starts with the restored Caddyfile, serves TLS and routes each domain to
+the right service. What it does **not** prove: the probe does not check the certificate
+(internal CA in a trial) and bypasses DNS; nor public resolution, real certificates, or
+ports 80/443 open from the Internet.
 
 ## What remains
-- Caddy and HTTPS, then DNS. On a test server, neutralise the production domains
-  before starting Caddy.
+- Try `start --only caddy --local-tls` then `verify --only caddy` on the VM
+  (`local_certs` in the global block, the Caddy image's HTTPS probe).
+- Real certificates and DNS switch: to be done in a real recovery (`--certificats-reels`).
 - A complete timed recovery, up to service restored, has not been performed.

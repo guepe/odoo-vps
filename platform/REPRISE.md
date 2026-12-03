@@ -20,7 +20,8 @@ Ubuntu 24.04 (x86_64, Docker 29.10.1, Compose 5.8.1), puis ce qui reste à faire
 | Restaurer réellement WordPress dans la racine | testé (`apply --only wordpress:<site>` : 40 tables et `siteurl` contrôlés, puis déplacés en place ; un vrai MariaDB rouvre le dossier posé) |
 | Démarrer les services (MariaDB, WordPress, Odoo, CouchDB) | testé (`start` : conteneurs sains, Odoo `/web/health` à 200) |
 | Contrôler que les services répondent (`verify`) | testé (conteneurs sains, Odoo, WordPress et CouchDB répondent, par le réseau Docker) |
-| Caddy et HTTPS, bascule DNS | **non fait** |
+| Démarrer Caddy en essai local (`--local-tls`) et contrôler chaque domaine (`verify --only caddy`) | codé et testé avec un faux Docker, **pas encore essayé sur la VM** |
+| Vrais certificats, bascule DNS | **non fait** |
 
 À ce stade, la procédure restaure un ensemble et démarre les services, **sans
 Caddy** : les services tournent et répondent, mais ne sont pas encore exposés au public.
@@ -296,9 +297,23 @@ Odoo, code 1.
 **Ce que `verify` ne prouve pas.** CouchDB répond 401 parce que l'administrateur de
 la production est restauré : le mot de passe est haché, `verify` ne peut pas se
 connecter, donc ne prouve pas que les notes Obsidian se synchronisent (à essayer à la
-main depuis Obsidian). Caddy, le DNS et les certificats ne sont pas vérifiés.
+main depuis Obsidian). Sans `caddy` dans `--only`, Caddy, le DNS et les certificats ne
+sont pas vérifiés.
+
+**`verify` avec `caddy`** (après `start --only caddy --local-tls`, voir étape 10) :
+`--only caddy` contrôle que Caddy tourne, puis appelle **chaque domaine** du `Caddyfile`
+et de `sites/*.caddy` en HTTPS avec la même sonde, connectée à l'adresse du conteneur
+Caddy sur le réseau `odoo-vps-proxy` (le nom de site reste celui du domaine : SNI et
+`Host`). Chemin selon le service derrière le domaine : `/web/login` (Odoo), `/wp-login.php`
+(WordPress), `/_up` (CouchDB, 200 ou 401), `/` sinon (toute réponse sans erreur). Une
+réponse 502 ou 503 signale que Caddy est là mais ne joint pas son service. Ce que cela
+prouve : Caddy démarre avec le Caddyfile restauré, il sert du TLS et route chaque domaine
+vers le bon service. Ce que cela **ne prouve pas** : la sonde ne contrôle pas le
+certificat (autorité interne en essai) et contourne le DNS ; ni la résolution publique,
+ni les vrais certificats, ni l'ouverture des ports 80/443 depuis Internet.
 
 ## Ce qui reste à faire
-- Caddy et HTTPS, puis DNS. Sur un serveur de test, neutraliser les domaines
-  de production avant de démarrer Caddy.
+- Essayer `start --only caddy --local-tls` puis `verify --only caddy` sur la VM
+  (`local_certs` dans le bloc global, sonde HTTPS de l'image Caddy).
+- Vrais certificats et bascule DNS : à faire lors d'une vraie reprise (`--certificats-reels`).
 - Une reprise complète chronométrée, jusqu'au service rendu, n'a pas été réalisée.
