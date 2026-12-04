@@ -39,22 +39,12 @@ l'existant ne change pas. Mécanisme : la fonction `msg` de
 [`messages.fr.sh`](scripts/lib/messages.fr.sh) et
 [`messages.en.sh`](scripts/lib/messages.en.sh).
 
-La migration est progressive. Traduit pour l'instant : `check-platform.sh` et
-`platform-fetch.sh` (`list`, `list-images`, `load-image`, récupération d'un
-ensemble). Les messages communs de [`scripts/lib/platform.sh`](scripts/lib/platform.sh)
-le sont aussi : racine invalide, `.env` absent, `PLATFORM_ROOT` différent, moteur
-Docker injoignable, `CADDY_IMAGE` vide, attente de santé, aide de correction
-d'image. Tout script qui source `platform.sh` (`platform-backup.sh`,
-`platform-migrate-odoo.sh`, `platform-image.sh`, `platform-monitor.sh`,
-`platform-restore-test.sh`, `platform-odoo.sh`, `platform-restore.sh`,
-`wordpress.sh`) affiche donc **ces** messages en anglais avec `ODOO_VPS_LANG=en`,
-mais ses propres messages restent en français : la sortie est **mixte** tant que
-ces scripts ne sont pas migrés. L'interface terminal transmet sa langue aux
-scripts qu'elle lance.
+La migration est progressive. Traduit pour l'instant : `check-platform.sh`
+uniquement. Tous les autres scripts restent en français, quelle que soit la
+variable. L'interface terminal transmet sa langue aux scripts qu'elle lance.
 
 ```bash
 ODOO_VPS_LANG=en scripts/check-platform.sh /srv/docker
-ODOO_VPS_LANG=en scripts/platform-fetch.sh /srv/docker list
 ```
 
 ## `prepare-platform.sh`
@@ -229,11 +219,6 @@ une empreinte diffère.
 (ID local complet exigé), sans rien faire si elle est déjà présente, puis
 **vérifie** que la référence existe : certains moteurs Docker ne conservent pas
 l'ID d'une image chargée, ce qui est alors une erreur.
-
-Langue : les messages sont en français (défaut) ou en anglais, voir
-[Langue](#langue). Exemple : `ODOO_VPS_LANG=en scripts/platform-fetch.sh /srv/docker list`.
-Le message `S3 non configuré` (anglais : `S3 not configured: <chemin> missing`)
-vient de ce script.
 
 ## `platform-restore-test.sh`
 

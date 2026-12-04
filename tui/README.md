@@ -48,13 +48,11 @@ ODOO_VPS_LANG=en bun run start --profile staging
 ODOO_VPS_LANG=en ./odoo-vps-tui-linux-x64 --profile staging
 ```
 
-The interface passes its language to the scripts it launches. The "check", "list"
-and "images" actions follow it (`scripts/check-platform.sh` and
-`scripts/platform-fetch.sh`; the interface recognises the `wp-<site>` site line in
-both languages). "plan" and "verify" do not: `platform-restore.sh` and
-`platform-restore-test.sh` still print their own messages in French (only the
-common messages of `scripts/lib/platform.sh` are in English), and their output is
-shown as is in the log even with `ODOO_VPS_LANG=en`. The DEMO mode imitates that output, so its output lines stay in
+The interface passes its language to the scripts it launches. Only
+`scripts/check-platform.sh` follows it so far (and the interface recognises its
+`wp-<site>` site line in both languages); the other scripts (`scripts/*.sh`) still
+print in French, and their output is shown as is in the log even with
+`ODOO_VPS_LANG=en`. The DEMO mode imitates that output, so its output lines stay in
 French too. The scripts are translated progressively, with the same variable, see
 [SCRIPTS.md](../SCRIPTS.md#language).
 
@@ -225,12 +223,8 @@ bun run typecheck
 | `NON PRÊT` on a site already present | `racinePlan` is not blank | Use a blank root: this is intended. |
 | Log lines on a light background, or last line cut off | Terminal with limited colours or too short | Check `echo $TERM` (256 colours or more expected) and enlarge the window. |
 
-The script messages quoted above are printed in the language of `ODOO_VPS_LANG`
-only when the script is translated: `S3 non configuré` (`S3 not configured: … missing`
-in English) comes from `platform-fetch.sh`, and `PLATFORM_ROOT de …/.env…` (`PLATFORM_ROOT
-in …/.env does not match the given root`) from the common `platform.sh`. The others
-(`aucun ensemble…`, `ensemble invalide ou incomplet`, `NON PRÊT`…) come from
-`platform-restore.sh` and stay in French.
+The script messages quoted above (`aucun ensemble…`, `NON PRÊT`…) are printed in
+French by the scripts concerned, which are not translated yet.
 
 ## Files
 

@@ -1601,8 +1601,6 @@ class ScriptsI18nTest(PlatformCase):
     """Messages des scripts : catalogues fr/en alignés, langue choisie par ODOO_VPS_LANG."""
 
     LIB = REPO / "scripts" / "lib"
-    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
-    provide_backup_secrets = BackupTest.provide_backup_secrets
 
     def catalog(self, lang):
         text = (self.LIB / f"messages.{lang}.sh").read_text()
@@ -1619,8 +1617,7 @@ class ScriptsI18nTest(PlatformCase):
     def test_every_key_used_by_scripts_exists_in_both_catalogs(self):
         fr, en = self.catalog("fr"), self.catalog("en")
         used = set()
-        scripts = [*(REPO / "scripts").glob("*.sh"), *self.LIB.glob("*.sh")]
-        for script in scripts:
+        for script in (REPO / "scripts").glob("*.sh"):
             used.update(re.findall(r"\bmsg\s+\"?([a-z_]+\.[a-z_0-9]+)", script.read_text()))
         self.assertTrue(used)
         self.assertEqual(sorted(used - set(fr)), [])
@@ -1651,35 +1648,6 @@ class ScriptsI18nTest(PlatformCase):
         result = subprocess.run(["bash", str(REPO / "scripts/check-platform.sh")],
                                 env=self.env, text=True, capture_output=True, check=False)
         self.assertEqual(result.stderr, "Usage: scripts/check-platform.sh /absolute/path/to/root\n")
-
-    def fetch_en(self, *args, success=False):
-        self.env["ODOO_VPS_LANG"] = "en"
-        return self.run_script("platform-fetch.sh", *args, success=success)
-
-    def test_english_fetch_without_s3(self):
-        self.provide_fixtures()
-        result = self.fetch_en("20261113T020000Z")
-        self.assertEqual(result.stderr, f"[platform-fetch] S3 not configured: {self.root}/secrets/backup/restic_repository missing\n")
-
-    def test_english_fetch_invalid_identifier_and_existing_destination(self):
-        self.provide_fixtures()
-        self.provide_backup_secrets()
-        result = self.fetch_en("latest")
-        self.assertEqual(result.stderr, "[platform-fetch] invalid identifier: 'latest' (e.g. 20261113T020000Z, see: list)\n")
-        existing = self.root / "backups/existing"
-        existing.mkdir()
-        result = self.fetch_en("20261113T020000Z", str(existing))
-        self.assertEqual(result.stderr, f"[platform-fetch] the destination already exists: {existing}\n")
-
-    def test_shared_library_message_in_both_languages(self):
-        for lang, expected in (
-            ("fr", "[platform-fetch] racine invalide : 'relative' (chemin absolu d'une racine préparée)\n"),
-            ("en", "[platform-fetch] invalid root: 'relative' (absolute path of a prepared root)\n"),
-        ):
-            result = subprocess.run(
-                ["bash", str(REPO / "scripts/platform-fetch.sh"), "relative", "list"],
-                env={**self.env, "ODOO_VPS_LANG": lang}, text=True, capture_output=True, check=False)
-            self.assertEqual((result.returncode, result.stderr), (1, expected))
 
     def test_unknown_language_falls_back_to_french(self):
         self.provide_fixtures()

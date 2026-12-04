@@ -24,9 +24,9 @@ LOG_PREFIX="platform-fetch"
 # shellcheck source=lib/platform.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/platform.sh"
 
-[[ $# -ge 2 && $# -le 3 ]] || die "$(msg fetch.usage)"
+[[ $# -ge 2 && $# -le 3 ]] || die "usage : scripts/platform-fetch.sh <racine> list|list-images|load-image <ref>|<identifiant> [destination]"
 platform_init "$1"
-[[ -s "${ROOT}/secrets/backup/restic_repository" ]] || die "$(msg fetch.s3_absent "${ROOT}/secrets/backup/restic_repository")"
+[[ -s "${ROOT}/secrets/backup/restic_repository" ]] || die "S3 non configuré : ${ROOT}/secrets/backup/restic_repository absent"
 
 if [[ "$2" == "list" ]]; then
 	platform_compose backup run --rm -T restic snapshots --host odoo-vps --tag platform --compact
@@ -42,28 +42,28 @@ fi
 
 if [[ "$2" == "load-image" ]]; then
 	[[ $# -eq 3 && "$3" =~ ^sha256:[a-f0-9]{64}$ ]] \
-		|| die "$(msg fetch.load_usage)"
+		|| die "usage : scripts/platform-fetch.sh <racine> load-image <sha256:...> (ID local complet, voir : list-images)"
 	REF="$3"
 	require_docker
 	if image_present "${REF}"; then
-		log "$(msg fetch.image_presente "${REF}")"
+		log "image ${REF} déjà présente"
 		exit 0
 	fi
-	log "$(msg fetch.image_chargement "${REF}")"
+	log "chargement de l'image ${REF} depuis S3"
 	platform_compose backup run --rm -T restic \
 		dump --host odoo-vps --tag "image:${REF}" latest /image.tar | docker image load > /dev/null \
-		|| die "$(msg fetch.image_introuvable "${REF}")"
+		|| die "image ${REF} introuvable ou illisible dans le dépôt (voir : list-images)"
 	image_present "${REF}" \
-		|| die "$(msg fetch.image_id_perdu "${REF}")"
-	log "$(msg fetch.image_ok "${REF}")"
+		|| die "image chargée mais ${REF} absente ensuite : ce moteur Docker ne conserve pas l'ID de l'image"
+	log "image ${REF} chargée et vérifiée"
 	exit 0
 fi
 
 ID="$2"
-[[ "${ID}" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "$(msg fetch.id_invalide "${ID}")"
+[[ "${ID}" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "identifiant invalide : '${ID}' (ex. 20261113T020000Z, voir : list)"
 DEST="${3:-${ROOT}/backups/s3-${ID}}"
-[[ "${DEST}" == /* ]] || die "$(msg fetch.dest_relative)"
-[[ ! -e "${DEST}" ]] || die "$(msg fetch.dest_existe "${DEST}")"
+[[ "${DEST}" == /* ]] || die "destination : chemin absolu attendu"
+[[ ! -e "${DEST}" ]] || die "la destination existe déjà : ${DEST}"
 mkdir -p "$(dirname "${DEST}")"
 PARENT="$(cd "$(dirname "${DEST}")" && pwd -P)"
 STAGING="${PARENT}/.fetch-${ID}-$$"
@@ -71,14 +71,14 @@ mkdir "${STAGING}"
 trap 'rm -rf "${STAGING}"' EXIT
 
 # Archive extraite par l'utilisateur courant : les fichiers lui appartiennent.
-log "$(msg fetch.recuperation "${ID}")"
+log "récupération de l'ensemble ${ID}"
 platform_compose backup run --rm -T restic \
 	dump --host odoo-vps --tag "set:${ID}" latest /platform-set.tar | tar -xf - -C "${STAGING}" \
-	|| die "$(msg fetch.set_introuvable "${ID}")"
-[[ -f "${STAGING}/${ID}/SHA256SUMS" ]] || die "$(msg fetch.set_incomplet "${ID}")"
+	|| die "ensemble ${ID} introuvable dans le dépôt (voir : list)"
+[[ -f "${STAGING}/${ID}/SHA256SUMS" ]] || die "ensemble ${ID} incomplet dans le dépôt"
 
 read -ra SHA <<< "$(sha256_tool)"
-log "$(msg fetch.verif)"
-(cd "${STAGING}/${ID}" && "${SHA[@]}" -c --quiet SHA256SUMS) || die "$(msg fetch.empreintes)"
+log "vérification des empreintes"
+(cd "${STAGING}/${ID}" && "${SHA[@]}" -c --quiet SHA256SUMS) || die "empreintes invalides"
 mv "${STAGING}/${ID}" "${DEST}"
-log "$(msg fetch.ok "${ID}" "${DEST}")"
+log "ensemble ${ID} récupéré et vérifié : ${DEST}"
