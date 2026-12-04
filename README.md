@@ -54,7 +54,7 @@ rehearse on a throwaway server first.
 | Static checks and the test suites (script tests, terminal UI tests) | A complete recovery from a blank server to a public service, timed end to end |
 | Backup, S3 copy and restore test in a throwaway environment | Real certificates and the DNS cutover (`--certificats-reels`) |
 | Recovery step by step: fetch, plan, apply, start, verify, Caddy local trial, stop | Obsidian (CouchDB) synchronisation after a recovery |
-| The terminal UI and its Linux x86_64 binary | Any other OS or architecture; only `check-platform.sh` and `platform-fetch.sh` are translated so far (the other scripts' own messages stay in French, also in the UI log) |
+| The terminal UI and its Linux x86_64 binary | Any other OS or architecture |
 
 A restore that passed these steps on one data set **is not a guarantee** that yours
 will come back: rehearse your own recovery (see
@@ -93,7 +93,7 @@ will come back: rehearse your own recovery (see
 | Rehearsing the migration on a staging VPS | [platform/STAGING.md](platform/STAGING.md) |
 | Recovery on a blank server from S3 | [platform/REPRISE.md](platform/REPRISE.md) |
 | Reference of the `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
-| Terminal UI (French or English via `ODOO_VPS_LANG`; demo, static check, restore plan, service check, logs), restores and starts nothing | [tui/README.md](tui/README.md) |
+| Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing | [tui/README.md](tui/README.md) |
 | Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
 | Working rules of the repository | [AGENTS.md](AGENTS.md) |
 

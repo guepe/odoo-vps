@@ -55,7 +55,7 @@ lire la documentation et répéter sur un serveur jetable.
 | Contrôles statiques et suites de tests (scripts, interface terminal) | Une reprise complète d'un serveur vierge jusqu'à un service public, chronométrée de bout en bout |
 | Sauvegarde, copie S3 et test de restauration en environnement jetable | Vrais certificats et bascule DNS (`--certificats-reels`) |
 | Reprise étape par étape : fetch, plan, apply, start, verify, essai local de Caddy, stop | Synchronisation d'Obsidian (CouchDB) après une reprise |
-| L'interface terminal et son binaire Linux x86_64 | Tout autre système ou architecture ; seuls `check-platform.sh` et `platform-fetch.sh` sont traduits pour l'instant (les messages propres des autres scripts restent en français, y compris dans le journal de l'interface) |
+| L'interface terminal et son binaire Linux x86_64 | Tout autre système ou architecture |
 
 Une restauration réussie ces étapes sur un jeu de données **n'est pas une garantie**
 que le vôtre reviendra : répétez votre propre reprise (voir
@@ -97,7 +97,7 @@ que le vôtre reviendra : répétez votre propre reprise (voir
 | Répéter la migration sur un VPS de staging | [platform/STAGING.fr.md](platform/STAGING.fr.md) |
 | Reprise sur un serveur vierge depuis S3 | [platform/REPRISE.fr.md](platform/REPRISE.fr.md) |
 | Référence des scripts `scripts/` | [SCRIPTS.fr.md](SCRIPTS.fr.md) |
-| Interface terminal (français ou anglais via `ODOO_VPS_LANG` ; démo, vérification, plan de restauration, contrôle des services, journaux), sans restaurer ni démarrer | [tui/README.fr.md](tui/README.fr.md) |
+| Interface terminal (démo, vérification, plan de restauration, contrôle des services, journaux), sans restaurer ni démarrer | [tui/README.fr.md](tui/README.fr.md) |
 | Ancienne installation (Compose à la racine, `legacy/scripts/`) | [legacy/README.fr.md](legacy/README.fr.md), [legacy/INSTALL.fr.md](legacy/INSTALL.fr.md), [legacy/SCRIPTS.fr.md](legacy/SCRIPTS.fr.md) |
 | Règles de travail du dépôt | [AGENTS.md](AGENTS.md) |
 

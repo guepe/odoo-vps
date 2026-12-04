@@ -8,9 +8,6 @@
 # `platform_init "<racine>"`, qui fixe ROOT (chemin absolu résolu) et
 # REPO_DIR. Les fichiers .env et site.env sont lus, jamais exécutés.
 
-# shellcheck source=scripts/lib/i18n.sh
-source "$(dirname "${BASH_SOURCE[0]}")/i18n.sh"
-
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
 # L'environnement ambiant ne doit changer ni les chemins, ni les noms, ni les
@@ -51,11 +48,11 @@ set_var() {
 
 platform_init() {
 	[[ "${1:-}" == /* && -d "${1:-}" ]] \
-		|| die "$(msg lib.racine_invalide "${1:-}")"
+		|| die "racine invalide : '${1:-}' (chemin absolu d'une racine préparée)"
 	ROOT="$(cd "$1" && pwd -P)"
-	[[ -f "${ROOT}/.env" ]] || die "$(msg lib.env_absent "${ROOT}")"
+	[[ -f "${ROOT}/.env" ]] || die "${ROOT}/.env absent (voir scripts/prepare-platform.sh)"
 	[[ "$(get_var "${ROOT}/.env" PLATFORM_ROOT)" == "${ROOT}" ]] \
-		|| die "$(msg lib.racine_differente "${ROOT}")"
+		|| die "PLATFORM_ROOT de ${ROOT}/.env ne correspond pas à la racine donnée"
 }
 
 # Valeur du .env commun.
@@ -71,7 +68,7 @@ platform_compose() {
 }
 
 require_docker() {
-	docker info > /dev/null 2>&1 || die "$(msg lib.docker_injoignable)"
+	docker info > /dev/null 2>&1 || die "moteur Docker injoignable"
 }
 
 # Image présente sur ce serveur ? La plateforme ne télécharge jamais rien
@@ -85,9 +82,9 @@ image_present() {
 # Comment récupérer une image absente, à l'identique.
 image_fix_hint() {
 	if [[ "$1" == sha256:* ]]; then
-		msg lib.hint_locale; echo
+		echo "image locale (non téléchargeable) : la recharger depuis une sauvegarde --images (docker image load) ou la reconstruire"
 	else
-		msg lib.hint_pull "$1"; echo
+		echo "la récupérer à l'identique : docker pull $1"
 	fi
 }
 
@@ -108,7 +105,7 @@ wait_healthy() {
 		is_running "${project}" "${service}" || return 1
 		health="$(platform_compose "${project}" ps --format '{{.Health}}' "${service}" 2> /dev/null)"
 		[[ "${health}" == "healthy" || -z "${health}" ]] && return 0
-		[[ "${attempt}" -eq 1 ]] && log "$(msg lib.attente "${service}" "${project}")"
+		[[ "${attempt}" -eq 1 ]] && log "attente de ${service} (${project})…"
 		sleep 2
 	done
 	return 1
@@ -190,7 +187,7 @@ mariadb_root() {
 tool_image() {
 	local image
 	image="$(env_var CADDY_IMAGE)"
-	[[ -n "${image}" ]] || die "$(msg lib.caddy_vide)"
+	[[ -n "${image}" ]] || die "CADDY_IMAGE vide : nécessaire pour manipuler les fichiers des conteneurs"
 	echo "${image}"
 }
 

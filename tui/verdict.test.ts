@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
 import { lineKind, niveau, siteStatus, verdict } from "./verdict"
 
 const L = "[check-platform] wp-blog : configuration valide, images immuables"
@@ -43,25 +42,4 @@ test("niveau d'un journal : suit la dernière ligne, pas le code de lecture", ()
   expect(niveau("tests", 0, ["a · resultat=SUCCÈS", "b · resultat=ÉCHEC"])).toBe("ko")
   expect(niveau("reprise", 0, ["a · composant=verify:odoo · resultat=ÉCHEC"])).toBe("ko")
   expect(niveau("reprise", 1, [])).toBe("vide")
-})
-
-test("site confirmé aussi avec la ligne anglaise (ODOO_VPS_LANG=en)", () => {
-  const en = "[check-platform] wp-blog: valid configuration, immutable images"
-  expect(siteStatus([en], "blog", 0)).toContain("configuration valide (statique")
-  expect(siteStatus([en], "blogue", 0)).toContain("non confirmé")
-  expect(siteStatus([en + " "], "blog", 0)).toContain("non confirmé")
-  expect(siteStatus([en], "blog", 1)).toContain("échec")
-})
-
-// Les lignes reconnues doivent rester celles des catalogues des scripts.
-test("lignes reconnues = catalogues messages.fr.sh / messages.en.sh", () => {
-  for (const [lang, attendu] of [
-    ["fr", "[check-platform] wp-blog : configuration valide, images immuables"],
-    ["en", "[check-platform] wp-blog: valid configuration, immutable images"],
-  ]) {
-    const cat = readFileSync(new URL(`../scripts/lib/messages.${lang}.sh`, import.meta.url), "utf8")
-    const fmt = /check\.ok_images\) fmt='([^']*)'/.exec(cat)?.[1] ?? ""
-    expect(`[check-platform] ${fmt.replace("%s", "wp-blog")}`).toBe(attendu)
-    expect(siteStatus([attendu], "blog", 0)).toContain("configuration valide (statique")
-  }
 })

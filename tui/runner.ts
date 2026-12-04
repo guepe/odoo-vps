@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises"
 import { assertLectureSeule } from "./actions"
-import { t } from "./i18n"
 
 export interface Ligne {
   text: string
@@ -58,14 +57,12 @@ export async function lancer(script: string, argv: string[], o: OptionsRun): Pro
     // permet d'arrêter aussi ses enfants (docker, restic…) en cas d'abandon.
     enfant = Bun.spawn([`${o.scriptsDir}/${script}`, ...argv], {
       stdin: "ignore",
-      // Environnement explicite (ODOO_VPS_LANG compris) : le script parle la langue de l'interface.
-      env: { ...process.env },
       stdout: "pipe",
       stderr: "pipe",
       detached: true,
     })
   } catch (e) {
-    return fin(null, t("runner.lancement", { detail: e instanceof Error ? e.message : String(e) }))
+    return fin(null, `lancement impossible : ${e instanceof Error ? e.message : String(e)}`)
   }
 
   let raison: string | undefined
@@ -81,8 +78,8 @@ export async function lancer(script: string, argv: string[], o: OptionsRun): Pro
     signaler("SIGTERM")
     setTimeout(() => signaler("SIGKILL"), 2000).unref?.()
   }
-  const minuteur = o.timeoutMs ? setTimeout(() => tuer(t("runner.delai", { ms: o.timeoutMs! })), o.timeoutMs) : undefined
-  const surAbandon = () => tuer(t("runner.interrompu"))
+  const minuteur = o.timeoutMs ? setTimeout(() => tuer(`délai dépassé (${o.timeoutMs} ms)`), o.timeoutMs) : undefined
+  const surAbandon = () => tuer("interrompu")
   o.signal?.addEventListener("abort", surAbandon)
   if (o.signal?.aborted) surAbandon()
 
@@ -110,10 +107,10 @@ export async function lireFichier(chemin: string, max = 50): Promise<Resultat> {
     const texte = await readFile(chemin, "utf8")
     const toutes = texte.split(/\r?\n/).filter((l) => l !== "")
     const lignes: Ligne[] = toutes.slice(-max).map((l) => ({ text: l.replaceAll("\t", " · "), stream: "out" as const }))
-    if (lignes.length === 0) return { code: 1, lignes: [{ text: t("runner.fichierVide", { chemin }), stream: "err" }], duree: Date.now() - debut }
+    if (lignes.length === 0) return { code: 1, lignes: [{ text: `${chemin} : vide`, stream: "err" }], duree: Date.now() - debut }
     return { code: 0, lignes, duree: Date.now() - debut }
   } catch (e) {
     const raison = e instanceof Error ? e.message : String(e)
-    return { code: 1, lignes: [{ text: t("runner.lectureImpossible", { raison }), stream: "err" }], duree: Date.now() - debut }
+    return { code: 1, lignes: [{ text: `lecture impossible : ${raison}`, stream: "err" }], duree: Date.now() - debut }
   }
 }

@@ -29,33 +29,6 @@ The scripts of the former installation are in [`legacy/`](legacy/):
 | [`platform-migrate-odoo.sh`](#platform-migrate-odoosh) | Move Odoo from the former installation |
 | [`platform-odoo.sh`](#platform-odoosh) | Odoo image, database, modules |
 
-## Language
-
-The scripts read the `ODOO_VPS_LANG` environment variable, the same as the
-[terminal UI](tui/README.md#language): `fr` (default) or `en`, case-insensitive.
-When it is absent or has an unknown value, messages are in French, so existing
-setups do not change. Mechanism: the `msg` function of
-[`scripts/lib/i18n.sh`](scripts/lib/i18n.sh) and the catalogues
-[`messages.fr.sh`](scripts/lib/messages.fr.sh) and
-[`messages.en.sh`](scripts/lib/messages.en.sh).
-
-The migration is progressive. Translated so far: `check-platform.sh` and
-`platform-fetch.sh` (`list`, `list-images`, `load-image`, fetching a set). The
-common messages of [`scripts/lib/platform.sh`](scripts/lib/platform.sh) are
-translated too: invalid root, missing `.env`, `PLATFORM_ROOT` mismatch, Docker
-engine unreachable, empty `CADDY_IMAGE`, health wait, image repair hint. Every
-script that sources `platform.sh` (`platform-backup.sh`, `platform-migrate-odoo.sh`,
-`platform-image.sh`, `platform-monitor.sh`, `platform-restore-test.sh`,
-`platform-odoo.sh`, `platform-restore.sh`, `wordpress.sh`) therefore prints
-**those** messages in English with `ODOO_VPS_LANG=en`, but its own messages stay in
-French: the output is **mixed** until these scripts are migrated. The terminal UI
-passes its language to the scripts it launches.
-
-```bash
-ODOO_VPS_LANG=en scripts/check-platform.sh /srv/docker
-ODOO_VPS_LANG=en scripts/platform-fetch.sh /srv/docker list
-```
-
 ## `prepare-platform.sh`
 
 Prepares the base described in [platform/README.md](platform/README.md), in
@@ -100,10 +73,6 @@ Idempotent and read-only. Returns a non-zero code if the preparation is
 incomplete or invalid. This validation does not confirm the presence of the
 images, their versions, the permissions inside the containers or the ability to
 restore; these checks are planned for the following steps.
-
-Language: `check-platform.sh` prints its messages in French (default) or English,
-see [Language](#language). Example: `ODOO_VPS_LANG=en scripts/check-platform.sh /srv/docker`.
-The messages quoted above ("absent ou vide", "illisible") are the French ones.
 
 ## `platform-networks.sh`
 
@@ -224,11 +193,6 @@ exit code if the set is not found, incomplete, or if a checksum differs.
 local ID required), doing nothing if it is already present, then **verifies**
 that the reference exists: some Docker engines do not keep a loaded image's ID,
 which is then an error.
-
-Language: the messages are in French (default) or English, see
-[Language](#language). Example: `ODOO_VPS_LANG=en scripts/platform-fetch.sh /srv/docker list`.
-The `S3 not configured: <path> missing` message (French: `S3 non configuré`) comes
-from this script.
 
 ## `platform-restore-test.sh`
 
