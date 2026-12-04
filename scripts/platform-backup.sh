@@ -161,15 +161,15 @@ LOCK="${BACKUPS}/.backup.lock"
 read -ra SHA <<< "$(sha256_tool)"
 
 # Journal de résultat, une ligne par exécution (lu par platform-monitor.sh) :
-# date, ensemble, SUCCÈS ou ÉCHEC, étape en cours, état de la copie S3. Un
+# date, set=, result=ok|failed, step= (code), s3= (code de la copie S3). Un
 # échec y est écrit même s'il survient dès les vérifications de départ.
 STATUS_LOG="${BACKUPS}/backup-status.log"
-STEP="vérifications de départ"
-S3_STATE="non configuré"
-s3_configured && S3_STATE="non tenté"   # précisé à l'étape S3
+STEP="preflight"
+S3_STATE="not_configured"
+s3_configured && S3_STATE="not_attempted"   # précisé à l'étape S3
 LOCKED=0
 record() {
-	printf '%s\tensemble=%s\tresultat=%s\tetape=%s\ts3=%s\n' \
+	printf '%s\tset=%s\tresult=%s\tstep=%s\ts3=%s\n' \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ID}" "$1" "${STEP}" "${S3_STATE}" >> "${STATUS_LOG}"
 }
 
@@ -181,7 +181,7 @@ cleanup() {
 			log "échec : ensemble incomplet supprimé (${WORK})"
 			rm -rf "${WORK}"
 		fi
-		record "ÉCHEC"
+		record "failed"
 	fi
 	[[ "${LOCKED}" -eq 0 ]] || rmdir "${LOCK}" 2> /dev/null || true
 }
@@ -202,7 +202,7 @@ if s3_configured; then
 	require_image RESTIC_IMAGE
 fi
 
-STEP="verrou"
+STEP="lock"
 mkdir "${LOCK}" 2> /dev/null || die "une sauvegarde est déjà en cours (${LOCK})"
 LOCKED=1
 # Restes d'une sauvegarde interrompue brutalement : jamais utilisables.
@@ -238,7 +238,7 @@ if couchdb_has_data || is_running couchdb couchdb; then
 fi
 
 # --- Odoo : PostgreSQL, filestore, addons ---
-STEP="Odoo"
+STEP="odoo"
 if [[ "${EXPECT_ODOO}" -eq 1 ]]; then
 	is_running odoo postgres || die "PostgreSQL d'Odoo a des données mais n'est pas démarré"
 	pg_user="$(env_var POSTGRES_USER)"
@@ -275,7 +275,7 @@ else
 fi
 
 # --- WordPress : une base et un site complet par site ---
-STEP="WordPress"
+STEP="wordpress"
 if [[ -n "${SITES}" ]]; then
 	is_running mariadb mariadb || die "des sites WordPress existent mais MariaDB n'est pas démarrée"
 	wait_healthy mariadb mariadb || die "MariaDB démarrée mais pas prête après 60 s"
@@ -311,7 +311,7 @@ fi
 # --- CouchDB (Obsidian LiveSync) ---
 # Copie à chaud : les fichiers de CouchDB ne sont qu'ajoutés en fin de fichier,
 # une copie interrompue en cours d'écriture se relit au dernier état cohérent.
-STEP="CouchDB"
+STEP="couchdb"
 if [[ "${EXPECT_COUCHDB}" -eq 1 ]]; then
 	# Jamais de montage d'une source absente : Docker la créerait en root.
 	[[ -d "${ROOT}/couchdb/data" && -d "${ROOT}/couchdb/local.d" ]] \
@@ -326,7 +326,7 @@ else
 fi
 
 # --- Caddy, secrets, paramètres communs ---
-STEP="Caddy, secrets, empreintes"
+STEP="base_files"
 if [[ -f "${ROOT}/caddy/Caddyfile" ]]; then
 	log "Caddy : configuration et certificats"
 	mkdir -p "${WORK}/caddy"
@@ -366,8 +366,8 @@ log "ensemble local complet : ${BACKUPS}/${ID} ($(du -sh "${BACKUPS}/${ID}" | cu
 # --- Copie S3 (restic), facultative ---
 RESTIC_REPO_FILE="${ROOT}/secrets/backup/restic_repository"
 if s3_configured; then
-	STEP="copie S3"
-	S3_STATE="échec"
+	STEP="s3_copy"
+	S3_STATE="failed"
 	restic() { platform_compose backup run --rm -T restic "$@"; }
 	status=0
 	error="$(restic cat config 2>&1 > /dev/null)" || status=$?
@@ -395,19 +395,19 @@ if s3_configured; then
 		--keep-monthly "$(env_var BACKUP_S3_KEEP_MONTHLY | grep . || echo 12)" > /dev/null
 	log "S3 : vérification du dépôt"
 	restic check > /dev/null
-	S3_STATE="envoyé"
+	S3_STATE="sent"
 	log "S3 : ensemble ${ID} envoyé"
 else
 	log "S3 non configuré (${RESTIC_REPO_FILE} absent) : copie locale uniquement"
 fi
 
 # Purge locale, seulement après réussite : garde les N ensembles les plus récents.
-STEP="purge locale"
+STEP="local_purge"
 keep="$(env_var BACKUP_LOCAL_KEEP | grep . || echo 3)"
 find "${BACKUPS}" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*T[0-9]*Z' | sort -r \
 	| tail -n "+$((keep + 1))" | while read -r old; do
 		log "purge locale : $(basename "${old}")"
 		rm -rf "${old}"
 	done
-record "SUCCÈS"
+record "ok"
 log "terminé : ${ID}"

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -19,6 +20,20 @@ IMAGES = {
     "COUCHDB_IMAGE": "couchdb@sha256:" + "7" * 64,
     "WORDPRESS_IMAGE": "wordpress@sha256:" + "5" * 64,
     "WORDPRESS_CLI_IMAGE": "wordpress@sha256:" + "6" * 64,
+}
+
+TS = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+STEPS = ("preflight", "lock", "odoo", "wordpress", "couchdb", "base_files", "s3_copy", "local_purge")
+S3_STATES = ("sent", "failed", "not_attempted", "not_configured")
+# Grammaire des trois journaux écrits par les scripts. `set=[^\t]+` (et non un id AAAAMMJJTHHMMSSZ) est
+# voulu : un échec précoce de restore-test écrit `set=?` quand le manifeste est illisible (SET_ID:-?), et
+# la ligne reste un échec correctement formé ; les lecteurs, eux, exigent un id strict (jamais un succès avec `set=?`).
+# Grammaire stricte des trois journaux à tabulations (clés et valeurs ASCII).
+JOURNAL_GRAMMAR = {
+    "backup-status.log": re.compile(
+        rf"^{TS}\tset=[^\t]+\tresult=(ok|failed)\tstep=({'|'.join(STEPS)})\ts3=({'|'.join(S3_STATES)})$"),
+    "restore-tests.log": re.compile(rf"^{TS}\tset=[^\t]+\tsource=[^\t]+\tresult=(ok|failed)\tduree=\d+s\t[^\t]*$"),
+    "restore-runs.log": re.compile(rf"^{TS}\tset=[^\t]+\tcomponent=[^\t]+\tresult=(ok|failed)(\tduree=\d+s)?$"),
 }
 
 
@@ -40,6 +55,18 @@ class PlatformCase(unittest.TestCase):
         # Le parseur n'a besoin d'aucun moteur, même local, pour ces tests.
         self.env["DOCKER_HOST"] = "unix:///nonexistent-platform-test.sock"
         self.run_script("prepare-platform.sh")
+
+    CHECK_LOGS = True
+
+    def tearDown(self):
+        # Tout journal écrit par un script, dans n'importe quel scénario, respecte la grammaire.
+        if not self.CHECK_LOGS:
+            return
+        for name, grammar in JOURNAL_GRAMMAR.items():
+            path = self.root / "backups" / name
+            if path.exists():
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    self.assertRegex(line, grammar, f"{name} : {line!r}")
 
     def run_script(self, name, *args, success=True):
         result = subprocess.run(
@@ -460,7 +487,7 @@ class BackupTest(PlatformCase):
         result = self.run_script("platform-backup.sh", success=False)
         self.assertIn("moteur Docker injoignable", result.stderr)
         status = (self.root / "backups/backup-status.log").read_text()
-        self.assertIn("resultat=ÉCHEC\tetape=vérifications de départ", status)
+        self.assertIn("result=failed\tstep=preflight", status)
         self.assertFalse(list((self.root / "backups").glob("*.partial")))
         self.assertFalse((self.root / "backups/.backup.lock").exists())
 
@@ -498,6 +525,8 @@ class BackupTest(PlatformCase):
 class MonitorTest(PlatformCase):
     """Monitoring : alertes au changement d'état, sans moteur Docker."""
 
+    CHECK_LOGS = False  # écrit à la main des journaux volontairement invalides
+
     def setUp(self):
         super().setUp()
         self.provide_fixtures()
@@ -524,7 +553,7 @@ class MonitorTest(PlatformCase):
     def test_backup_and_restore_checks(self):
         (self.root / "backups/20200101T000000Z").mkdir()
         log = self.root / "backups/restore-tests.log"
-        log.write_text("2026-11-13T07:52:17Z\tensemble=x\tsource=y\tresultat=ÉCHEC\tduree=1s\t\n")
+        log.write_text("2026-11-13T07:52:17Z\tset=20261113T020000Z\tsource=y\tresult=failed\tduree=1s\t\n")
         out = self.run_script("platform-monitor.sh", success=False).stdout
         self.assertIn("dernière sauvegarde complète il y a", out)
         self.assertIn("dernier test de restauration en échec", out)
@@ -563,7 +592,7 @@ class MonitorTest(PlatformCase):
         (self.root / "backups/backup-status.log").write_text("".join(line + "\n" for line in lines))
 
     def status_line(self, set_id, result, step, s3):
-        return f"2026-11-16T15:00:00Z\tensemble={set_id}\tresultat={result}\tetape={step}\ts3={s3}"
+        return f"2026-11-16T15:00:00Z\tset={set_id}\tresult={result}\tstep={step}\ts3={s3}"
 
     def recent_id(self, hours_ago=1):
         import datetime
@@ -571,27 +600,196 @@ class MonitorTest(PlatformCase):
         return moment.strftime("%Y%m%dT%H%M%SZ")
 
     def test_last_backup_failure_is_reported(self):
-        self.write_status(self.status_line(self.recent_id(), "ÉCHEC", "copie S3", "échec"))
+        self.write_status(self.status_line(self.recent_id(), "failed", "s3_copy", "failed"))
         out = self.run_script("platform-monitor.sh", success=False).stdout
         self.assertIn("dernière sauvegarde en échec (étape : copie S3)", out)
 
     def test_s3_copy_age_is_checked_when_configured(self):
         (self.root / "secrets/backup/restic_repository").write_text("s3:https://exemple/b/p")
         # Sauvegardes locales réussies, mais aucune copie S3 : signalé.
-        self.write_status(self.status_line(self.recent_id(), "SUCCÈS", "purge locale", "non configuré"))
+        self.write_status(self.status_line(self.recent_id(), "ok", "local_purge", "not_configured"))
         out = self.run_script("platform-monitor.sh", success=False).stdout
         self.assertIn("copie S3 : aucune réussite enregistrée", out)
         # Dernière copie S3 trop ancienne, même si la dernière exécution est réussie.
-        self.write_status(self.status_line(self.recent_id(50), "SUCCÈS", "purge locale", "envoyé"),
-                          self.status_line(self.recent_id(1), "ÉCHEC", "copie S3", "échec"))
+        self.write_status(self.status_line(self.recent_id(50), "ok", "local_purge", "sent"),
+                          self.status_line(self.recent_id(1), "failed", "s3_copy", "failed"))
         out = self.run_script("platform-monitor.sh", success=False).stdout
         self.assertIn("copie S3 : dernière réussie il y a 50 h", out)
         self.assertIn("dernière sauvegarde en échec (étape : copie S3)", out)
         # Copie récente : plus de problème S3.
-        self.write_status(self.status_line(self.recent_id(2), "SUCCÈS", "purge locale", "envoyé"))
+        self.write_status(self.status_line(self.recent_id(2), "ok", "local_purge", "sent"))
         out = self.run_script("platform-monitor.sh", "--details", success=False).stdout
         self.assertIn("✓ copie S3 : dernière réussie il y a 2 h", out)
         self.assertIn("✓ dernière exécution de la sauvegarde : SUCCÈS", out)
+
+    def write_raw(self, name, text):
+        (self.root / "backups" / name).write_text(text)
+
+    def monitor(self, *args):
+        return self.run_script("platform-monitor.sh", *args, success=False).stdout
+
+    def configure_s3(self):
+        (self.root / "secrets/backup/restic_repository").write_text("s3:https://exemple/b/p")
+
+    def test_status_line_must_have_exactly_the_five_fields(self):
+        sid = self.recent_id()
+        ok = self.status_line(sid, "ok", "local_purge", "sent")
+        for line in (ok + "\ts3=sent", ok.rsplit("\t", 1)[0], ok.replace("result=ok", "result=okay"),
+                     ok.replace("local_purge", "purge locale"), ok.replace("s3=sent", "s3=envoyé"),
+                     ok.replace("set=", "ensemble=")):
+            with self.subTest(line=line):
+                self.write_status(line)
+                out = self.monitor("--details")
+                self.assertIn("dernière sauvegarde en échec", out)
+                self.assertNotIn("✓ dernière exécution de la sauvegarde", out)
+        self.write_status(ok)
+        self.assertIn("✓ dernière exécution de la sauvegarde : SUCCÈS", self.monitor("--details"))
+
+    def test_s3_marker_in_wrong_position_does_not_count(self):
+        self.configure_s3()
+        sid = self.recent_id()
+        extra = self.status_line(sid, "ok", "local_purge", "not_attempted") + "\ts3=sent"
+        four = f"2026-11-16T15:00:00Z\tset={sid}\tresult=ok\ts3=sent"
+        for line in (extra, four, self.status_line(sid, "ok", "local_purge", "sent").replace("s3=", "x=")):
+            with self.subTest(line=line):
+                self.write_status(line)
+                self.assertIn("copie S3 : aucune réussite enregistrée", self.monitor())
+
+    def test_old_vocabulary_is_never_understood(self):
+        self.configure_s3()
+        sid = self.recent_id()
+        self.write_status(f"2026-11-16T15:00:00Z\tensemble={sid}\tresultat=SUCCÈS\tetape=purge locale\ts3=envoyé")
+        out = self.monitor()
+        self.assertIn("dernière sauvegarde en échec", out)
+        self.assertIn("copie S3 : aucune réussite enregistrée", out)
+        self.write_raw("restore-tests.log",
+                       f"{self.recent_id()}\tensemble=x\tsource=y\tresultat=SUCCÈS\tduree=1s\t\n")
+        self.assertIn("dernier test de restauration en échec", self.monitor())
+
+    def test_failed_last_run_with_recent_s3_copy_alerts_only_the_run(self):
+        self.configure_s3()
+        self.write_status(self.status_line(self.recent_id(3), "ok", "local_purge", "sent"),
+                          self.status_line(self.recent_id(1), "failed", "odoo", "not_attempted"))
+        out = self.monitor("--details")
+        self.assertIn("dernière sauvegarde en échec (étape : Odoo)", out)
+        self.assertIn("✓ copie S3 : dernière réussie il y a 3 h", out)
+        self.assertNotIn("backup:s3", self.state.read_text())
+
+    def test_failure_after_a_successful_s3_upload_counts_as_a_s3_copy(self):
+        self.configure_s3()
+        self.write_status(self.status_line(self.recent_id(2), "failed", "local_purge", "sent"))
+        out = self.monitor("--details")
+        self.assertIn("dernière sauvegarde en échec (étape : purge locale)", out)
+        self.assertIn("✓ copie S3 : dernière réussie il y a 2 h", out)
+
+    def test_s3_copy_uses_last_valid_sent_line_and_its_set(self):
+        self.configure_s3()
+        old, new = self.recent_id(60), self.recent_id(2)
+        self.write_status(self.status_line(old, "ok", "local_purge", "sent"),
+                          self.status_line(new, "ok", "local_purge", "sent") + "\textra",
+                          self.status_line(self.recent_id(1), "ok", "local_purge", "not_configured"))
+        self.assertIn("copie S3 : dernière réussie il y a 60 h", self.monitor())
+
+    def test_missing_or_empty_logs_keep_their_alerts(self):
+        self.configure_s3()
+        out = self.monitor()
+        self.assertIn("backup:s3", self.state.read_text())
+        self.assertIn("copie S3 : aucune réussite enregistrée", out)
+        self.assertIn("restore:none", self.state.read_text())
+        self.write_raw("backup-status.log", "")
+        self.write_raw("restore-tests.log", "")
+        self.assertIn("copie S3 : aucune réussite enregistrée", self.monitor())
+        self.assertIn("aucun test de restauration enregistré", self.monitor())
+
+    def restore_line(self, detail="", result="ok", duree="duree=3s", set_field="set=20261113T020000Z", hours=1):
+        return f"{self.recent_id(hours)}\t{set_field}\tsource=y\tresult={result}\t{duree}\t{detail}\n"
+
+    def test_restore_test_verdict_ignores_free_detail(self):
+        self.write_raw("backup-status.log", "")
+        misleading = ["bidon\tresult=ok\tduree=1s\tx", "result=ok", "\tresult=ok\t", "set=z\tsource=q\tresult=ok\tduree=1s\t"]
+        for detail in misleading:
+            with self.subTest(detail=detail):
+                self.write_raw("restore-tests.log", self.restore_line(detail, result="failed"))
+                self.assertIn("dernier test de restauration en échec", self.monitor())
+        self.write_raw("restore-tests.log", self.restore_line("détail libre result=failed"))
+        self.assertIn("✓ test de restauration : SUCCÈS", self.monitor("--details"))
+        self.write_raw("restore-tests.log", self.restore_line())
+        self.assertIn("✓ test de restauration : SUCCÈS", self.monitor("--details"))
+        # Détail avec retour à la ligne : la dernière ligne n'est plus une ligne de journal.
+        self.write_raw("restore-tests.log", self.restore_line("ligne1\nresult=ok\tduree=1s\t"))
+        self.assertIn("dernier test de restauration en échec", self.monitor())
+
+    def test_restore_test_line_with_missing_or_altered_field_is_a_failure(self):
+        ok = self.restore_line("d").rstrip("\n").split("\t")
+        variants = [ok[:1] + ok[2:], ok[:2] + ok[3:], ok[:3] + ok[4:], ok[:4], ok[:5],
+                    ok[:4] + ["duree=3"] + ok[5:], ok[:4] + ["duree=xs"] + ok[5:],
+                    ok[:1] + ["ensemble=x"] + ok[2:], ok[:3] + ["result=okay"] + ok[4:],
+                    ok[:3] + ["resultat=SUCCÈS"] + ok[4:]]
+        for fields in variants:
+            with self.subTest(fields=fields):
+                self.write_raw("restore-tests.log", "\t".join(fields) + "\n")
+                self.assertIn("dernier test de restauration en échec", self.monitor())
+
+    def test_restore_test_age_comes_from_the_first_field(self):
+        self.write_raw("restore-tests.log", self.restore_line(hours=24 * 40))
+        self.assertIn("dernier test de restauration il y a", self.monitor())
+
+    CORPUS = REPO / "tests/fixtures/journal-corpus.tsv"
+
+    def corpus(self, journal):
+        import datetime
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for line in self.CORPUS.read_text(encoding="utf-8").splitlines():
+            if line and not line.startswith("#"):
+                kind, content, verdict = line.split("\t")
+                if kind == journal:
+                    text = content.replace("@TS@", now).replace("\\x1b", "\x1b").replace("\\t", "\t").replace("\\r", "\r").replace("\\n", "\n")
+                    yield content, text, verdict
+
+    def test_shared_corpus_backup_status(self):
+        for content, text, verdict in self.corpus("status"):
+            with self.subTest(line=content):
+                (self.root / "backups/backup-status.log").write_bytes(text.encode())
+                out = self.monitor("--details")
+                self.assertEqual("✓ dernière exécution de la sauvegarde : SUCCÈS" in out, verdict == "ok", out)
+
+    def test_shared_corpus_restore_tests(self):
+        for content, text, verdict in self.corpus("tests"):
+            with self.subTest(line=content):
+                (self.root / "backups/restore-tests.log").write_bytes(text.encode())
+                out = self.monitor("--details")
+                self.assertEqual("✓ test de restauration : SUCCÈS" in out, verdict == "ok", out)
+
+    def test_alert_names_the_step_with_its_french_label(self):
+        labels = {"preflight": "vérifications de départ", "lock": "verrou", "odoo": "Odoo", "wordpress": "WordPress",
+                  "couchdb": "CouchDB", "base_files": "Caddy, secrets, empreintes", "s3_copy": "copie S3",
+                  "local_purge": "purge locale"}
+        for code, label in labels.items():
+            with self.subTest(code=code):
+                self.write_status(self.status_line(self.recent_id(), "failed", code, "failed"))
+                self.assertIn(f"dernière sauvegarde en échec (étape : {label}) :", self.monitor())
+        self.write_status(self.status_line(self.recent_id(), "failed", "inconnue", "failed"))
+        self.assertIn("(étape : inconnue)", self.monitor())
+
+    def test_s3_copy_ignores_blank_lines_and_cr(self):
+        self.configure_s3()
+        line = self.status_line(self.recent_id(2), "failed", "local_purge", "sent")
+        (self.root / "backups/backup-status.log").write_bytes((line + "\r\n\n\n").encode())
+        self.assertIn("✓ copie S3 : dernière réussie il y a 2 h", self.monitor("--details"))
+
+    def test_restore_tests_identifier_must_look_like_a_set_id(self):
+        for bad in ("set=", "set=?", "set=a b"):
+            with self.subTest(bad=bad):
+                self.write_raw("restore-tests.log", self.restore_line(set_field=bad))
+                self.assertIn("dernier test de restauration en échec", self.monitor())
+
+    def test_lone_cr_line_and_internal_cr(self):
+        # Un CR final est ignoré, une ligne réduite à CR est vide ; un CR interne invalide la ligne.
+        ok = self.status_line(self.recent_id(), "ok", "local_purge", "sent")
+        (self.root / "backups/backup-status.log").write_bytes((ok + "\n\r").encode())
+        self.assertIn("✓ dernière exécution de la sauvegarde : SUCCÈS", self.monitor("--details"))
+        (self.root / "backups/backup-status.log").write_bytes((ok.replace("result=ok", "result=ok\r") + "\n").encode())
+        self.assertIn("✗ dernière sauvegarde en échec", self.monitor("--details"))
 
     def test_resolution_is_announced(self):
         self.state.write_text("disk\n")
@@ -731,7 +929,65 @@ class RestoreCompletenessTest(PlatformCase):
         result = self.restore(self.make_set(self.now_id(), self.SITE))
         self.assertIn("ensemble incomplet", result.stderr)
         self.assertIn("odoo(données présentes sur la plateforme)", result.stderr)
-        self.assertIn("resultat=ÉCHEC", (self.root / "backups/restore-tests.log").read_text())
+        self.assertIn("\tresult=failed\t", (self.root / "backups/restore-tests.log").read_text())
+
+    FORGED = "2026-12-01T00:00:00Z\tset=20261113T020000Z\tsource=a\tresult=ok\tduree=1s\td"
+
+    def one_line(self, text, fields=6):
+        lines = text.split("\n")
+        self.assertEqual(lines[-1], "")
+        self.assertEqual(len(lines), 2, text)
+        self.assertEqual(len(lines[0].split("\t")), fields, text)
+        return lines[0]
+
+    def test_forged_set_directory_name_cannot_inject_a_line(self):
+        # Le chemin de l'ensemble est écrit dans source= : un nom contenant LF + une fausse ligne ne crée ni ligne ni champ.
+        set_id = self.now_id()
+        self.make_set(set_id, self.SITE)
+        forged = self.root / "backups" / f"{set_id}\n{self.FORGED}"
+        (self.root / "backups" / set_id).rename(forged)
+        self.run_script("platform-restore-test.sh", str(forged), success=False)
+        line = self.one_line((self.root / "backups/restore-tests.log").read_text())
+        self.assertIn("result=failed", line.split("\t")[3])
+        self.assertNotIn("\r", line)
+        # le monitor réel ne voit aucun succès (ni forgé, ni autre)
+        out = self.run_script("platform-monitor.sh", "--details", success=False).stdout
+        self.assertIn("dernier test de restauration en échec", out)
+        self.assertNotIn("✓ test de restauration", out)
+
+    def test_forged_manifest_values_cannot_add_fields(self):
+        # Détail (composant annoncé) et identifiant : tabulations et CR neutralisés dans le journal seulement.
+        set_id = self.now_id()
+        self.make_set(set_id, self.SITE, expected=["odoo\tresult=ok\tduree=1s\tz\rw"])
+        result = self.restore(set_id)
+        self.assertIn("absent : odoo\tresult=ok\tduree=1s\tz", result.stderr)  # message humain inchangé (tabulation conservée)
+        line = self.one_line((self.root / "backups/restore-tests.log").read_text())
+        fields = line.split("\t")
+        self.assertEqual(fields[3], "result=failed")
+        self.assertIn("odoo result=ok duree=1s z w(annoncé)", fields[5])
+        # id d'ensemble avec tabulation : champ unique, donc illisible pour les lecteurs (jamais un succès)
+        (self.root / "backups/restore-tests.log").unlink()
+        odd = f"{self.now_id()}\tx"
+        self.make_set(odd, self.SITE)
+        self.restore(odd)
+        line = self.one_line((self.root / "backups/restore-tests.log").read_text())
+        self.assertRegex(line.split("\t")[1], r"^set=\d+T\d+Z x$")
+
+    def test_journal_field_function(self):
+        out = subprocess.run(
+            ["bash", "-c", 'source "$1"; printf "[%s]" "$(journal_field $\'a\\tb\\rc\\nd\')"', "x",
+             str(REPO / "scripts/lib/platform.sh")], text=True, capture_output=True, check=True).stdout
+        self.assertEqual(out, "[a b c d]")
+
+    def test_every_free_journal_value_goes_through_journal_field(self):
+        for name in ("platform-restore-test.sh", "platform-restore.sh"):
+            text = (REPO / "scripts" / name).read_text(encoding="utf-8")
+            blocks = re.findall(r"printf '%s\\t[^;]*?>>\s*\"\$\{ROOT\}/backups/restore-(?:runs|tests)\.log\"", text, re.S)
+            self.assertTrue(blocks, name)
+            for block in blocks:
+                block = re.sub(r'\$\(journal_field "[^"]*"\)', "", block)
+                for bare in ('"${SET_ID}"', '"${SET_ID:-?}"', '"${SET}"', '"${DETAILS}"', '"${comp}"', '"$1"'):
+                    self.assertNotIn(bare, block, f"{name} : {bare} écrit sans journal_field")
 
     def test_component_announced_but_missing(self):
         result = self.restore(self.make_set(self.now_id(), self.ODOO, expected=["odoo", "wordpress:blog"]))
@@ -802,14 +1058,14 @@ case "$1" in
 		tag=""; prev=""; compact=""
 		for arg in "$@"; do [ "$prev" = --tag ] && tag="$arg"; [ "$arg" = --compact ] && compact=1; prev="$arg"; done
 		case "$1" in
-			cat) exit 0 ;;
+			cat) [ -z "$FAKE_CAT_FAIL" ] || exit 1; exit 0 ;;
 			snapshots)
 				if [ -n "$compact" ]; then
 					echo "ID        Time   Host      Tags"; echo "-----"
 					while read -r line; do echo "abcd1234  now    odoo-vps  $line"; done < "$FAKE_DIR/tags"
 					echo "-----"
 				elif grep -qxF "$tag" "$FAKE_DIR/tags" 2> /dev/null; then echo '[{"id":"a"}]'; else echo '[]'; fi ;;
-			backup) cat > /dev/null; echo "$tag" >> "$FAKE_DIR/tags" ;;
+			backup) cat > /dev/null; [ -z "$FAKE_BACKUP_FAIL" ] || exit 1; echo "$tag" >> "$FAKE_DIR/tags" ;;
 			dump) echo IMAGEDATA ;;
 			forget) echo "forget $tag" >> "$FAKE_DIR/forgotten"
 				grep -vxF "$tag" "$FAKE_DIR/tags" > "$FAKE_DIR/tags.new"; mv "$FAKE_DIR/tags.new" "$FAKE_DIR/tags" ;;
@@ -888,6 +1144,108 @@ class ImagesOnlyBackupTest(FakeEngine, PlatformCase):
         result = self.images(success=False)
         self.assertIn("déjà en cours", result.stderr)
         self.assertTrue((self.root / "backups/.images.lock").exists())
+
+
+class BackupJournalTest(FakeEngine, PlatformCase):
+    """backup-status.log écrit par une vraie exécution de platform-backup.sh (faux docker et restic)."""
+
+    BACKUP_SECRETS = BackupTest.BACKUP_SECRETS
+    provide_backup_secrets = BackupTest.provide_backup_secrets
+
+    def setUp(self):
+        super().setUp()
+        self.provide_fixtures()
+        self.setup_fake_engine()
+
+    def backup(self, success=True):
+        return self.run_script("platform-backup.sh", success=success)
+
+    def status(self):
+        lines = (self.root / "backups/backup-status.log").read_text().splitlines()
+        self.assertEqual(len(lines), 1)
+        fields = lines[0].split("\t")
+        self.assertEqual(len(fields), 5)
+        return [f.split("=", 1)[1] for f in fields[1:]]
+
+    def test_success_with_s3(self):
+        self.provide_backup_secrets()
+        self.backup()
+        sid, result, step, s3 = self.status()
+        self.assertEqual((result, step, s3), ("ok", "local_purge", "sent"))
+        self.assertTrue((self.root / "backups" / sid).is_dir())
+
+    def test_success_without_s3(self):
+        self.backup()
+        self.assertEqual(self.status()[1:], ["ok", "local_purge", "not_configured"])
+
+    def test_early_failure_with_s3_configured_is_not_attempted(self):
+        self.provide_backup_secrets()
+        self.env["DOCKER_HOST"] = "unix:///nonexistent-platform-test.sock"
+        (self.fake / "docker").unlink()
+        result = self.backup(success=False)
+        self.assertIn("moteur Docker injoignable", result.stderr)
+        self.assertEqual(self.status()[1:], ["failed", "preflight", "not_attempted"])
+
+    def test_lock_failure(self):
+        self.provide_backup_secrets()
+        (self.root / "backups/.backup.lock").mkdir()
+        result = self.backup(success=False)
+        self.assertIn("une sauvegarde est déjà en cours", result.stderr)
+        self.assertEqual(self.status()[1:], ["failed", "lock", "not_attempted"])
+
+    def test_s3_failure(self):
+        self.provide_backup_secrets()
+        self.env["FAKE_BACKUP_FAIL"] = "1"
+        result = self.backup(success=False)
+        self.assertIn("S3 : envoi en échec", result.stderr)
+        self.assertEqual(self.status()[1:], ["failed", "s3_copy", "failed"])
+
+    def test_unreachable_s3_repository(self):
+        self.provide_backup_secrets()
+        self.env["FAKE_CAT_FAIL"] = "1"
+        result = self.backup(success=False)
+        self.assertIn("dépôt restic inaccessible", result.stderr)
+        self.assertEqual(self.status()[1:], ["failed", "s3_copy", "failed"])
+
+    def test_local_purge_failure_after_s3_upload(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignore les droits de fichiers")
+        self.provide_backup_secrets()
+        locked = []
+        for i in range(4):
+            old = self.root / f"backups/2020010{i + 1}T000000Z"
+            (old / "sub").mkdir(parents=True)
+            (old / "sub/f").write_text("x")
+            (old / "sub").chmod(0o555)
+            locked.append(old / "sub")
+        try:
+            self.backup(success=False)
+            self.assertEqual(self.status()[1:], ["failed", "local_purge", "sent"])
+        finally:
+            for sub in locked:
+                sub.chmod(0o755)
+
+
+class JournalVocabularyTest(unittest.TestCase):
+    """Les producteurs n'écrivent que les codes v2, jamais les anciens libellés."""
+
+    def script(self, name):
+        return (REPO / "scripts" / name).read_text(encoding="utf-8")
+
+    def test_backup_script_uses_only_the_closed_codes(self):
+        text = self.script("platform-backup.sh")
+        self.assertEqual(sorted(set(re.findall(r'^\s*STEP="([^"]+)"', text, re.M))), sorted(STEPS))
+        states = set(re.findall(r'S3_STATE="([^"]+)"', text))
+        self.assertEqual(states, set(S3_STATES))
+        self.assertEqual(re.findall(r'\brecord "([^"]+)"', text).count("ÉCHEC"), 0)
+        self.assertEqual(set(re.findall(r'\brecord "([^"]+)"', text)), {"ok", "failed"})
+
+    def test_no_producer_writes_the_old_keys_or_values(self):
+        for name in ("platform-backup.sh", "platform-restore-test.sh", "platform-restore.sh"):
+            for line in self.script(name).splitlines():
+                if "printf" not in line or "image=%s" in line:  # images-status.log : hors lot
+                    continue
+                self.assertNotRegex(line, r"ensemble=|composant=|etape=|resultat=|SUCCÈS|ÉCHEC", f"{name} : {line}")
 
 
 class FetchImagesTest(FakeEngine, PlatformCase):
@@ -1124,7 +1482,7 @@ class RestoreApplyTest(FakeEngine, PlatformCase):
         self.assertTrue(env.startswith(f"PLATFORM_ROOT='{self.root}'\n"))
         self.assertIn(f"CADDY_IMAGE={IMAGES['CADDY_IMAGE']}", env)
         self.assertEqual((self.root / ".env.avant-restauration").read_text(), previous)
-        self.assertIn("composant=socle\tresultat=SUCCÈS", self.log_text())
+        self.assertIn("component=socle\tresult=ok", self.log_text())
         self.assertIn(f"{self.set_id}\tsocle\t", (self.root / "backups/.restored").read_text())
         # Aucun service touché : ni compose, ni démarrage, ni arrêt.
         calls = self.calls()
@@ -1134,7 +1492,7 @@ class RestoreApplyTest(FakeEngine, PlatformCase):
         again = self.apply("--only", "socle")
         self.assertIn("déjà restauré", again.stderr)
         self.assertIn("rien à faire", again.stderr)
-        self.assertEqual(self.log_text().count("composant=socle"), 1)
+        self.assertEqual(self.log_text().count("component=socle"), 1)
 
     def test_other_components_need_the_socle_first(self):
         result = self.apply("--only", "couchdb", success=False)
@@ -1153,7 +1511,7 @@ class RestoreApplyTest(FakeEngine, PlatformCase):
         # Le faux moteur n'extrait rien : les données CouchDB restent absentes.
         result = self.apply("--only", "couchdb", success=False)
         self.assertIn("données absentes après la restauration", result.stderr)
-        self.assertIn("composant=couchdb\tresultat=ÉCHEC", self.log_text())
+        self.assertIn("component=couchdb\tresult=failed", self.log_text())
         self.assertNotIn("\tcouchdb\t", (self.root / "backups/.restored").read_text())
         self.assertFalse((self.root / "backups/.restore.lock").exists())
 
@@ -1340,7 +1698,7 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
     def test_odoo_is_restored_in_a_throwaway_postgres_then_moved_in_place(self):
         result = self.apply("odoo")
         self.assertIn("Odoo : rôles", result.stderr)
-        self.assertIn("composant=odoo\tresultat=SUCCÈS", self.log_text())
+        self.assertIn("component=odoo\tresult=ok", self.log_text())
         self.assertIn(f"{self.set_id}\todoo\t", (self.root / "backups/.restored").read_text())
         self.assertTrue((self.root / "odoo/postgres/PG_VERSION").exists())
         calls = self.calls()
@@ -1358,13 +1716,13 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
     def test_role_already_exists_for_the_postgres_user_is_tolerated(self):
         (self.fake / "globals.out").write_text('ERROR:  role "odoo" already exists\n')
         self.apply("odoo")
-        self.assertIn("composant=odoo\tresultat=SUCCÈS", self.log_text())
+        self.assertIn("component=odoo\tresult=ok", self.log_text())
 
     def test_other_role_error_fails_without_placing_anything(self):
         (self.fake / "globals.out").write_text('ERROR:  syntax error at or near "ROLE"\n')
         result = self.apply("odoo", success=False)
         self.assertIn("import des rôles en erreur", result.stderr)
-        self.assertIn("composant=odoo\tresultat=ÉCHEC", self.log_text())
+        self.assertIn("component=odoo\tresult=failed", self.log_text())
         self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
         self.assertNotIn("\todoo\t", (self.root / "backups/.restored").read_text())
         # Le conteneur jetable est supprimé même en cas d'échec.
@@ -1381,7 +1739,7 @@ class RestoreApplyOdooTest(FakeEngine, PlatformCase):
         result = self.apply("odoo", success=False)
         self.assertIn("2/5 fichiers joints absents du filestore", result.stderr)
         self.assertFalse((self.root / "odoo/postgres/PG_VERSION").exists())
-        self.assertIn("composant=odoo\tresultat=ÉCHEC", self.log_text())
+        self.assertIn("component=odoo\tresult=failed", self.log_text())
 
     def test_non_blank_filestore_or_addons_is_refused_before_any_write(self):
         (self.root / "odoo/filestore/x").write_text("x")
@@ -1465,7 +1823,7 @@ class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
     def test_site_is_restored_in_a_throwaway_mariadb_then_moved_in_place(self):
         result = self.apply("wordpress:blog")
         self.assertIn("WordPress blog : 40 tables, siteurl http://blog.test/", result.stderr)
-        self.assertIn("composant=wordpress:blog\tresultat=SUCCÈS", self.log_text())
+        self.assertIn("component=wordpress:blog\tresult=ok", self.log_text())
         self.assertIn(f"{self.set_id}\twordpress:blog\t", (self.root / "backups/.restored").read_text())
         self.assertTrue((self.root / "mariadb/data/ibdata1").exists())
         self.assertTrue((self.root / "wordpress/blog/html").is_dir())
@@ -1485,7 +1843,7 @@ class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
         self.env["FAKE_TABLES"] = "0"
         result = self.apply("wordpress:blog", success=False)
         self.assertIn("aucune table", result.stderr)
-        self.assertIn("composant=wordpress:blog\tresultat=ÉCHEC", self.log_text())
+        self.assertIn("component=wordpress:blog\tresult=failed", self.log_text())
         self.assertNothingPlaced()
         self.assertIn("\nrm ", self.calls())
 
@@ -1520,7 +1878,7 @@ class RestoreApplyWordPressTest(FakeEngine, PlatformCase):
         for site in ("blog", "shop"):
             self.assertTrue((self.root / f"wordpress/{site}/site.env").exists())
             self.assertIn(f"\twordpress:{site}\t", (self.root / "backups/.restored").read_text())
-            self.assertIn(f"composant=wordpress:{site}\tresultat=SUCCÈS", self.log_text())
+            self.assertIn(f"component=wordpress:{site}\tresult=ok", self.log_text())
         self.assertLess(calls.index("STDIN dumpdata-bl"), calls.index("STDIN dumpdata-sh"))
 
     def test_plan_warns_when_only_some_sites_are_selected(self):
@@ -1612,7 +1970,7 @@ class RestoreStartTest(RecoveredPlatform):
         projects = [line.split("--project-name ")[1].split()[0] for line in self.ups()]
         self.assertEqual(projects, ["odoo-vps-mariadb", "odoo-vps-wp-blog", "odoo-vps-odoo",
                                     "odoo-vps-couchdb", "odoo-vps-caddy"])
-        self.assertIn("composant=start:odoo\tresultat=SUCCÈS", (self.root / "backups/restore-runs.log").read_text())
+        self.assertIn("component=start:odoo\tresult=ok", (self.root / "backups/restore-runs.log").read_text())
         self.assertIn("phase verify", result.stderr)
         calls = self.calls()
         self.assertNotIn("pull", calls)
@@ -1711,7 +2069,7 @@ class RestoreStartTest(RecoveredPlatform):
         self.env["FAKE_UP_FAIL"] = "1"
         result = self.start("odoo", success=False)
         self.assertIn("démarrage de odoo en échec", result.stderr)
-        self.assertIn("composant=start:odoo\tresultat=ÉCHEC", (self.root / "backups/restore-runs.log").read_text())
+        self.assertIn("component=start:odoo\tresult=failed", (self.root / "backups/restore-runs.log").read_text())
 
 
 class RestoreStopTest(RecoveredPlatform):
@@ -1748,7 +2106,7 @@ class RestoreStopTest(RecoveredPlatform):
         self.assertEqual(self.downs(), ["odoo-vps-caddy", "odoo-vps-couchdb", "odoo-vps-odoo",
                                         "odoo-vps-wp-blog", "odoo-vps-mariadb"])
         for label in ("caddy", "couchdb", "odoo", "wp-blog", "mariadb"):
-            self.assertIn(f"composant=stop:{label}\tresultat=SUCCÈS", self.journal())
+            self.assertIn(f"component=stop:{label}\tresult=ok", self.journal())
         self.assertIn("composants arrêtés", result.stderr)
 
     def test_stop_never_removes_volumes_or_images(self):
@@ -1811,7 +2169,7 @@ class RestoreStopTest(RecoveredPlatform):
         self.env["FAKE_DOWN_FAIL"] = "1"
         result = self.stop("odoo", success=False)
         self.assertIn("arrêt de odoo en échec", result.stderr)
-        self.assertIn("composant=stop:odoo\tresultat=ÉCHEC", self.journal())
+        self.assertIn("component=stop:odoo\tresult=failed", self.journal())
 
     def test_certificate_options_stay_start_only(self):
         result = self.stop("caddy", options=["--local-tls"], success=False)
@@ -1883,7 +2241,7 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
     def test_everything_up_and_answering_passes_and_is_journaled(self):
         result = self.verify(*self.ALL)
         for component in self.ALL:
-            self.assertIn(f"composant=verify:{component}\tresultat=SUCCÈS", self.journal())
+            self.assertIn(f"component=verify:{component}\tresult=ok", self.journal())
         self.assertIn("tout est conforme", result.stderr)
         calls = self.calls()
         # Sonde sur le réseau proxy (sans Caddy ni DNS), sans téléchargement, avec le domaine du site.
@@ -1896,8 +2254,8 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
         (self.fake / "http").write_text(self.HTTP.replace("login 200", "login 500"))
         result = self.verify(*self.ALL, success=False)
         self.assertIn("Odoo /web/login : HTTP 500", result.stderr)
-        self.assertIn("composant=verify:odoo\tresultat=ÉCHEC", self.journal())
-        self.assertIn("composant=verify:couchdb\tresultat=SUCCÈS", self.journal())
+        self.assertIn("component=verify:odoo\tresult=failed", self.journal())
+        self.assertIn("component=verify:couchdb\tresult=ok", self.journal())
         self.assertIn("1 composant(s) en échec", result.stderr)
 
     def test_missing_or_unhealthy_container_fails(self):
@@ -1949,7 +2307,7 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
     def test_caddy_probes_every_site_with_the_scheme_and_path_of_its_address(self):
         self.with_caddy()
         result = self.verify("caddy")
-        self.assertIn("composant=verify:caddy\tresultat=SUCCÈS", self.journal())
+        self.assertIn("component=verify:caddy\tresult=ok", self.journal())
         calls = self.calls()
         # Adresse du conteneur Caddy sur le réseau proxy ; le nom de site est conservé (SNI, Host).
         self.assertIn("inspect", calls)
@@ -1974,14 +2332,14 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
         result = self.verify("caddy", success=False)
         self.assertIn("Caddy : aucun conteneur en marche", result.stderr)
         self.assertNotIn("run --rm", self.calls())
-        self.assertIn("composant=verify:caddy\tresultat=ÉCHEC", self.journal())
+        self.assertIn("component=verify:caddy\tresult=failed", self.journal())
 
     def test_a_bad_gateway_on_one_domain_fails_but_the_other_domains_are_still_probed(self):
         self.with_caddy(https=self.HTTPS.replace("blog.exemple.be/wp-login.php 200", "blog.exemple.be/wp-login.php 502"))
         result = self.verify("caddy", success=False)
         self.assertIn("http://blog.exemple.be/wp-login.php : HTTP 502", result.stderr)
         self.assertIn("Caddy https://exemple.be/web/login : HTTP 200", result.stderr)
-        self.assertIn("composant=verify:caddy\tresultat=ÉCHEC", self.journal())
+        self.assertIn("component=verify:caddy\tresult=failed", self.journal())
 
     def test_a_domain_without_known_upstream_only_needs_a_non_error_answer(self):
         extra = self.CADDYFILE + "\nautre.exemple.be {\n\trespond \"ok\"\n}\n"
@@ -2013,8 +2371,8 @@ class RestoreVerifyTest(FakeEngine, PlatformCase):
     def test_caddy_can_be_verified_with_the_other_components(self):
         self.with_caddy()
         result = self.verify("odoo", "caddy")
-        self.assertIn("composant=verify:odoo\tresultat=SUCCÈS", self.journal())
-        self.assertIn("composant=verify:caddy\tresultat=SUCCÈS", self.journal())
+        self.assertIn("component=verify:odoo\tresult=ok", self.journal())
+        self.assertIn("component=verify:caddy\tresult=ok", self.journal())
         self.assertIn("tout est conforme", result.stderr)
 
     def test_certificate_options_stay_start_only(self):

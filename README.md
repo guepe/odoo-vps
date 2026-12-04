@@ -93,6 +93,7 @@ will come back: rehearse your own recovery (see
 | Rehearsing the migration on a staging VPS | [platform/STAGING.md](platform/STAGING.md) |
 | Recovery on a blank server from S3 | [platform/REPRISE.md](platform/REPRISE.md) |
 | Reference of the `scripts/` | [SCRIPTS.md](SCRIPTS.md) |
+| Upgrading the backup, restore-test and recovery logs (switch, rollback) | [docs/UPGRADE-journals.md](docs/UPGRADE-journals.md) |
 | Terminal UI (demo, static check, restore plan, service check, logs), restores and starts nothing | [tui/README.md](tui/README.md) |
 | Legacy install (root Compose, `legacy/scripts/`) | [legacy/README.md](legacy/README.md), [legacy/INSTALL.md](legacy/INSTALL.md), [legacy/SCRIPTS.md](legacy/SCRIPTS.md) |
 | Working rules of the repository | [AGENTS.md](AGENTS.md) |

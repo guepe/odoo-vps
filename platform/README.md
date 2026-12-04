@@ -541,8 +541,12 @@ on this server (Komodo: Servers, Config).
 
 **Result of each run.** `backups/backup-status.log` receives one
 line per run, including a failure occurring during the checks:
-date, set, `SUCCÈS` or `ÉCHEC` (success or failure), current step, state of the S3 copy
-(`envoyé`, `échec`, `non tenté`, `non configuré`; sent, failed, not attempted, not configured).
+`TS<TAB>set=ID<TAB>result=R<TAB>step=S<TAB>s3=X`: date, set, `result=ok|failed`,
+current step (`preflight`, `lock`, `odoo`, `wordpress`, `couchdb`, `base_files`,
+`s3_copy`, `local_purge`), state of the S3 copy
+(`s3=sent|failed|not_attempted|not_configured`). The monitor reads these fields at
+their exact position. An older log (`resultat=SUCCÈS`) is not read: see
+[docs/UPGRADE-journals.md](../docs/UPGRADE-journals.md) for the switch and rollback.
 
 **Atomicity.** The set is built in `<id>.partial` and renamed
 only if complete; on failure it is deleted, nothing is purged
@@ -651,10 +655,10 @@ code 1 as long as a problem is ongoing.
 | Odoo public `MONITOR_PUBLIC_URL/web/health` (optional) | same, including DNS, HTTPS and certificate |
 | Each WordPress site: `WP_HEALTH_URL` from `site.env`, otherwise `<premier domaine>/wp-login.php` | no 200 response (500 if MariaDB no longer responds) |
 | Docker engine and images (Odoo, PostgreSQL, Caddy, MariaDB, WordPress, WP-CLI, restic) | engine unreachable (a single problem), image missing from the server, with the command to retrieve it |
-| Last backup run (`backup-status.log`) | failed, with the step |
-| Last successful S3 copy | none, or older than `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h): a recent local backup does not mean the off-server copy went out |
+| Last backup run (last line of `backup-status.log`) | `result=failed`, with the `step` |
+| Last successful S3 copy (last line with `s3=sent`, even if its `result` is `failed`) | none, or older than `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h): a recent local backup does not mean the off-server copy went out |
 | Last complete set in `backups/` | missing or older than `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) |
-| Last line of `backups/restore-tests.log` | missing, failed, or older than `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 d) |
+| Last line of `backups/restore-tests.log` (field `result=`) | missing, `result=failed`, or older than `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 d) |
 
 **Daily report** (`MONITOR_DAILY_REPORT`, default 07:30, time of
 `MONITOR_TIMEZONE`, default Europe/Brussels, independent of the server's time zone;

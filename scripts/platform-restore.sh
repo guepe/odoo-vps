@@ -211,18 +211,18 @@ caddy_local_tls_file() {
 	echo "${dst}"
 }
 start_record() {
-	printf '%s\tensemble=%s\tcomposant=start:%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-		"${SET_ID}" "$1" "$2" >> "${ROOT}/backups/restore-runs.log"
+	printf '%s\tset=%s\tcomponent=start:%s\tresult=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"$(journal_field "${SET_ID}")" "$(journal_field "$1")" "$2" >> "${ROOT}/backups/restore-runs.log"
 }
 start_up() {
 	local label="$1"
 	shift
 	log "démarrage de ${label}"
 	if ! "$@" up -d --wait > /dev/null 2>&1; then
-		start_record "${label}" "ÉCHEC"
+		start_record "${label}" "failed"
 		die "démarrage de ${label} en échec (docker compose logs : projet odoo-vps-${label})"
 	fi
-	start_record "${label}" "SUCCÈS"
+	start_record "${label}" "ok"
 }
 phase_start() {
 	local comp site project running sites="" want_odoo=0 want_couch=0 want_caddy=0 want_maria=0 domains
@@ -307,14 +307,14 @@ stop_down() {
 	fi
 	log "arrêt de ${label}"
 	if ! "$@" down > /dev/null 2>&1; then
-		start_record_stop "${label}" "ÉCHEC"
+		start_record_stop "${label}" "failed"
 		die "arrêt de ${label} en échec (docker compose logs : projet odoo-vps-${project})"
 	fi
-	start_record_stop "${label}" "SUCCÈS"
+	start_record_stop "${label}" "ok"
 }
 start_record_stop() {
-	printf '%s\tensemble=%s\tcomposant=stop:%s\tresultat=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-		"${SET_ID}" "$1" "$2" >> "${ROOT}/backups/restore-runs.log"
+	printf '%s\tset=%s\tcomponent=stop:%s\tresult=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"$(journal_field "${SET_ID}")" "$(journal_field "$1")" "$2" >> "${ROOT}/backups/restore-runs.log"
 }
 phase_stop() {
 	local comp site sites="" want_odoo=0 want_couch=0 want_caddy=0
@@ -467,10 +467,10 @@ verify_component() {
 					--header "Host: ${domain}" --header "X-Forwarded-Proto: https" ;;
 	esac
 	if [[ "${COMP_OK}" -eq 1 ]]; then
-		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=SUCCÈS\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \
+		printf '%s\tset=%s\tcomponent=verify:%s\tresult=ok\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(journal_field "${SET_ID}")" "$(journal_field "${comp}")" \
 			>> "${ROOT}/backups/restore-runs.log"
 	else
-		printf '%s\tensemble=%s\tcomposant=verify:%s\tresultat=ÉCHEC\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID}" "${comp}" \
+		printf '%s\tset=%s\tcomponent=verify:%s\tresult=failed\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(journal_field "${SET_ID}")" "$(journal_field "${comp}")" \
 			>> "${ROOT}/backups/restore-runs.log"
 	fi
 }
@@ -916,8 +916,8 @@ START=0
 PG_NAME=""
 MARIA_NAME=""
 record() {
-	printf '%s\tensemble=%s\tcomposant=%s\tresultat=%s\tduree=%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-		"${SET_ID}" "$1" "$2" "$(($(date +%s) - START))" >> "${ROOT}/backups/restore-runs.log"
+	printf '%s\tset=%s\tcomponent=%s\tresult=%s\tduree=%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"$(journal_field "${SET_ID}")" "$(journal_field "$1")" "$2" "$(($(date +%s) - START))" >> "${ROOT}/backups/restore-runs.log"
 }
 cleanup() {
 	local status=$?
@@ -932,7 +932,7 @@ cleanup() {
 			"${TOOL_IMAGE}" -rf "/parent/$(basename "${STAGE}")" > /dev/null 2>&1 || true
 	fi
 	if [[ "${status}" -ne 0 && -n "${CURRENT}" ]]; then
-		record "${CURRENT}" "ÉCHEC"
+		record "${CURRENT}" "failed"
 	fi
 	[[ "${LOCKED}" -eq 0 ]] || rmdir "${LOCK}" 2> /dev/null || true
 }
@@ -1261,7 +1261,7 @@ for comp in ${PENDING}; do
 			fi
 			mark_restored "${comp}" ;;
 	esac
-	record "${comp}" "SUCCÈS"
+	record "${comp}" "ok"
 	CURRENT=""
 done
 log "terminé : fichiers restaurés (${PENDING}). Aucun service démarré : étape suivante, le démarrage."

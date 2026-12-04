@@ -3,10 +3,10 @@ import { useKeyboard, useRenderer } from "@opentui/solid"
 import { THEMES, autreTheme, icone, type ThemeName } from "./theme"
 import { ACTIONS, ACTUALISABLES, COMPOSANTS, commandeTexte, type Action, type Profile, type Selection } from "./actions"
 import { SCENARIOS, SITES_DEMO, runDemo, type Scenario } from "./demo"
-import { lancer, lireFichier, type Ligne } from "./runner"
+import { affichable, lancer, lireFichier, type Ligne } from "./runner"
 import { listerSites } from "./sites"
 import { MOT_NIVEAU, heure, syntheseGlobale, type NiveauGlobal } from "./synthese"
-import { countWarnings, lineKind, niveau, siteStatus, verdict, type LineKind, type Niveau } from "./verdict"
+import { brutes, countWarnings, lineKind, niveau, siteStatus, verdict, type LineKind, type Niveau } from "./verdict"
 
 interface Run {
   action: Action
@@ -67,7 +67,7 @@ export function App(props: Props) {
     n === "ok" ? t().ok : n === "attention" ? t().attention : n === "ko" ? t().bloquant : t().discret
   const noter = (action: Action, code: number | null, lignes: Ligne[]) =>
     {
-      setDernier((d) => ({ ...d, [action.id]: niveau(action.id, code, lignes.map((l) => l.text)) }))
+      setDernier((d) => ({ ...d, [action.id]: niveau(action.id, code, brutes(lignes)) }))
       setQuand((q) => ({ ...q, [action.id]: Date.now() }))
     }
   const MOTS: Record<Niveau, string> = {
@@ -108,7 +108,7 @@ export function App(props: Props) {
   async function lancerAction(action: Action, ctrl: AbortController) {
     if (!reel()) {
       const o = runDemo(action.id, scenario(), sel())
-      const lignes = o.lines.map((text) => ({ text, stream: "err" as const }))
+      const lignes = o.lines.map((raw) => ({ text: affichable(raw), raw, stream: "err" as const }))
       majRun(action.id, () => ({
         action, mode: "demo", scenario: scenario(), site: sel().site, commande: commandeTexte(action), lignes, code: o.code,
       }))
@@ -290,10 +290,10 @@ export function App(props: Props) {
                     marginTop={1}
                     justifyContent="center"
                     alignItems="center"
-                    backgroundColor={couleurNiveau(niveau(r().action.id, r().code ?? null, r().lignes.map((l) => l.text)))}
+                    backgroundColor={couleurNiveau(niveau(r().action.id, r().code ?? null, brutes(r().lignes)))}
                   >
                     <text fg={t().fond}>
-                      {MOTS[niveau(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))] + "  ·  " + verdict(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))}
+                      {MOTS[niveau(r().action.id, r().code ?? null, brutes(r().lignes))] + "  ·  " + verdict(r().action.id, r().code ?? null, brutes(r().lignes))}
                     </text>
                   </box>
                 </Show>
@@ -303,7 +303,7 @@ export function App(props: Props) {
                 </Show>
                 <Show when={r().code !== undefined}>
                   <text flexShrink={0} fg={r().code === 0 ? t().ok : t().bloquant}>
-                    {"Code de retour : " + (r().code === null ? "aucun" : r().code) + " : " + verdict(r().action.id, r().code ?? null, r().lignes.map((l) => l.text))}
+                    {"Code de retour : " + (r().code === null ? "aucun" : r().code) + " : " + verdict(r().action.id, r().code ?? null, brutes(r().lignes))}
                   </text>
                 </Show>
                 <Show when={r().raison}>
