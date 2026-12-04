@@ -35,24 +35,6 @@ bun install
 bun run demo            # DEMO mode
 ```
 
-### Language
-
-The language is chosen with the `ODOO_VPS_LANG` environment variable (`fr` or `en`,
-case-insensitive), read once at startup. When it is absent or has an unknown
-value, the interface is in French, so existing setups do not change. It covers
-the interface, labels, verdicts and errors, including the `init` subcommand.
-
-```bash
-ODOO_VPS_LANG=en bun run demo
-ODOO_VPS_LANG=en bun run start --profile staging
-ODOO_VPS_LANG=en ./odoo-vps-tui-linux-x64 --profile staging
-```
-
-Not translated yet: the repository scripts (`scripts/*.sh`) still print in French,
-and their output is shown as is in the log even with `ODOO_VPS_LANG=en`. The DEMO
-mode imitates that output, so its output lines stay in French too. Translating the
-scripts is a later step and will use the same variable.
-
 ### Real mode (test VM or staging)
 
 ```bash
@@ -134,9 +116,8 @@ was run and validated on the test VM (Ubuntu 24.04).
 
 ## The screen
 
-> The interface is available in French (default) and English, see
-> [Language](#language). The labels quoted in this document are the English ones;
-> in French they read differently on screen.
+> The interface itself is displayed in French: the labels quoted in this document
+> (actions, verdicts, banners) are translated here and read differently on screen.
 
 - **Summary**: opening screen (first menu entry, ◈ icon). One line per action with
   its last result of the session (ok, warnings, failure, interrupted, not run) and
@@ -221,7 +202,7 @@ bun run typecheck
 | Log lines on a light background, or last line cut off | Terminal with limited colours or too short | Check `echo $TERM` (256 colours or more expected) and enlarge the window. |
 
 The script messages quoted above (`aucun ensemble…`, `NON PRÊT`…) are printed in
-French by the scripts, whatever the interface language.
+French by the scripts.
 
 ## Files
 

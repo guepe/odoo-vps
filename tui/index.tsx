@@ -1,7 +1,6 @@
 import { dirname } from "node:path"
 import { render } from "@opentui/solid"
 import { App } from "./app"
-import { setLang, langDepuis } from "./i18n"
 import { initProfil } from "./init"
 import { chargerProfil, lireOptions } from "./profile"
 
@@ -11,8 +10,6 @@ const virtuel = /^(\/\$bunfs|[A-Za-z]:[\\/]~BUN)/.test(import.meta.dir)
 const tui = virtuel ? dirname(dirname(process.execPath)) : import.meta.dir
 
 async function main() {
-  // Langue lue une fois au démarrage : ODOO_VPS_LANG=fr|en (défaut fr).
-  setLang(langDepuis(process.env))
   // « init » écrit seulement le fichier de profils, sans ouvrir l'interface.
   if (process.argv[2] === "init") {
     console.log(await initProfil(process.argv.slice(3), `${tui}/profiles.json`))

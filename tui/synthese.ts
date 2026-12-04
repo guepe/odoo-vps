@@ -1,5 +1,4 @@
 import { ACTUALISABLES, type ActionId } from "./actions"
-import { t } from "./i18n"
 import type { Niveau } from "./verdict"
 
 export type NiveauGlobal = "ok" | "attention" | "ko" | "incomplet"
@@ -14,21 +13,11 @@ export interface Synthese {
 
 // Libellé court du niveau d'une action, pour la ligne de la synthèse.
 export const MOT_NIVEAU: Record<Niveau, string> = {
-  get ok() {
-    return t("niveau.ok")
-  },
-  get attention() {
-    return t("niveau.attention")
-  },
-  get ko() {
-    return t("niveau.ko")
-  },
-  get interrompu() {
-    return t("niveau.interrompu")
-  },
-  get vide() {
-    return t("niveau.vide")
-  },
+  ok: "ok",
+  attention: "avertissements",
+  ko: "échec",
+  interrompu: "interrompu",
+  vide: "sans donnée",
 }
 
 // Verdict global des actions que « tout actualiser » lance. Le pire gagne :
