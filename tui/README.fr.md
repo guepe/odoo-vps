@@ -50,13 +50,11 @@ ODOO_VPS_LANG=en bun run start --profile staging
 ODOO_VPS_LANG=en ./odoo-vps-tui-linux-x64 --profile staging
 ```
 
-L'interface transmet sa langue aux scripts qu'elle lance. Seul
-`scripts/check-platform.sh` la suit pour l'instant (et l'interface reconnaît sa ligne
-de site `wp-<site>` dans les deux langues) ; les autres scripts (`scripts/*.sh`)
-restent en français, et leur sortie, affichée telle quelle dans le journal, le reste
-même avec `ODOO_VPS_LANG=en`. Le mode démo imite cette sortie : ses lignes restent
-donc aussi en français. Les scripts sont traduits progressivement, avec la même
-variable, voir [SCRIPTS.fr.md](../SCRIPTS.fr.md#langue).
+Pas encore traduit : les scripts du dépôt (`scripts/*.sh`) restent en français, et
+leur sortie, affichée telle quelle dans le journal, le reste même avec
+`ODOO_VPS_LANG=en`. Le mode démo imite cette sortie : ses lignes restent donc aussi
+en français. La traduction des scripts est une étape ultérieure, avec la même
+variable.
 
 ### Mode réel (VM de test ou staging)
 
@@ -227,7 +225,7 @@ bun run typecheck
 | Lignes du journal sur fond clair, ou dernière ligne coupée | Terminal à couleurs limitées ou trop court | Vérifier `echo $TERM` (256 couleurs ou plus attendu) et agrandir la fenêtre. |
 
 Les messages de scripts cités ci-dessus (`aucun ensemble…`, `NON PRÊT`…) sont
-affichés en français par les scripts concernés, pas encore traduits.
+affichés en français par les scripts, quelle que soit la langue de l'interface.
 
 ## Fichiers
 
