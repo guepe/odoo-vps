@@ -97,6 +97,7 @@ que le vôtre reviendra : répétez votre propre reprise (voir
 | Répéter la migration sur un VPS de staging | [platform/STAGING.fr.md](platform/STAGING.fr.md) |
 | Reprise sur un serveur vierge depuis S3 | [platform/REPRISE.fr.md](platform/REPRISE.fr.md) |
 | Référence des scripts `scripts/` | [SCRIPTS.fr.md](SCRIPTS.fr.md) |
+| Mise à niveau des journaux de sauvegarde, de test et de reprise (bascule, retour arrière) | [docs/UPGRADE-journals.fr.md](docs/UPGRADE-journals.fr.md) |
 | Interface terminal (démo, vérification, plan de restauration, contrôle des services, journaux), sans restaurer ni démarrer | [tui/README.fr.md](tui/README.fr.md) |
 | Ancienne installation (Compose à la racine, `legacy/scripts/`) | [legacy/README.fr.md](legacy/README.fr.md), [legacy/INSTALL.fr.md](legacy/INSTALL.fr.md), [legacy/SCRIPTS.fr.md](legacy/SCRIPTS.fr.md) |
 | Règles de travail du dépôt | [AGENTS.md](AGENTS.md) |

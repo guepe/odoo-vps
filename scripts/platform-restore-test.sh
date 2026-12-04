@@ -49,6 +49,7 @@ TAG="odoo-vps-restoretest-$$"
 TMP="${ROOT}/backups/.${TAG}"
 NETWORK="${TAG}"
 RESULT="ÉCHEC"
+RESULT_CODE="failed"   # code écrit dans le journal (RESULT : message affiché)
 DETAILS=""
 read -ra SHA <<< "$(sha256_tool)"
 
@@ -69,8 +70,8 @@ cleanup() {
 			|| rm -rf "${TMP}"
 	fi
 	local duration=$(($(date +%s) - START))
-	printf '%s\tensemble=%s\tsource=%s\tresultat=%s\tduree=%ss\t%s\n' \
-		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SET_ID:-?}" "${SET}" "${RESULT}" "${duration}" "${DETAILS}" \
+	printf '%s\tset=%s\tsource=%s\tresult=%s\tduree=%ss\t%s\n' \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(journal_field "${SET_ID:-?}")" "$(journal_field "${SET}")" "${RESULT_CODE}" "${duration}" "$(journal_field "${DETAILS}")" \
 		>> "${ROOT}/backups/restore-tests.log"
 	log "résultat : ${RESULT} (${duration} s) — consigné dans ${ROOT}/backups/restore-tests.log"
 }
@@ -312,3 +313,4 @@ if [[ -f "${SET}/couchdb/data.tar" ]]; then
 fi
 
 RESULT="SUCCÈS"
+RESULT_CODE="ok"

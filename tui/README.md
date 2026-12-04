@@ -152,8 +152,8 @@ was run and validated on the test VM (Ubuntu 24.04).
 | List the saved images | `scripts/platform-fetch.sh <root> list-images` | Same as the list: throwaway restic container, **read access to S3**. |
 | Show a restore plan | `scripts/platform-restore.sh <racinePlan> plan <set> [--only <component>]` | No write in the root. `docker ps -a`, `image inspect`, and sometimes a `restic snapshots` (S3 access). Component "all": no `--only`. |
 | Check the started services | `scripts/platform-restore.sh <root> verify <set> [--only <component>]` | One HTTP request per component through a throwaway container on the platform's Docker network, and **one line appended** to `<root>/backups/restore-runs.log`. Starts and stops nothing. |
-| Restore test log | read of `<root>/backups/restore-tests.log` | No script, no Docker, no S3: reads a file (last 50 lines). The verdict is the last line's (`resultat=SUCCÈS` or not). |
-| Recovery log | read of `<root>/backups/restore-runs.log` | No script, no Docker, no S3: reads a file. The verdict is the last line's. |
+| Restore test log | read of `<root>/backups/restore-tests.log` | No script, no Docker, no S3: reads a file (last 50 lines). The verdict is the last line's (`result=ok` or not; the old format is not read, see [docs/UPGRADE-journals.md](../docs/UPGRADE-journals.md)). |
+| Recovery log | read of `<root>/backups/restore-runs.log` | No script, no Docker, no S3: reads a file. The verdict is the last line's `result=`. |
 
 Reading the results:
 

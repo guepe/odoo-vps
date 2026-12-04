@@ -228,7 +228,7 @@ installés, fichiers joints présents) avant d'être posées : en cas d'échec,
 
 ```bash
 ls -ln /srv/docker /srv/docker/secrets    # tout en 1000 1000
-cat /srv/docker/backups/restore-runs.log  # chaque composant : SUCCÈS
+cat /srv/docker/backups/restore-runs.log  # chaque composant : result=ok
 scripts/check-platform.sh /srv/docker     # configuration valide
 ```
 

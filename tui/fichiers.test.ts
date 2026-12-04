@@ -30,10 +30,12 @@ test("sites : racine sans dossier wordpress", async () => {
 
 test("lireFichier : dernières lignes, tabulations remplacées, code 0", async () => {
   const f = join(racine, "journal.log")
-  await writeFile(f, Array.from({ length: 5 }, (_, i) => `ligne${i}\tresultat=SUCCÈS`).join("\n") + "\n")
+  await writeFile(f, Array.from({ length: 5 }, (_, i) => `ligne${i}\tresult=ok`).join("\n") + "\n")
   const r = await lireFichier(f, 2)
   expect(r.code).toBe(0)
-  expect(r.lignes.map((l) => l.text)).toEqual(["ligne3 · resultat=SUCCÈS", "ligne4 · resultat=SUCCÈS"])
+  expect(r.lignes.map((l) => l.text)).toEqual(["ligne3 · result=ok", "ligne4 · result=ok"])
+  // La ligne d'origine, tabulations intactes, sert au verdict ; « · » reste pour l'affichage.
+  expect(r.lignes.map((l) => l.raw)).toEqual(["ligne3\tresult=ok", "ligne4\tresult=ok"])
 })
 
 test("lireFichier : absent ou vide = code 1 avec explication", async () => {
@@ -43,4 +45,17 @@ test("lireFichier : absent ou vide = code 1 avec explication", async () => {
   const vide = join(racine, "vide.log")
   await writeFile(vide, "")
   expect((await lireFichier(vide)).code).toBe(1)
+})
+
+test("lireFichier : caractères de contrôle retirés de text seulement, jamais de raw ; CR final ignoré", async () => {
+  const f = join(racine, "controle.log")
+  await writeFile(f, "a\x1b[31m\tb\x07c\x7f\u0085d\r\n\r")
+  const r = await lireFichier(f, 50)
+  expect(r.lignes.map((l) => l.text)).toEqual(["a[31m · bcd"])
+  expect(r.lignes.map((l) => l.raw)).toEqual(["a\x1b[31m\tb\x07c\x7f\u0085d"])
+  const cr = join(racine, "cr.log")
+  await writeFile(cr, "x\r\ny\r")
+  expect((await lireFichier(cr, 50)).lignes.map((l) => l.raw)).toEqual(["x", "y"])
+  await writeFile(cr, "x\r\r\n")
+  expect((await lireFichier(cr, 50)).lignes.map((l) => l.raw)).toEqual(["x\r"])
 })

@@ -1,0 +1,99 @@
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n\n	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\r\n	ok
+status	@TS@\tset=20261113T020000Z\tresult=failed\tstep=s3_copy\ts3=failed\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=failed\tstep=local_purge\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=failed\tstep=local_purge\ts3=sent\n@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n@TS@\tset=20261113T020000Z\tresult=failed\tstep=odoo\ts3=not_attempted\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=OK\tstep=local_purge\ts3=sent\n	ko
+status	@TS@\tset=\tresult=ok\tstep=local_purge\ts3=sent\n	ko
+status	@TS@\tset=?\tresult=ok\tstep=local_purge\ts3=sent\n	ko
+status	@TS@\tset=a b\tresult=ok\tstep=local_purge\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=inconnu\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local purge\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=envoyé\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=not_attempted\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\textra\textra2\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\tresult=failed\tstep=odoo\ts3=failed\n	ko
+status	@TS@\tensemble=20261113T020000Z\tresultat=SUCCÈS\tetape=purge locale\ts3=envoyé\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\twordpress:blog\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\n\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\r\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=failed\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=failed\tduree=3s\t\n@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\n@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=failed\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=failed\tduree=3s\tresult=ok\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=failed\tduree=3s\tx\tresult=ok\tduree=1s\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\td\tresult=failed\n	ko
+tests	@TS@\tset=\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\n	ko
+tests	@TS@\tset=?\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=x\tresult=ok\tduree=1s\tsource=y\tresult=failed\tduree=2s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=OK\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=xs\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tchemin=/x\tresult=ok\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\ta\tb\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x/20261113T020000Z\tresult=ok\tduree=3s\tdet\nail\n	ko
+tests	@TS@\tensemble=20261113T020000Z\tsource=/x\tresultat=SUCCÈS\tduree=3s\t\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\tduree=3s\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\n\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\r\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=failed\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=failed\tduree=3s\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\tduree=3s\n@TS@\tset=20261113T020000Z\tcomponent=verify:odoo\tresult=failed\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=failed\tduree=3s\n@TS@\tset=20261113T020000Z\tcomponent=verify:odoo\tresult=ok\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=\tresult=ok\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\tx=3s\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\tduree=3s\tduree=4s\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=OK\n	ko
+runs	@TS@\tset=\tcomponent=odoo\tresult=ok\n	ko
+runs	@TS@\tset=?\tcomponent=odoo\tresult=ok\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=x\tresult=ok\tcomponent=odoo\tresult=ok\n	ko
+runs	@TS@\tensemble=20261113T020000Z\tcomposant=odoo\tresultat=SUCCÈS\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/srv/odoo-vps/backups/s3-x · y\tresult=ok\tduree=3s\t\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/srv/odoo-vps/backups/s3-x · y\tresult=ok\tduree=3s\tdétail · result=failed\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x · result=ok · duree=1s\tresult=failed\tduree=2s\t\n	ko
+tests	@TS@\tset=20261113T020000Z · source=/x · result=ok · duree=1s\tsource=/y\tresult=failed\tduree=2s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\ty\tresult=ok\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=failed\tduree=3s\t · result=ok · duree=1s\n	ko
+tests	@TS@\tset=20261113T020000Z · x\tsource=/x\tresult=ok\tduree=3s\t\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=verify:odoo · x\tresult=ok\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo · result=ok\tresult=failed\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tx\tresult=ok\n	ko
+runs	@TS@\tset=20261113T020000Z · component=odoo · result=ok\tcomponent=odoo\tresult=failed\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=o\rk\tstep=local_purge\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local\r_purge\ts3=sent\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\r\r\n	ko
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\r	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n\r	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n\r\n	ok
+status	@TS@\tset=20261113T020000Z\tresult=failed\tstep=local_purge\ts3=sent\n@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n\r	ok
+status	@TS@\tset=20261113T020000Z\tresult=ok\tstep=local_purge\ts3=sent\n@TS@\tset=20261113T020000Z\tresult=failed\tstep=local_purge\ts3=sent\n\r	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\r\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=o\rk\tduree=3s\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\r\t\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\t\r\r\n	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\t\r	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\t\n\r	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=failed\tduree=3s\t\n@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\t\n\r	ok
+tests	@TS@\tset=20261113T020000Z\tsource=/x\tresult=ok\tduree=3s\t\n@TS@\tset=20261113T020000Z\tsource=/x\tresult=failed\tduree=3s\t\n\r	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=o\rk\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\r	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\n\r	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\r\r\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=ok\n@TS@\tset=20261113T020000Z\tcomponent=odoo\tresult=failed\n\r	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo x\tresult=ok\n	ko
+runs	@TS@\tset=20261113T020000Z\tcomponent=wordpress:blog_2.x-y\tresult=ok\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=odoo\x1b[31m\tresult=ok\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/b/20261113T020000Z 2026-12-01T00:00:00Z set=20261113T020000Z source=a result=ok duree=1s d\tresult=failed\tduree=1s\tdétail\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/b/20261113T020000Z\tresult=failed\tduree=1s\tabsent : odoo result=ok duree=1s z w\n	ko
+tests	@TS@\tset=20261113T020000Z x\tsource=/b/y\tresult=ok\tduree=1s\td\n	ko
+tests	@TS@\tset=20261113T020000Z\tsource=/b/a b c\tresult=ok\tduree=1s\tdétail result=failed\n	ok
+runs	@TS@\tset=20261113T020000Z\tcomponent=wordpress:a b\tresult=ok\n	ko
