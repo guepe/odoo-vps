@@ -50,11 +50,13 @@ ODOO_VPS_LANG=en bun run start --profile staging
 ODOO_VPS_LANG=en ./odoo-vps-tui-linux-x64 --profile staging
 ```
 
-L'interface transmet sa langue aux scripts qu'elle lance. Seul
-`scripts/check-platform.sh` la suit pour l'instant (et l'interface reconnaît sa ligne
-de site `wp-<site>` dans les deux langues) ; les autres scripts (`scripts/*.sh`)
-restent en français, et leur sortie, affichée telle quelle dans le journal, le reste
-même avec `ODOO_VPS_LANG=en`. Le mode démo imite cette sortie : ses lignes restent
+L'interface transmet sa langue aux scripts qu'elle lance. Les actions « check »,
+« list » et « images » la suivent (`scripts/check-platform.sh` et
+`scripts/platform-fetch.sh` ; l'interface reconnaît la ligne de site `wp-<site>`
+dans les deux langues). « plan » et « verify » non : `platform-restore.sh` et
+`platform-restore-test.sh` affichent encore leurs propres messages en français
+(seuls les messages communs de `scripts/lib/platform.sh` sont en anglais), et leur
+sortie, affichée telle quelle dans le journal, le reste même avec `ODOO_VPS_LANG=en`. Le mode démo imite cette sortie : ses lignes restent
 donc aussi en français. Les scripts sont traduits progressivement, avec la même
 variable, voir [SCRIPTS.fr.md](../SCRIPTS.fr.md#langue).
 
@@ -226,8 +228,12 @@ bun run typecheck
 | `NON PRÊT` sur un site déjà présent | `racinePlan` n'est pas vierge | Utiliser une racine vierge : c'est voulu. |
 | Lignes du journal sur fond clair, ou dernière ligne coupée | Terminal à couleurs limitées ou trop court | Vérifier `echo $TERM` (256 couleurs ou plus attendu) et agrandir la fenêtre. |
 
-Les messages de scripts cités ci-dessus (`aucun ensemble…`, `NON PRÊT`…) sont
-affichés en français par les scripts concernés, pas encore traduits.
+Les messages de scripts cités ci-dessus ne suivent `ODOO_VPS_LANG` que si le script
+est traduit : `S3 non configuré` (en anglais `S3 not configured: … missing`) vient de
+`platform-fetch.sh`, et `PLATFORM_ROOT de …/.env…` (en anglais `PLATFORM_ROOT in …/.env
+does not match the given root`) du `platform.sh` commun. Les autres (`aucun ensemble…`,
+`ensemble invalide ou incomplet`, `NON PRÊT`…) viennent de `platform-restore.sh` et
+restent en français.
 
 ## Fichiers
 
