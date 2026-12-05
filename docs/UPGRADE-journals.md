@@ -61,6 +61,13 @@ message, fix the cause (the "On failure" note of each step says what), then
 rerun the block or roll back. Paste each block as is, on the server, as the
 `odoo` operator.
 
+**Why some commands end with `< /dev/null`.** `bash -euo pipefail <<'EOF'`
+reads the block from its standard input. A command that also reads standard
+input (the platform scripts start `docker compose run`) would swallow the rest
+of the block: the remaining commands then never run, and the exit code is
+still 0. Redirecting `< /dev/null` prevents it. Keep it on every command that
+runs a platform script.
+
 ## Switch
 
 Do it in a quiet period, in this order.
@@ -121,6 +128,12 @@ yet) and check that nothing runs:
 sleep 60; pgrep -fa 'platform-(backup|restore|restore-test|monitor)\.sh'   # must print nothing
 ```
 
+**Do not go further while the `grep` above still shows an active line.** With
+the tasks active, the monitor keeps running during the switch: on the
+rehearsal VM, a failed step 4 and the archived logs raised the red alerts
+`dernière sauvegarde en échec` and `copie S3 : aucune réussite enregistrée`,
+then "ongoing" every 5 minutes.
+
 **2. Archive the old logs in a new folder.**
 
 ```bash
@@ -171,7 +184,7 @@ if [ -e "$G/tui/build/odoo-vps-tui-linux-x64" ]; then          # if the TUI is u
 fi
 git -C "$G" pull --ff-only
 git -C "$G" log -1
-"$G/scripts/check-platform.sh" "$R"
+"$G/scripts/check-platform.sh" "$R" < /dev/null
 EOF
 ```
 
@@ -192,9 +205,9 @@ v2 lines.
 bash -euo pipefail <<'EOF'
 R=/srv/docker
 cd /srv/docker/odoo-vps
-scripts/platform-restore-test.sh "$R" latest
-scripts/platform-backup.sh "$R"
-scripts/platform-monitor.sh "$R" --details        # read-only: no alert, no state change
+scripts/platform-restore-test.sh "$R" latest < /dev/null
+scripts/platform-backup.sh "$R" < /dev/null
+scripts/platform-monitor.sh "$R" --details < /dev/null        # read-only: no alert, no state change
 EOF
 ```
 
@@ -283,13 +296,18 @@ bash -euo pipefail <<'EOF'
 G=/srv/docker/odoo-vps
 git -C "$G" checkout "$(cat ~/odoo-vps.commit-before-journals)"
 git -C "$G" log -1
+if [ -e "$G/tui/build/odoo-vps-tui-linux-x64.v1" ]; then       # if the TUI is used here
+  cp -p "$G/tui/build/odoo-vps-tui-linux-x64.v1" "$G/tui/build/odoo-vps-tui-linux-x64"
+fi
 EOF
 ```
 
-The checkout leaves a detached HEAD; come back later with
-`git -C /srv/docker/odoo-vps switch -`. Restore the old TUI binary (the
-`.v1` copy of step 3, or the one from the release archive
-`odoo-vps-v1.0.0-linux-x64.tar.gz`).
+The checkout leaves a detached HEAD. Without the `.v1` copy of step 3, take
+the binary from the release archive `odoo-vps-v1.0.0-linux-x64.tar.gz`.
+
+**Do not run `git switch -` (or switch back to the branch) while you are rolled
+back.** The branch still holds the new code, since the `pull` of step 3 moved
+it: going back to it would put the new scripts on top of the old logs.
 
 **d. Put the old logs back.**
 
@@ -323,6 +341,25 @@ Consequences:
   v1 backup; likewise for the restore test beyond 35 days
   (`MONITOR_RESTORE_TEST_MAX_AGE_DAYS`).
 
+## Redoing the switch after a rollback
+
+Steps 1, 2 and 3 and rollback b refuse to overwrite the files left by the
+previous attempt (`~/crontab.before-journals`, `~/odoo-vps.archive-path`,
+`~/odoo-vps.commit-before-journals`, `~/odoo-vps.journals-v2-path`, and the
+`.v1` copy of the TUI binary). Rename each with a suffix (`mv -n FILE FILE.run1`),
+never delete them. Then put the local branch back on the old commit, otherwise
+step 3 would record the new commit as "before" and its `pull` would do nothing.
+With `main` as the branch (replace it if yours differs):
+
+```bash
+G=/srv/docker/odoo-vps
+git -C "$G" branch -f main "$(cat ~/odoo-vps.commit-before-journals.run1)"
+git -C "$G" switch main
+git -C "$G" status -sb | head -1          # main must be behind origin/main
+```
+
+Only then start again at step 0.
+
 ## Rehearsal before going live
 
 The switch **and** the rollback must be rehearsed in an isolated environment
@@ -336,7 +373,7 @@ production, with a test crontab. Checklist:
 - [ ] after the switch: `scripts/platform-monitor.sh <root> --details` lists no problem
 - [ ] a deliberate failure (for example a `mkdir` that fails) really stops the block
 - [ ] rollback a to e run as written
-- [ ] failure at step 4 (make the backup fail on purpose): the tasks are not resumed; rollback a only checks, rollback e resumes them
+- [ ] failure at step 4 (make the backup fail on purpose, for example by creating `backups/.backup.lock` first and removing it afterwards): the tasks are not resumed; rollback a only checks, rollback e resumes them
 - [ ] after step 5 and after rollback e: the three `platform-` lines are active, the foreign task is untouched
 - [ ] after the rollback: the original logs have the same checksums, and `crontab -l` is identical to `~/crontab.before-journals`
 
@@ -344,15 +381,23 @@ Success criterion: after the switch, the monitor in `--details` mode reports
 no problem; after the rollback, the original logs are identical (checksum)
 and the crontab is identical to the original copy.
 
-This guide itself must be rehearsed on the isolated VM before it is used in production.
-
-Honest status: this rehearsal on a VM **is still to be done by the
-operator**. Only the shell syntax of the blocks has been checked (`bash -n`); no
-rehearsal of this version, mechanical or on a VM, has been done.
+Repeat the rehearsal on an isolated VM whenever this guide changes materially,
+and always before the first use in production.
 
 ## What is tested
 
-The code's behaviour is covered by the project tests; the procedure itself
-was not rehearsed in its current form (only the shell syntax of the blocks was checked with `bash -n`; a mechanical rehearsal of an earlier version of the crontab part does not apply to this one). It has not been run on a
-real server (see the rehearsal section; see also
+The code's behaviour is covered by the project tests.
+
+The procedure was rehearsed on an isolated Ubuntu 24.04 VM (test S3 bucket,
+fictitious data, no Telegram), in December 2026: switch steps 0 to 5; a real
+backup, restore test, `apply` to a blank root, and `verify` (success and
+failure); a deliberate backup failure at step 4; rollback a to e, once after a
+complete switch and once after the failed step 4. After each rollback the three
+original logs had the same checksums and the crontab was identical to the saved
+copy. The rehearsal found the standard-input problem and the branch problem
+described above, now fixed in this guide.
+
+Not covered: Telegram alerts, the display of the new logs in the TUI on the VM,
+and the production cron and environment. The production switch must follow the
+rehearsal checklist above (see also
 [platform/STAGING.md](../platform/STAGING.md) for a staging VPS).

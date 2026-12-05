@@ -64,6 +64,14 @@ le message, corriger la cause (la note « En cas d'échec » de chaque étape di
 quoi faire), puis relancer le bloc ou faire le retour arrière. Coller chaque
 bloc tel quel, sur le serveur, en tant qu'opérateur `odoo`.
 
+**Pourquoi certaines commandes se terminent par `< /dev/null`.**
+`bash -euo pipefail <<'EOF'` lit le bloc sur son entrée standard. Une
+commande qui lit aussi l'entrée standard (les scripts de la plateforme lancent
+`docker compose run`) avalerait la suite du bloc : les commandes restantes ne
+s'exécutent alors jamais, et le code de sortie reste 0. La redirection
+`< /dev/null` l'évite. La garder sur chaque commande qui lance un script de la
+plateforme.
+
 ## Bascule
 
 À faire en période calme, dans cet ordre.
@@ -126,6 +134,13 @@ Puis attendre une minute (un travail lancé par cron juste avant peut ne pas
 sleep 60; pgrep -fa 'platform-(backup|restore|restore-test|monitor)\.sh'   # ne doit rien afficher
 ```
 
+**Ne pas aller plus loin tant que le `grep` ci-dessus montre une ligne
+active.** Avec les tâches actives, le monitor continue de tourner pendant la
+bascule : sur la VM de répétition, une étape 4 en échec et les journaux
+archivés ont déclenché les alertes rouges `dernière sauvegarde en échec` et
+`copie S3 : aucune réussite enregistrée`, puis « en cours » toutes les
+5 minutes.
+
 **2. Archiver les anciens journaux dans un dossier neuf.**
 
 ```bash
@@ -176,7 +191,7 @@ if [ -e "$G/tui/build/odoo-vps-tui-linux-x64" ]; then          # si la TUI est u
 fi
 git -C "$G" pull --ff-only
 git -C "$G" log -1
-"$G/scripts/check-platform.sh" "$R"
+"$G/scripts/check-platform.sh" "$R" < /dev/null
 EOF
 ```
 
@@ -199,9 +214,9 @@ premières lignes v2.
 bash -euo pipefail <<'EOF'
 R=/srv/docker
 cd /srv/docker/odoo-vps
-scripts/platform-restore-test.sh "$R" latest
-scripts/platform-backup.sh "$R"
-scripts/platform-monitor.sh "$R" --details        # consultation seule : ni alerte ni état modifié
+scripts/platform-restore-test.sh "$R" latest < /dev/null
+scripts/platform-backup.sh "$R" < /dev/null
+scripts/platform-monitor.sh "$R" --details < /dev/null        # consultation seule : ni alerte ni état modifié
 EOF
 ```
 
@@ -292,13 +307,19 @@ bash -euo pipefail <<'EOF'
 G=/srv/docker/odoo-vps
 git -C "$G" checkout "$(cat ~/odoo-vps.commit-before-journals)"
 git -C "$G" log -1
+if [ -e "$G/tui/build/odoo-vps-tui-linux-x64.v1" ]; then       # si la TUI est utilisée ici
+  cp -p "$G/tui/build/odoo-vps-tui-linux-x64.v1" "$G/tui/build/odoo-vps-tui-linux-x64"
+fi
 EOF
 ```
 
-Le checkout laisse un HEAD détaché ; revenir ensuite avec
-`git -C /srv/docker/odoo-vps switch -`. Remettre l'ancien binaire de la TUI
-(la copie `.v1` de l'étape 3, ou celui de l'archive de release
-`odoo-vps-v1.0.0-linux-x64.tar.gz`).
+Le checkout laisse un HEAD détaché. Sans la copie `.v1` de l'étape 3,
+prendre le binaire de l'archive de release `odoo-vps-v1.0.0-linux-x64.tar.gz`.
+
+**Ne pas lancer `git switch -` (ni revenir sur la branche) tant que vous êtes
+revenu en arrière.** La branche contient toujours le nouveau code, puisque le
+`pull` de l'étape 3 l'a avancée : y retourner remettrait les nouveaux scripts
+sur les anciens journaux.
 
 **d. Remettre les anciens journaux.**
 
@@ -334,6 +355,26 @@ Conséquences :
   pour le test de restauration au-delà de 35 jours
   (`MONITOR_RESTORE_TEST_MAX_AGE_DAYS`).
 
+## Refaire la bascule après un retour arrière
+
+Les étapes 1, 2 et 3 et le retour arrière b refusent d'écraser les fichiers
+laissés par l'essai précédent (`~/crontab.before-journals`,
+`~/odoo-vps.archive-path`, `~/odoo-vps.commit-before-journals`,
+`~/odoo-vps.journals-v2-path`, et la copie `.v1` du binaire de la TUI). Renommer
+chacun avec un suffixe (`mv -n FICHIER FICHIER.run1`), ne jamais les supprimer.
+Remettre ensuite la branche locale sur l'ancien commit, sinon l'étape 3
+enregistrerait le nouveau commit comme « avant » et son `pull` ne ferait rien.
+Avec `main` comme branche (remplacer si la vôtre est différente) :
+
+```bash
+G=/srv/docker/odoo-vps
+git -C "$G" branch -f main "$(cat ~/odoo-vps.commit-before-journals.run1)"
+git -C "$G" switch main
+git -C "$G" status -sb | head -1          # main doit être en retard sur origin/main
+```
+
+Recommencer alors seulement à l'étape 0.
+
 ## Répétition avant mise en service
 
 La bascule **et** le retour arrière doivent être répétés dans un
@@ -348,7 +389,7 @@ contrôles :
 - [ ] après la bascule : `scripts/platform-monitor.sh <racine> --details` ne liste aucun problème
 - [ ] un échec volontaire (par exemple un `mkdir` qui échoue) arrête réellement le bloc
 - [ ] retour arrière a à e exécuté tel qu'écrit
-- [ ] échec à l'étape 4 (faire échouer la sauvegarde volontairement) : les tâches ne sont pas reprises ; le retour arrière a vérifie seulement, le retour arrière e les reprend
+- [ ] échec à l'étape 4 (faire échouer la sauvegarde volontairement, par exemple en créant d'abord `backups/.backup.lock` puis en le retirant ensuite) : les tâches ne sont pas reprises ; le retour arrière a vérifie seulement, le retour arrière e les reprend
 - [ ] après l'étape 5 et après le retour arrière e : les trois lignes `platform-` sont actives, la tâche étrangère est intacte
 - [ ] après le retour arrière : les journaux d'origine ont les mêmes sommes de contrôle, et `crontab -l` est identique à `~/crontab.before-journals`
 
@@ -357,16 +398,26 @@ signale aucun problème ; après le retour arrière, les journaux d'origine sont
 identiques (somme de contrôle) et la crontab est identique à la copie
 d'origine.
 
-Ce guide lui-même doit être répété sur la VM isolée avant d'être utilisé en production.
-
-État honnête : cette répétition sur VM **reste à faire par l'opérateur**.
-Seule la syntaxe shell des blocs a été vérifiée (`bash -n`) ; aucune
-répétition de cette version, mécanique ou sur VM, n'a été faite.
+Refaire la répétition sur une VM isolée dès que ce guide change de façon
+notable, et toujours avant la première utilisation en production.
 
 ## Ce qui est testé
 
-Le comportement du code est couvert par les tests du projet ; la procédure
-elle-même n'a pas été répétée dans sa forme actuelle (seule la syntaxe shell des blocs a été vérifiée avec `bash -n` ; une répétition mécanique d'une version antérieure de la partie crontab ne s'applique pas à celle-ci). Elle n'a
-pas été exécutée sur un vrai serveur (voir la section de répétition ; voir
+Le comportement du code est couvert par les tests du projet.
+
+La procédure a été répétée sur une VM Ubuntu 24.04 isolée (bucket S3 de test,
+données fictives, sans Telegram), en décembre 2026 : étapes 0 à 5 de la
+bascule ; une vraie sauvegarde, un test de restauration, un `apply` vers une
+racine vierge et un `verify` (succès et échec) ; un échec volontaire de la
+sauvegarde à l'étape 4 ; retour arrière a à e, une fois après une bascule
+complète et une fois après l'étape 4 en échec. Après chaque retour arrière, les
+trois journaux d'origine avaient les mêmes sommes de contrôle et la crontab
+était identique à la copie sauvegardée. La répétition a révélé le problème de
+l'entrée standard et celui de la branche décrits plus haut, corrigés dans ce
+guide.
+
+Non couvert : les alertes Telegram, l'affichage des nouveaux journaux dans la
+TUI sur la VM, et le cron et l'environnement de production. La bascule en
+production doit suivre la liste de contrôles de répétition ci-dessus (voir
 aussi [platform/STAGING.fr.md](../platform/STAGING.fr.md) pour un VPS de
 staging).
