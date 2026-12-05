@@ -220,7 +220,7 @@ being placed: on failure `odoo/` stays blank and it can be run again. For WordPr
 
 ```bash
 ls -ln /srv/docker /srv/docker/secrets    # everything 1000 1000
-cat /srv/docker/backups/restore-runs.log  # each component: SUCCÈS
+cat /srv/docker/backups/restore-runs.log  # each component: result=ok
 scripts/check-platform.sh /srv/docker     # valid configuration
 ```
 

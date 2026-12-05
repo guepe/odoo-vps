@@ -26,6 +26,14 @@ die() {
 	exit 1
 }
 
+# Valeur libre à écrire dans un journal à tabulations (backups/*.log) : tabulation, CR et LF
+# deviennent des espaces, pour qu'aucune valeur (nom issu d'un ensemble, détail) n'ajoute
+# un champ ou une ligne. Seule la copie écrite dans le journal est modifiée.
+journal_field() {
+	local value="$1"
+	printf '%s' "${value//[$'\t\r\n']/ }"
+}
+
 # Lit KEY=valeur (dernière occurrence, apostrophes/guillemets retirés).
 get_var() {
 	local value

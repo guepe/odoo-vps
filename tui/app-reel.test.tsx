@@ -106,11 +106,11 @@ async function racineTest() {
   await mkdir(join(racine, "backups"), { recursive: true })
   await writeFile(
     join(racine, "backups", "restore-runs.log"),
-    "2026-12-01T14:40:42Z\tensemble=A\tcomposant=start:couchdb\tresultat=SUCCÈS\n2026-12-01T15:12:15Z\tensemble=A\tcomposant=verify:couchdb\tresultat=SUCCÈS\n",
+    "2026-12-01T14:40:42Z\tset=20261128T020000Z\tcomponent=start:couchdb\tresult=ok\n2026-12-01T15:12:15Z\tset=20261128T020000Z\tcomponent=verify:couchdb\tresult=ok\n",
   )
   await writeFile(
     join(racine, "backups", "restore-tests.log"),
-    "2026-11-28T03:30:00Z\tensemble=A\tresultat=SUCCÈS\tduree=210s\n2026-11-29T03:30:00Z\tensemble=B\tresultat=ÉCHEC\tduree=60s\n",
+    "2026-11-28T03:30:00Z\tset=20261128T020000Z\tsource=/x/A\tresult=ok\tduree=210s\t\n2026-11-29T03:30:00Z\tset=20261129T020000Z\tsource=/x/B\tresult=failed\tduree=60s\t\n",
   )
   return racine
 }
@@ -160,7 +160,7 @@ test("journal des tests : lecture du fichier, verdict sur la dernière ligne, au
   await touche(t, "enter")
   const f = await attendre(t, "Code de retour : 0")
   expect(f).toContain("lecture de " + racine + "/backups/restore-tests.log")
-  expect(f).toContain("resultat=ÉCHEC")
+  expect(f).toContain("result=failed")
   expect(f).toContain("Dernier test de restauration : ÉCHEC")
   await rm(racine, { recursive: true, force: true })
 })
@@ -185,7 +185,7 @@ test("journal de reprise : lecture du fichier, verdict sur la dernière ligne, a
   await touche(t, "enter")
   const f = await attendre(t, "Code de retour : 0")
   expect(f).toContain("lecture de " + racine + "/backups/restore-runs.log")
-  expect(f).toContain("composant=verify:couchdb")
+  expect(f).toContain("component=verify:couchdb")
   expect(f).toContain("Dernière opération de reprise : SUCCÈS (verify:couchdb)")
   await rm(racine, { recursive: true, force: true })
 })

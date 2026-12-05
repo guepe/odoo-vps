@@ -165,6 +165,6 @@ a container stopped by hand stays stopped.
 | Odoo no longer responds | `pc odoo logs --tail 100 odoo`, then `pc odoo restart odoo` |
 | « Error establishing a database connection » on a site | `pc mariadb ps` and `pc mariadb logs --tail 50 mariadb` |
 | No Telegram report in the morning | `crontab -l`, `tail ~/platform-monitor.log`, `scripts/platform-monitor.sh "$R" --details` (Telegram line) |
-| The nightly backup failed | `tail -3 "$R/backups/backup-status.log"` (step and S3 status), then `tail -50 ~/platform-backup.log` (nothing is purged on failure) |
+| The nightly backup failed | `tail -3 "$R/backups/backup-status.log"` (`step=` and `s3=` fields), then `tail -50 ~/platform-backup.log` (nothing is purged on failure) |
 | « image … absente de ce serveur » (« image … not present on this server ») | `docker pull <repository>@sha256:…` (the reference is in the message). Never run `docker image prune -a` or `docker system prune -a` here. Komodo (or another tool): disable *Auto Prune* on this server |
 | Disk almost full | `du -sh "$R"/backups/*`; `removed-*` and `s3-*` are deleted by hand |

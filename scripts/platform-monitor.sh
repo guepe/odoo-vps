@@ -255,21 +255,52 @@ fi
 # réussie : une sauvegarde locale récente ne dit pas que la copie hors du
 # serveur est partie (cas réel : image restic supprimée, S3 en échec).
 STATUS_LOG="${ROOT}/backups/backup-status.log"
+# Lecture par champs exacts (tabulations), jamais par sous-chaîne : une ligne
+# n'est valide que si ses 5 champs ont la forme
+# DATE, set=ID, result=ok|failed, step=<code>, s3=<code>. Tout le reste
+# (ancien format, champ en trop ou manquant) est invalide, donc jamais un succès.
+# Lignes non vides d'un journal, en ne retirant que le CR final de chaque ligne
+# (même lecture que l'interface ; un CR interne rend la ligne invalide).
+journal_lines() { awk '{ sub(/\r$/, "") } length' "$1"; }
+# shellcheck disable=SC2016  # programme awk : aucune expansion shell voulue
+STATUS_VALID='NF == 5 && $2 ~ /^set=[0-9]+T[0-9]+Z$/ \
+	&& ($3 == "result=ok" || $3 == "result=failed") \
+	&& $4 ~ /^step=(preflight|lock|odoo|wordpress|couchdb|base_files|s3_copy|local_purge)$/ \
+	&& $5 ~ /^s3=(sent|failed|not_attempted|not_configured)$/'
 if [[ -s "${STATUS_LOG}" ]]; then
-	last_run="$(tail -n 1 "${STATUS_LOG}")"
-	if [[ "${last_run}" == *$'\tresultat=SUCCÈS\t'* ]]; then
+	# Dernière ligne non vide (CR ignoré) : « ok », « failed:<étape> » ou rien si invalide.
+	last_run="$(journal_lines "${STATUS_LOG}" | tail -n 1 | awk -F'\t' "${STATUS_VALID}"' {
+		if ($3 == "result=ok") print "ok"; else print "failed:" substr($4, 6)
+	}')"
+	if [[ "${last_run}" == "ok" ]]; then
 		ok "dernière exécution de la sauvegarde : SUCCÈS"
 	else
-		step="$(tr '\t' '\n' <<< "${last_run}" | sed -n 's/^etape=//p')"
+		step=""
+		if [[ "${last_run}" == failed:* ]]; then
+			case "${last_run#failed:}" in
+				preflight) step="vérifications de départ" ;;
+				lock) step="verrou" ;;
+				odoo) step="Odoo" ;;
+				wordpress) step="WordPress" ;;
+				couchdb) step="CouchDB" ;;
+				base_files) step="Caddy, secrets, empreintes" ;;
+				s3_copy) step="copie S3" ;;
+				local_purge) step="purge locale" ;;
+			esac
+		fi
 		problem "backup:failed" "dernière sauvegarde en échec (étape : ${step:-inconnue}) : voir son journal (~/platform-backup.log)"
 	fi
 fi
 if s3_configured; then
-	last_s3="$(grep -F $'\ts3=envoyé' "${STATUS_LOG}" 2> /dev/null | tail -n 1 || true)"
-	if [[ -z "${last_s3}" ]]; then
+	# Dernière copie S3 réussie : dernière ligne VALIDE avec s3=sent, quel que
+	# soit son résultat (un échec de purge locale après l'envoi reste une copie réussie).
+	s3_id=""
+	if [[ -f "${STATUS_LOG}" ]]; then
+		s3_id="$(journal_lines "${STATUS_LOG}" | awk -F'\t' "${STATUS_VALID}"' && $5 == "s3=sent" { id = substr($2, 5) } END { print id }')"
+	fi
+	if [[ -z "${s3_id}" ]]; then
 		problem "backup:s3" "copie S3 : aucune réussite enregistrée (${STATUS_LOG})"
 	else
-		s3_id="$(tr '\t' '\n' <<< "${last_s3}" | sed -n 's/^ensemble=//p')"
 		s3_hours="$(age_hours "${s3_id}")"
 		if [[ "${s3_hours}" -le "${BACKUP_MAX_AGE_HOURS}" ]]; then
 			ok "copie S3 : dernière réussie il y a ${s3_hours} h (seuil ${BACKUP_MAX_AGE_HOURS} h)"
@@ -285,10 +316,14 @@ RESTORE_LOG="${ROOT}/backups/restore-tests.log"
 if [[ ! -s "${RESTORE_LOG}" ]]; then
 	problem "restore:none" "aucun test de restauration enregistré (scripts/platform-restore-test.sh)"
 else
-	last="$(tail -n 1 "${RESTORE_LOG}")"
+	last="$(journal_lines "${RESTORE_LOG}" | tail -n 1)"
 	tested="$(cut -f1 <<< "${last}" | tr -d ':-')"
 	days=$(($(age_hours "${tested:0:15}Z") / 24))
-	if [[ "${last}" != *$'\tresultat=SUCCÈS\t'* ]]; then
+	# Valide si : exactement 6 champs, set=<id d'ensemble>, source=, result=ok
+	# exact (4e), duree=<n>s (5e). Le détail (6e champ) n'est jamais lu.
+	restore_ok="$(awk -F'\t' 'NF == 6 && $2 ~ /^set=[0-9]+T[0-9]+Z$/ \
+	&& $3 ~ /^source=/ && $4 == "result=ok" && $5 ~ /^duree=[0-9]+s$/ { print "ok" }' <<< "${last}")"
+	if [[ "${restore_ok}" != "ok" ]]; then
 		problem "restore:failed" "dernier test de restauration en échec (${RESTORE_LOG})"
 	elif [[ "${days}" -gt "${RESTORE_MAX_AGE_DAYS}" ]]; then
 		problem "restore:age" "dernier test de restauration il y a ${days} jours (seuil ${RESTORE_MAX_AGE_DAYS})"

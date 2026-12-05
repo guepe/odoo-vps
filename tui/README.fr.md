@@ -152,8 +152,8 @@ sur la VM de test (Ubuntu 24.04).
 | Lister les images sauvegardées | `scripts/platform-fetch.sh <racine> list-images` | Comme la liste : conteneur restic éphémère, **accès S3 en lecture**. |
 | Afficher un plan de restauration | `scripts/platform-restore.sh <racinePlan> plan <ensemble> [--only <composant>]` | Aucune écriture dans la racine. `docker ps -a`, `image inspect`, et parfois un `restic snapshots` (accès S3). Composant « tous » : pas de `--only`. |
 | Vérifier les services démarrés | `scripts/platform-restore.sh <racine> verify <ensemble> [--only <composant>]` | Une requête HTTP par composant via un conteneur éphémère sur le réseau Docker de la plateforme, et **une ligne ajoutée** à `<racine>/backups/restore-runs.log`. Ne démarre ni n'arrête rien. |
-| Journal des tests de restauration | lecture de `<racine>/backups/restore-tests.log` | Aucun script, aucun Docker, aucun S3 : lecture d'un fichier (50 dernières lignes). Le verdict est celui de la dernière ligne (`resultat=SUCCÈS` ou non). |
-| Journal de reprise | lecture de `<racine>/backups/restore-runs.log` | Aucun script, aucun Docker, aucun S3 : lecture d'un fichier. Le verdict est celui de la dernière ligne. |
+| Journal des tests de restauration | lecture de `<racine>/backups/restore-tests.log` | Aucun script, aucun Docker, aucun S3 : lecture d'un fichier (50 dernières lignes). Le verdict est celui de la dernière ligne (`result=ok` ou non ; l'ancien format n'est pas lu, voir [docs/UPGRADE-journals.fr.md](../docs/UPGRADE-journals.fr.md)). |
+| Journal de reprise | lecture de `<racine>/backups/restore-runs.log` | Aucun script, aucun Docker, aucun S3 : lecture d'un fichier. Le verdict est le `result=` de la dernière ligne. |
 
 Lecture des résultats :
 

@@ -74,8 +74,8 @@ test("verify : le composant choisi limite les contrôles", () => {
 
 test("journal de reprise : le verdict suit la dernière ligne", () => {
   const ok = runDemo("reprise", "reussi")
-  expect(verdict("reprise", ok.code, ok.lines.map((l) => l.replaceAll("\t", " · ")))).toBe("Dernière opération de reprise : SUCCÈS (verify:wordpress:blog)")
+  expect(verdict("reprise", ok.code, ok.lines)).toBe("Dernière opération de reprise : SUCCÈS (verify:wordpress:blog)")
   const ko = runDemo("reprise", "bloque")
-  expect(verdict("reprise", ko.code, ko.lines.map((l) => l.replaceAll("\t", " · ")))).toContain("ÉCHEC")
+  expect(verdict("reprise", ko.code, ko.lines)).toContain("ÉCHEC")
   expect(verdict("reprise", 1, [])).toBe("Aucune opération de reprise enregistrée")
 })

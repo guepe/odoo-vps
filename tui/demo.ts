@@ -83,13 +83,13 @@ function images(sc: Scenario): Outcome {
 
 function tests(sc: Scenario): Outcome {
   const ligne = (jour: string, res: string, duree: number) =>
-    `${jour}T03:30:00Z · ensemble=${jour.replaceAll("-", "")}T020000Z · source=/srv/odoo-vps/backups/${jour.replaceAll("-", "")}T020000Z · resultat=${res} · duree=${duree}s · wordpress:blog`
+    `${jour}T03:30:00Z\tset=${jour.replaceAll("-", "")}T020000Z\tsource=/srv/odoo-vps/backups/${jour.replaceAll("-", "")}T020000Z\tresult=${res}\tduree=${duree}s\twordpress:blog`
   return {
     code: 0,
     lines: [
-      ligne("2026-11-22", "SUCCÈS", 212),
-      ligne("2026-11-26", "SUCCÈS", 218),
-      ligne("2026-11-29", sc === "reussi" ? "SUCCÈS" : "ÉCHEC", sc === "reussi" ? 215 : 61),
+      ligne("2026-11-22", "ok", 212),
+      ligne("2026-11-26", "ok", 218),
+      ligne("2026-11-29", sc === "reussi" ? "ok" : "failed", sc === "reussi" ? 215 : 61),
     ],
   }
 }
@@ -163,15 +163,15 @@ function verify(sc: Scenario, sel: Selection): Outcome {
 
 function reprise(sc: Scenario, sel: Selection): Outcome {
   const l = (heure: string, comp: string, res: string, duree?: string) =>
-    `2026-11-29T${heure}Z\tensemble=20261129T020000Z\tcomposant=${comp}\tresultat=${res}${duree ? `\tduree=${duree}s` : ""}`
+    `2026-11-29T${heure}Z\tset=20261129T020000Z\tcomponent=${comp}\tresult=${res}${duree ? `\tduree=${duree}s` : ""}`
   return {
     code: 0,
     lines: [
-      l("14:17:19", "socle", "SUCCÈS", "3"),
-      l("14:21:51", `wordpress:${sel.site}`, "SUCCÈS", "17"),
-      l("14:40:11", "odoo", "SUCCÈS", "27"),
-      l("14:40:36", "start:odoo", "SUCCÈS"),
-      l("15:12:11", `verify:wordpress:${sel.site}`, sc === "reussi" ? "SUCCÈS" : "ÉCHEC"),
+      l("14:17:19", "socle", "ok", "3"),
+      l("14:21:51", `wordpress:${sel.site}`, "ok", "17"),
+      l("14:40:11", "odoo", "ok", "27"),
+      l("14:40:36", "start:odoo", "ok"),
+      l("15:12:11", `verify:wordpress:${sel.site}`, sc === "reussi" ? "ok" : "failed"),
     ],
   }
 }

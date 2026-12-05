@@ -3,6 +3,8 @@ import { assertLectureSeule } from "./actions"
 
 export interface Ligne {
   text: string
+  // Ligne d'origine, tabulations intactes (journaux lus) : sert au verdict ; `text` à l'affichage.
+  raw?: string
   stream: "out" | "err"
 }
 
@@ -101,12 +103,19 @@ export async function lancer(script: string, argv: string[], o: OptionsRun): Pro
 
 // Lecture seule d'un fichier texte : les `max` dernières lignes, tabulations
 // remplacées par « · ». Code 0 si le fichier contient quelque chose, 1 sinon.
+// Affichage seulement : tabulations en « · », caractères de contrôle retirés (séquences
+// d'échappement d'un journal altéré). Le verdict lit `raw`, jamais ce texte.
+export function affichable(ligne: string): string {
+  return ligne.replaceAll("\t", " · ").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "")
+}
+
 export async function lireFichier(chemin: string, max = 50): Promise<Resultat> {
   const debut = Date.now()
   try {
     const texte = await readFile(chemin, "utf8")
-    const toutes = texte.split(/\r?\n/).filter((l) => l !== "")
-    const lignes: Ligne[] = toutes.slice(-max).map((l) => ({ text: l.replaceAll("\t", " · "), stream: "out" as const }))
+    // Un CR final est ignoré (comme le monitor) ; un CR interne reste et invalide la ligne.
+    const toutes = texte.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l !== "")
+    const lignes: Ligne[] = toutes.slice(-max).map((l) => ({ text: affichable(l), raw: l, stream: "out" as const }))
     if (lignes.length === 0) return { code: 1, lignes: [{ text: `${chemin} : vide`, stream: "err" }], duree: Date.now() - debut }
     return { code: 0, lignes, duree: Date.now() - debut }
   } catch (e) {

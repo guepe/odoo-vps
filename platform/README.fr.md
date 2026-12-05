@@ -541,8 +541,12 @@ sur ce serveur (Komodo : Servers, Config).
 
 **Résultat de chaque exécution.** `backups/backup-status.log` reçoit une
 ligne par exécution, y compris un échec survenu dès les vérifications :
-date, ensemble, `SUCCÈS` ou `ÉCHEC`, étape en cours, état de la copie S3
-(`envoyé`, `échec`, `non tenté`, `non configuré`).
+`TS<TAB>set=ID<TAB>result=R<TAB>step=S<TAB>s3=X` : date, ensemble, `result=ok|failed`,
+étape en cours (`preflight`, `lock`, `odoo`, `wordpress`, `couchdb`, `base_files`,
+`s3_copy`, `local_purge`), état de la copie S3
+(`s3=sent|failed|not_attempted|not_configured`). Le monitor lit ces champs à leur
+position exacte. Un ancien journal (`resultat=SUCCÈS`) n'est pas lu : voir
+[docs/UPGRADE-journals.fr.md](../docs/UPGRADE-journals.fr.md) pour la bascule et le retour arrière.
 
 **Atomicité.** L'ensemble est construit dans `<id>.partial` et renommé
 seulement s'il est complet ; en cas d'échec il est supprimé, rien n'est purgé
@@ -651,10 +655,10 @@ de sortie 1 tant qu'un problème est en cours.
 | Odoo public `MONITOR_PUBLIC_URL/web/health` (facultatif) | idem, y compris DNS, HTTPS et certificat |
 | Chaque site WordPress : `WP_HEALTH_URL` du `site.env`, sinon `<premier domaine>/wp-login.php` | pas de réponse 200 (500 si MariaDB ne répond plus) |
 | Moteur Docker et images (Odoo, PostgreSQL, Caddy, MariaDB, WordPress, WP-CLI, restic) | moteur injoignable (un seul problème), image absente du serveur, avec la commande pour la récupérer |
-| Dernière exécution de la sauvegarde (`backup-status.log`) | en échec, avec l'étape |
-| Dernière copie S3 réussie | aucune, ou plus vieille que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) : une sauvegarde locale récente ne dit pas que la copie hors du serveur est partie |
+| Dernière exécution de la sauvegarde (dernière ligne de `backup-status.log`) | `result=failed`, avec l'`step` |
+| Dernière copie S3 réussie (dernière ligne avec `s3=sent`, même si son `result` est `failed`) | aucune, ou plus vieille que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) : une sauvegarde locale récente ne dit pas que la copie hors du serveur est partie |
 | Dernier ensemble complet de `backups/` | absent ou plus vieux que `MONITOR_BACKUP_MAX_AGE_HOURS` (26 h) |
-| Dernière ligne de `backups/restore-tests.log` | absente, en échec, ou plus vieille que `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 j) |
+| Dernière ligne de `backups/restore-tests.log` (champ `result=`) | absente, `result=failed`, ou plus vieille que `MONITOR_RESTORE_TEST_MAX_AGE_DAYS` (35 j) |
 
 **Compte rendu quotidien** (`MONITOR_DAILY_REPORT`, défaut 07:30, heure de
 `MONITOR_TIMEZONE`, défaut Europe/Brussels, indépendante du fuseau du
